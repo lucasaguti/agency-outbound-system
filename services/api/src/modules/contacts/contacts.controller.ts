@@ -1,9 +1,12 @@
-import { Body, Controller, Get, Post } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post } from "@nestjs/common";
 import { PrincipalTypes } from "../../common/decorators/principal-types.decorator";
 import { RequestContext } from "../../common/decorators/request-context.decorator";
 import { TenantScoped } from "../../common/decorators/tenant-scoped.decorator";
-import { BaseWriteDto } from "../../common/dto";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
+import { CreateContactDto } from "./dto/create-contact.dto";
+import { ImportContactsDto } from "./dto/import-contacts.dto";
+import { UpdateContactDto } from "./dto/update-contact.dto";
+import { UpsertContactDto } from "./dto/upsert-contact.dto";
 import { ContactsService } from "./contacts.service";
 
 @TenantScoped()
@@ -12,13 +15,42 @@ import { ContactsService } from "./contacts.service";
 export class ContactsController {
   constructor(private readonly contactsService: ContactsService) {}
 
-  @Get("placeholder")
-  getPlaceholder() {
-    return this.contactsService.getPlaceholder();
+  @Get()
+  listContacts() {
+    return this.contactsService.listContacts();
   }
 
-  @Post("placeholder-write")
-  writePlaceholder(@Body() dto: BaseWriteDto, @RequestContext() context: TenantRequestContext) {
-    return this.contactsService.writePlaceholder(dto, context);
+  @Get(":contactId")
+  getContact(@Param("contactId") contactId: string) {
+    return this.contactsService.getContact(contactId);
+  }
+
+  @Post()
+  createContact(@Body() dto: CreateContactDto, @RequestContext() context: TenantRequestContext) {
+    return this.contactsService.createContact(dto, context);
+  }
+
+  @Post("upsert")
+  upsertContact(@Body() dto: UpsertContactDto, @RequestContext() context: TenantRequestContext) {
+    return this.contactsService.upsertContact(dto, context);
+  }
+
+  @Post("import")
+  importContacts(@Body() dto: ImportContactsDto, @RequestContext() context: TenantRequestContext) {
+    return this.contactsService.importContacts(dto, context);
+  }
+
+  @Patch(":contactId")
+  updateContact(
+    @Param("contactId") contactId: string,
+    @Body() dto: UpdateContactDto,
+    @RequestContext() context: TenantRequestContext
+  ) {
+    return this.contactsService.updateContact(contactId, dto, context);
+  }
+
+  @Delete(":contactId")
+  deleteContact(@Param("contactId") contactId: string, @RequestContext() context: TenantRequestContext) {
+    return this.contactsService.deleteContact(contactId, context);
   }
 }

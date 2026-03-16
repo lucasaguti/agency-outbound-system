@@ -1,20 +1,56 @@
-import { Body, Controller, Get, Post } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post } from "@nestjs/common";
+import { PrincipalTypes } from "../../common/decorators/principal-types.decorator";
 import { RequestContext } from "../../common/decorators/request-context.decorator";
-import { BaseWriteDto } from "../../common/dto";
+import { TenantScoped } from "../../common/decorators/tenant-scoped.decorator";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
+import { CreateAccountDto } from "./dto/create-account.dto";
+import { ImportAccountsDto } from "./dto/import-accounts.dto";
+import { UpsertAccountDto } from "./dto/upsert-account.dto";
+import { UpdateAccountDto } from "./dto/update-account.dto";
 import { AccountsService } from "./accounts.service";
 
+@TenantScoped()
+@PrincipalTypes("operator", "client")
 @Controller("accounts")
 export class AccountsController {
   constructor(private readonly accountsService: AccountsService) {}
 
-  @Get("placeholder")
-  getPlaceholder() {
-    return this.accountsService.getPlaceholder();
+  @Get()
+  listAccounts() {
+    return this.accountsService.listAccounts();
   }
 
-  @Post("placeholder-write")
-  writePlaceholder(@Body() dto: BaseWriteDto, @RequestContext() context: TenantRequestContext) {
-    return this.accountsService.writePlaceholder(dto, context);
+  @Get(":accountId")
+  getAccount(@Param("accountId") accountId: string) {
+    return this.accountsService.getAccount(accountId);
+  }
+
+  @Post()
+  createAccount(@Body() dto: CreateAccountDto, @RequestContext() context: TenantRequestContext) {
+    return this.accountsService.createAccount(dto, context);
+  }
+
+  @Post("upsert")
+  upsertAccount(@Body() dto: UpsertAccountDto, @RequestContext() context: TenantRequestContext) {
+    return this.accountsService.upsertAccount(dto, context);
+  }
+
+  @Post("import")
+  importAccounts(@Body() dto: ImportAccountsDto, @RequestContext() context: TenantRequestContext) {
+    return this.accountsService.importAccounts(dto, context);
+  }
+
+  @Patch(":accountId")
+  updateAccount(
+    @Param("accountId") accountId: string,
+    @Body() dto: UpdateAccountDto,
+    @RequestContext() context: TenantRequestContext
+  ) {
+    return this.accountsService.updateAccount(accountId, dto, context);
+  }
+
+  @Delete(":accountId")
+  deleteAccount(@Param("accountId") accountId: string, @RequestContext() context: TenantRequestContext) {
+    return this.accountsService.deleteAccount(accountId, context);
   }
 }
