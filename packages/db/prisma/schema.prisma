@@ -597,47 +597,48 @@ model SendingIdentity {
 }
 
 model Campaign {
-  id                           String                 @id @default(cuid())
-  clientId                     String
-  clientProfileId              String
-  playbookVersionId            String
-  offerProfileId               String
-  sequencePresetId             String
-  campaignName                 String
-  status                       CampaignStatus
-  icpDefinition                Json?
-  icpSummary                   String
-  offerDefinitionSnapshot      Json?
-  geographyScope               Json?
-  handoffType                  String
-  personalizationMode          PersonalizationMode    @default(LIGHT)
-  templateSet                  Json?
-  dailySendCap                 Int?
-  launchDate                   DateTime?
-  minimumEvaluationDays        Int                    @default(14)
-  minimumEvaluationSentCount   Int                    @default(200)
-  freezeUntilAt                DateTime?
-  launchHypothesis             String?
-  successMetricDefinition      String?
-  reviewDate                   DateTime?
-  createdAt                    DateTime               @default(now())
-  updatedAt                    DateTime               @updatedAt
+  id                         String                    @id @default(cuid())
+  clientId                   String
+  clientProfileId            String
+  playbookVersionId          String
+  offerProfileId             String
+  sequencePresetId           String
+  campaignName               String
+  status                     CampaignStatus
+  icpDefinition              Json?
+  icpSummary                 String
+  offerDefinitionSnapshot    Json?
+  geographyScope             Json?
+  handoffType                String
+  personalizationMode        PersonalizationMode      @default(LIGHT)
+  templateSet                Json?
+  dailySendCap               Int?
+  launchDate                 DateTime?
+  minimumEvaluationDays      Int                      @default(14)
+  minimumEvaluationSentCount Int                      @default(200)
+  freezeUntilAt              DateTime?
+  launchHypothesis           String?
+  successMetricDefinition    String?
+  reviewDate                 DateTime?
+  createdAt                  DateTime                 @default(now())
+  updatedAt                  DateTime                 @updatedAt
 
-  client                       Client                 @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  clientProfile                ClientProfile          @relation(fields: [clientProfileId], references: [id], onDelete: Restrict)
-  playbookVersion              PlaybookVersion        @relation(fields: [playbookVersionId], references: [id], onDelete: Restrict)
-  offerProfile                 OfferProfile           @relation(fields: [offerProfileId], references: [id], onDelete: Restrict)
-  sequencePreset               SequencePreset         @relation(fields: [sequencePresetId], references: [id], onDelete: Restrict)
-  evaluationWindow             CampaignEvaluationWindow?
-  copyReviews                  CampaignCopyReview[]
-  economicsSnapshots           CampaignEconomicsSnapshot[]
-  leadPoolSnapshots            LeadPoolSnapshot[]
-  qualificationRecords         LeadQualificationRecord[]
-  sequenceEnrollments          SequenceEnrollment[]
-  threads                      Thread[]
-  repliesSla                   ReplySLARecord[]
-  handoffs                     Handoff[]
-  seedAccounts                 Account[]              @relation("CampaignInitialAccounts")
+  client                     Client                   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clientProfile              ClientProfile            @relation(fields: [clientProfileId], references: [id], onDelete: Restrict)
+  playbookVersion            PlaybookVersion          @relation(fields: [playbookVersionId], references: [id], onDelete: Restrict)
+  offerProfile               OfferProfile             @relation(fields: [offerProfileId], references: [id], onDelete: Restrict)
+  sequencePreset             SequencePreset           @relation(fields: [sequencePresetId], references: [id], onDelete: Restrict)
+  evaluationWindow           CampaignEvaluationWindow?
+  copyReviews                CampaignCopyReview[]
+  economicsSnapshots         CampaignEconomicsSnapshot[]
+  leadPoolSnapshots          LeadPoolSnapshot[]
+  qualificationRecords       LeadQualificationRecord[]
+  sequenceEnrollments        SequenceEnrollment[]
+  threads                    Thread[]
+  repliesSla                 ReplySLARecord[]
+  handoffs                   Handoff[]
+  seedAccounts               Account[]                @relation("CampaignInitialAccounts")
+  suppressions               SuppressionRecord[]
 
   @@index([clientId, status])
 }
@@ -840,27 +841,28 @@ model SequenceEnrollment {
 }
 
 model Thread {
-  id                String               @id @default(cuid())
-  clientId          String
-  campaignId        String
-  accountId         String
-  contactId         String
-  threadStatus      ThreadStatus
-  ownershipType     ThreadOwnershipType
-  lastActivityAt    DateTime             @default(now())
-  replySlaStatus    ReplySlaStatus?
+  id                 String               @id @default(cuid())
+  clientId           String
+  campaignId         String
+  accountId          String
+  contactId          String
+  threadStatus       ThreadStatus
+  ownershipType      ThreadOwnershipType
+  lastActivityAt     DateTime             @default(now())
+  replySlaStatus     ReplySlaStatus?
   assignedOperatorId String?
-  createdAt         DateTime             @default(now())
-  updatedAt         DateTime             @updatedAt
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
 
-  client            Client               @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  campaign          Campaign             @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  account           Account              @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  contact           Contact              @relation(fields: [contactId], references: [id], onDelete: Cascade)
-  assignedOperator  OperatorUser?        @relation("ThreadAssignedOperator", fields: [assignedOperatorId], references: [id], onDelete: SetNull)
-  messages          Message[]
-  replies           Reply[]
-  handoffs          Handoff[]
+  client             Client               @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign           Campaign             @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  account            Account              @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  contact            Contact              @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  assignedOperator   OperatorUser?        @relation("ThreadAssignedOperator", fields: [assignedOperatorId], references: [id], onDelete: SetNull)
+  messages           Message[]
+  replies            Reply[]
+  handoffs           Handoff[]
+  replySlaRecords    ReplySLARecord[]
 
   @@index([campaignId, threadStatus])
   @@index([contactId, lastActivityAt])
