@@ -1,0 +1,1058 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum PlaybookStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum PlaybookVersionStatus {
+  DRAFT
+  APPROVED
+  DEPRECATED
+}
+
+enum TemplateStatus {
+  DRAFT
+  APPROVED
+  ARCHIVED
+}
+
+enum TemplateType {
+  FIRST_TOUCH
+  FOLLOW_UP_1
+  FOLLOW_UP_2
+  FOLLOW_UP_3
+  BREAKUP
+  MANUAL_REPLY_SUGGESTION
+}
+
+enum SequencePresetStatus {
+  DRAFT
+  APPROVED
+  ARCHIVED
+}
+
+enum ClientStatus {
+  ONBOARDING
+  ACTIVE
+  PAUSED
+  INACTIVE
+}
+
+enum CommercialModelType {
+  BASE_PLUS_HANDOFF
+  PILOT
+  FIXED_FEE
+}
+
+enum SendingIdentityDomainType {
+  SENDING_SUBDOMAIN
+  REPLY_PARSE_SUBDOMAIN
+}
+
+enum SendingIdentityStatus {
+  PROVISIONING
+  AUTHENTICATED
+  WARMING
+  ACTIVE
+  PAUSED
+  FAILED
+}
+
+enum WarmupState {
+  NOT_STARTED
+  WARMING
+  WARMED
+}
+
+enum ReputationStatus {
+  NORMAL
+  WARNING
+  CRITICAL
+}
+
+enum OfferStatus {
+  DRAFT
+  APPROVED
+  REJECTED
+  ARCHIVED
+}
+
+enum OfferType {
+  OUTCOME_BASED
+  AUDIT
+  ASSESSMENT
+  RISK_REVERSAL
+  PERFORMANCE_BASED
+  INTRO_OFFER
+}
+
+enum OfferReadinessStatus {
+  PENDING
+  APPROVED
+  REVISION_REQUIRED
+}
+
+enum CampaignStatus {
+  DRAFT
+  AWAITING_LAUNCH_CHECKS
+  APPROVED
+  ACTIVE
+  PAUSED
+  COMPLETED
+  ARCHIVED
+}
+
+enum PersonalizationMode {
+  MINIMAL
+  LIGHT
+  DEEP
+}
+
+enum EvaluationWindowStatus {
+  ACTIVE
+  COMPLETED
+  OVERRIDDEN
+}
+
+enum CopyReviewStatus {
+  PASS
+  WARNING
+  FAIL
+}
+
+enum LeadPoolWarningStatus {
+  NORMAL
+  WATCH
+  CONSTRAINED
+  EXHAUSTED
+}
+
+enum FitStatus {
+  UNKNOWN
+  IN_FIT
+  OUT_OF_FIT
+  EXCLUDED
+}
+
+enum ContactSendableStatus {
+  PENDING_REVIEW
+  SENDABLE
+  SUPPRESSED
+  DISQUALIFIED
+  INVALID
+}
+
+enum QualificationResult {
+  APPROVED
+  REJECTED
+  REVIEW_REQUIRED
+}
+
+enum SequenceEnrollmentStatus {
+  QUEUED
+  ACTIVE
+  PAUSED
+  COMPLETED
+  STOPPED_ON_REPLY
+  STOPPED_ON_BOUNCE
+  STOPPED_ON_SUPPRESSION
+  FAILED
+}
+
+enum MessageDirection {
+  OUTBOUND
+  INBOUND
+}
+
+enum MessageType {
+  AUTOMATED
+  MANUAL
+  REPLY
+  SYSTEM
+}
+
+enum MessageStatus {
+  DRAFTED
+  QUEUED
+  SENT
+  DELIVERED
+  BOUNCED
+  DROPPED
+  REPLIED_TO
+  FAILED
+}
+
+enum SubjectStyle {
+  LOWERCASE
+  TITLE_CASE
+  OTHER
+}
+
+enum ThreadStatus {
+  AUTOMATED_ACTIVE
+  PAUSED_FOR_REVIEW
+  HUMAN_OWNED
+  AWAITING_PROSPECT_REPLY
+  HANDOFF_SCHEDULED
+  HANDOFF_HELD
+  CLOSED_WON
+  CLOSED_LOST
+  SUPPRESSED
+}
+
+enum ThreadOwnershipType {
+  SYSTEM
+  OPERATOR
+}
+
+enum ReplySlaStatus {
+  UNDER_SLA
+  NEARING_BREACH
+  BREACHED
+}
+
+enum ReplyClassification {
+  POSITIVE
+  REFERRAL
+  OBJECTION
+  OUT_OF_OFFICE
+  UNSUBSCRIBE
+  WRONG_PERSON
+  AMBIGUOUS
+  EXISTING_CUSTOMER
+  DUPLICATE
+}
+
+enum ClassificationSource {
+  AUTOMATIC
+  MANUAL
+}
+
+enum TakeoverStatus {
+  PENDING
+  ASSIGNED
+  COMPLETED
+}
+
+enum PriorityLevel {
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum ReplySLARecordStatus {
+  ACTIVE
+  RESPONDED_IN_TIME
+  BREACHED
+  WAIVED
+}
+
+enum HandoffStatus {
+  PROPOSED
+  SCHEDULED
+  HELD
+  DISQUALIFIED
+  CANCELED
+  NO_SHOW
+  CLOSED_NO_ACTION
+}
+
+enum HandoffQualificationStatus {
+  QUALIFIED
+  UNQUALIFIED
+  PENDING_REVIEW
+}
+
+enum SuppressionScope {
+  GLOBAL
+  CLIENT
+  CAMPAIGN
+}
+
+enum SuppressionReason {
+  HARD_BOUNCE
+  SPAM_COMPLAINT
+  DO_NOT_CONTACT
+  UNSUBSCRIBE
+  EXISTING_CUSTOMER
+  DUPLICATE
+  EXCLUDED_ACCOUNT
+  COOLDOWN
+  LEGAL_REQUEST
+  INVALID_EMAIL
+}
+
+enum EventSource {
+  SENDGRID_EVENT_WEBHOOK
+  SENDGRID_INBOUND_PARSE
+  OPERATOR_ACTION
+  SYSTEM_RULE
+  SCHEDULED_JOB
+}
+
+enum WeeklyReportDeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+enum WeeklyReportScope {
+  CLIENT
+  INTERNAL
+}
+
+enum OperatorRole {
+  ADMIN
+  OPERATOR
+  ANALYST
+}
+
+enum OperatorStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum ClientUserRole {
+  VIEWER
+  APPROVER
+  MANAGER
+}
+
+enum ClientUserStatus {
+  ACTIVE
+  INACTIVE
+}
+
+model IndustryPlaybook {
+  id                   String                     @id @default(cuid())
+  name                 String
+  industryName         String
+  status               PlaybookStatus
+  defaultHandoffType   String
+  description          String?
+  createdAt            DateTime                   @default(now())
+  updatedAt            DateTime                   @updatedAt
+
+  versions             PlaybookVersion[]
+  templates            Template[]
+  sequencePresets      SequencePreset[]
+  benchmarkProfiles    IndustryBenchmarkProfile[]
+  offers               OfferProfile[]
+  clients              Client[]
+
+  @@index([industryName, status])
+}
+
+model PlaybookVersion {
+  id                      String                  @id @default(cuid())
+  playbookId              String
+  versionLabel            String
+  status                  PlaybookVersionStatus
+  handoffType             String
+  qualificationRuleset    Json?
+  exclusionRuleset        Json?
+  sequenceRuleset         Json?
+  replyTaxonomy           Json?
+  reportingDefaults       Json?
+  copyQaRuleset           Json?
+  offerQaRuleset          Json?
+  icpQaRuleset            Json?
+  defaultSequencePresetId String?
+  benchmarkProfileId      String?
+  createdAt               DateTime                @default(now())
+  updatedAt               DateTime                @updatedAt
+
+  playbook                IndustryPlaybook        @relation(fields: [playbookId], references: [id], onDelete: Cascade)
+  defaultSequencePreset   SequencePreset?         @relation("PlaybookVersionDefaultSequencePreset", fields: [defaultSequencePresetId], references: [id])
+  benchmarkProfile        IndustryBenchmarkProfile? @relation("PlaybookVersionBenchmarkProfile", fields: [benchmarkProfileId], references: [id])
+  campaigns               Campaign[]
+
+  @@index([playbookId, status])
+  @@unique([playbookId, versionLabel])
+}
+
+model Template {
+  id                            String          @id @default(cuid())
+  playbookId                    String
+  templateName                  String
+  templateType                  TemplateType
+  status                        TemplateStatus
+  subjectFramework              String?
+  bodyFramework                 String
+  usageNotes                    String?
+  offerAngle                    String?
+  personaAngle                  String?
+  industryContext               String?
+  recommendedWordCountMin       Int?
+  recommendedWordCountMax       Int?
+  lowercaseSubjectRecommended   Boolean         @default(true)
+  maxIdeasAllowed               Int             @default(1)
+  ctaStyle                      String?
+  personalizationModeSupported  PersonalizationMode?
+  createdAt                     DateTime        @default(now())
+  updatedAt                     DateTime        @updatedAt
+
+  playbook                      IndustryPlaybook @relation(fields: [playbookId], references: [id], onDelete: Cascade)
+  campaignCopyReviews           CampaignCopyReview[]
+  messages                      Message[]
+
+  @@index([playbookId, templateType, status])
+}
+
+model SequencePreset {
+  id                             String           @id @default(cuid())
+  playbookId                     String
+  name                           String
+  status                         SequencePresetStatus
+  stepCount                      Int
+  stepDefinitions                Json
+  createdAt                      DateTime         @default(now())
+  updatedAt                      DateTime         @updatedAt
+
+  playbook                       IndustryPlaybook @relation(fields: [playbookId], references: [id], onDelete: Cascade)
+  campaigns                      Campaign[]
+  playbookVersionsDefaultFor     PlaybookVersion[] @relation("PlaybookVersionDefaultSequencePreset")
+
+  @@index([playbookId, status])
+}
+
+model IndustryBenchmarkProfile {
+  id                        String           @id @default(cuid())
+  playbookId                String
+  name                      String
+  replyRateLow              Float?
+  replyRateHigh             Float?
+  positiveReplyRateLow      Float?
+  positiveReplyRateHigh     Float?
+  qualifiedReplyRateLow     Float?
+  qualifiedReplyRateHigh    Float?
+  expectedHandoffRateLow    Float?
+  expectedHandoffRateHigh   Float?
+  expectedDaysToSignal      Int?
+  notes                     String?
+  createdAt                 DateTime         @default(now())
+  updatedAt                 DateTime         @updatedAt
+
+  playbook                  IndustryPlaybook @relation(fields: [playbookId], references: [id], onDelete: Cascade)
+  playbookVersions          PlaybookVersion[] @relation("PlaybookVersionBenchmarkProfile")
+
+  @@index([playbookId])
+}
+
+model OfferProfile {
+  id                      String             @id @default(cuid())
+  clientId                String
+  playbookId              String
+  offerName               String
+  status                  OfferStatus
+  offerType               OfferType
+  targetOutcome           String
+  timeframe               String?
+  mechanism               String
+  differentiator          String
+  primaryCta              String
+  primaryValueProposition String
+  riskReversalTerms       String?
+  proofPoints             Json?
+  pricingModelSummary     String?
+  notes                   String?
+  createdAt               DateTime           @default(now())
+  updatedAt               DateTime           @updatedAt
+
+  client                  Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  playbook                IndustryPlaybook   @relation(fields: [playbookId], references: [id], onDelete: Restrict)
+  readinessReviews        OfferReadinessReview[]
+  campaigns               Campaign[]
+
+  @@index([clientId, status])
+}
+
+model OfferReadinessReview {
+  id                      String               @id @default(cuid())
+  offerProfileId          String
+  reviewStatus            OfferReadinessStatus
+  specificOutcomePresent  Boolean              @default(false)
+  timeframePresent        Boolean              @default(false)
+  mechanismPresent        Boolean              @default(false)
+  differentiatorPresent   Boolean              @default(false)
+  riskReversalPresent     Boolean              @default(false)
+  ctaLowFriction          Boolean              @default(false)
+  coldRelevanceScore      Float?
+  reviewNotes             String?
+  reviewedBy              String?
+  reviewedAt              DateTime?
+  createdAt               DateTime             @default(now())
+  updatedAt               DateTime             @updatedAt
+
+  offerProfile            OfferProfile         @relation(fields: [offerProfileId], references: [id], onDelete: Cascade)
+
+  @@index([offerProfileId, reviewStatus])
+}
+
+model Client {
+  id                           String             @id @default(cuid())
+  legalName                    String
+  displayName                  String
+  status                       ClientStatus
+  industryPlaybookId           String?
+  primaryContactName           String
+  primaryContactEmail          String
+  commercialModelType          CommercialModelType?
+  estimatedMonthlyContractValue Float?
+  createdAt                    DateTime           @default(now())
+  updatedAt                    DateTime           @updatedAt
+
+  industryPlaybook             IndustryPlaybook?  @relation(fields: [industryPlaybookId], references: [id], onDelete: SetNull)
+  profiles                     ClientProfile[]
+  sendingIdentities            SendingIdentity[]
+  offers                       OfferProfile[]
+  campaigns                    Campaign[]
+  accounts                     Account[]
+  contacts                     Contact[]
+  threads                      Thread[]
+  handoffs                     Handoff[]
+  suppressions                 SuppressionRecord[]
+  weeklyReports                WeeklyReport[]
+  clientUsers                  ClientUser[]
+
+  @@index([status])
+}
+
+model ClientProfile {
+  id                             String                @id @default(cuid())
+  clientId                       String
+  serviceGeographies             Json?
+  excludedGeographies            Json?
+  approvedServiceTypes           Json?
+  excludedServiceTypes           Json?
+  approvedAccountTypes           Json?
+  excludedAccountTypes           Json?
+  buyerRoleTargets               Json?
+  offerSummary                   String?
+  handoffOwner                   String?
+  replyOwner                     String?
+  activeFlag                     Boolean               @default(true)
+  maxNewContactsPerDay           Int?
+  maxTouchesPerContact           Int?
+  maxActiveThreads               Int?
+  maxContactsPerAccountWindow    Int?
+  cooldownDaysNoReply            Int?
+  cooldownDaysClosedLost         Int?
+  cooldownDaysDisqualified       Int?
+  manualReviewThreshold          Float?
+  defaultPersonalizationMode     PersonalizationMode   @default(LIGHT)
+  replySlaMinutes                Int                   @default(20)
+  allowedSendDays                String[]              @default(["TUESDAY", "WEDNESDAY", "THURSDAY"])
+  allowedSendWindowStartLocal    String?
+  allowedSendWindowEndLocal      String?
+  campaignFreezeDefaultDays      Int                   @default(14)
+  campaignFreezeDefaultMinSent   Int                   @default(200)
+  highValueAccountDefinition     Json?
+  leadPoolWarningThreshold       Int?
+  createdAt                      DateTime              @default(now())
+  updatedAt                      DateTime              @updatedAt
+
+  client                         Client                @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaigns                      Campaign[]
+
+  @@index([clientId, activeFlag])
+}
+
+model SendingIdentity {
+  id                         String                   @id @default(cuid())
+  clientId                   String
+  domainType                 SendingIdentityDomainType
+  domainName                 String
+  fromName                   String
+  fromEmail                  String
+  provider                   String
+  status                     SendingIdentityStatus
+  spfStatus                  Boolean                  @default(false)
+  dkimStatus                 Boolean                  @default(false)
+  dmarcStatus                Boolean                  @default(false)
+  unsubscribeMode            String?
+  complaintThreshold         Float?
+  bounceThreshold            Float?
+  dailySafeSendCap           Int?
+  warmupState                WarmupState              @default(NOT_STARTED)
+  reputationStatus           ReputationStatus         @default(NORMAL)
+  createdAt                  DateTime                 @default(now())
+  updatedAt                  DateTime                 @updatedAt
+
+  client                     Client                   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  sequenceEnrollments        SequenceEnrollment[]
+  messages                   Message[]
+
+  @@unique([clientId, fromEmail])
+  @@index([clientId, status])
+}
+
+model Campaign {
+  id                           String                 @id @default(cuid())
+  clientId                     String
+  clientProfileId              String
+  playbookVersionId            String
+  offerProfileId               String
+  sequencePresetId             String
+  campaignName                 String
+  status                       CampaignStatus
+  icpDefinition                Json?
+  icpSummary                   String
+  offerDefinitionSnapshot      Json?
+  geographyScope               Json?
+  handoffType                  String
+  personalizationMode          PersonalizationMode    @default(LIGHT)
+  templateSet                  Json?
+  dailySendCap                 Int?
+  launchDate                   DateTime?
+  minimumEvaluationDays        Int                    @default(14)
+  minimumEvaluationSentCount   Int                    @default(200)
+  freezeUntilAt                DateTime?
+  launchHypothesis             String?
+  successMetricDefinition      String?
+  reviewDate                   DateTime?
+  createdAt                    DateTime               @default(now())
+  updatedAt                    DateTime               @updatedAt
+
+  client                       Client                 @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clientProfile                ClientProfile          @relation(fields: [clientProfileId], references: [id], onDelete: Restrict)
+  playbookVersion              PlaybookVersion        @relation(fields: [playbookVersionId], references: [id], onDelete: Restrict)
+  offerProfile                 OfferProfile           @relation(fields: [offerProfileId], references: [id], onDelete: Restrict)
+  sequencePreset               SequencePreset         @relation(fields: [sequencePresetId], references: [id], onDelete: Restrict)
+  evaluationWindow             CampaignEvaluationWindow?
+  copyReviews                  CampaignCopyReview[]
+  economicsSnapshots           CampaignEconomicsSnapshot[]
+  leadPoolSnapshots            LeadPoolSnapshot[]
+  qualificationRecords         LeadQualificationRecord[]
+  sequenceEnrollments          SequenceEnrollment[]
+  threads                      Thread[]
+  repliesSla                   ReplySLARecord[]
+  handoffs                     Handoff[]
+  seedAccounts                 Account[]              @relation("CampaignInitialAccounts")
+
+  @@index([clientId, status])
+}
+
+model CampaignEvaluationWindow {
+  id                   String                   @id @default(cuid())
+  campaignId           String                   @unique
+  status               EvaluationWindowStatus
+  startsAt             DateTime
+  endsAt               DateTime
+  minimumSentThreshold Int
+  currentSentCount     Int                      @default(0)
+  overrideReason       String?
+  overriddenBy         String?
+  createdAt            DateTime                 @default(now())
+  updatedAt            DateTime                 @updatedAt
+
+  campaign             Campaign                 @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+}
+
+model CampaignCopyReview {
+  id                   String                   @id @default(cuid())
+  campaignId           String
+  templateId           String?
+  reviewStatus         CopyReviewStatus
+  wordCount            Int?
+  subjectLowercaseFlag Boolean?
+  singleIdeaFlag       Boolean?
+  questionCtaFlag      Boolean?
+  genericOpeningFlag   Boolean?
+  multiValuePropFlag   Boolean?
+  lengthWarningFlag    Boolean?
+  notes                String?
+  reviewedBy           String?
+  reviewedAt           DateTime?
+  createdAt            DateTime                 @default(now())
+  updatedAt            DateTime                 @updatedAt
+
+  campaign             Campaign                 @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  template             Template?                @relation(fields: [templateId], references: [id], onDelete: SetNull)
+
+  @@index([campaignId, reviewStatus])
+}
+
+model CampaignEconomicsSnapshot {
+  id                           String            @id @default(cuid())
+  campaignId                   String
+  periodStart                  DateTime
+  periodEnd                    DateTime
+  emailsSent                   Int               @default(0)
+  infraCostEstimate            Decimal?          @db.Decimal(10, 2)
+  dataCostEstimate             Decimal?          @db.Decimal(10, 2)
+  verificationCostEstimate     Decimal?          @db.Decimal(10, 2)
+  toolingCostEstimate          Decimal?          @db.Decimal(10, 2)
+  estimatedTotalCost           Decimal?          @db.Decimal(10, 2)
+  replyCount                   Int               @default(0)
+  qualifiedReplyCount          Int               @default(0)
+  handoffCount                 Int               @default(0)
+  estimatedCostPerReply        Decimal?          @db.Decimal(10, 2)
+  estimatedCostPerQualifiedReply Decimal?        @db.Decimal(10, 2)
+  estimatedCostPerHandoff      Decimal?          @db.Decimal(10, 2)
+  createdAt                    DateTime          @default(now())
+  updatedAt                    DateTime          @updatedAt
+
+  campaign                     Campaign          @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, periodStart, periodEnd])
+}
+
+model LeadPoolSnapshot {
+  id                           String                 @id @default(cuid())
+  campaignId                   String
+  capturedAt                   DateTime               @default(now())
+  estimatedTotalAccountsInScope Int?
+  accountsContactedCount       Int                    @default(0)
+  accountsRemainingEstimate    Int?
+  contactsContactedCount       Int                    @default(0)
+  contactsRemainingEstimate    Int?
+  replySaturationIndicator     Float?
+  cooldownPopulationCount      Int                    @default(0)
+  warningStatus                LeadPoolWarningStatus  @default(NORMAL)
+  createdAt                    DateTime               @default(now())
+  updatedAt                    DateTime               @updatedAt
+
+  campaign                     Campaign               @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, capturedAt])
+}
+
+model Account {
+  id                     String              @id @default(cuid())
+  clientId               String
+  initialCampaignId      String?
+  accountName            String
+  websiteOrDomain        String?
+  geography              String
+  accountType            String
+  industrySegment        String?
+  fitStatus              FitStatus           @default(UNKNOWN)
+  sourceProvenance       Json?
+  highValueAccountFlag   Boolean             @default(false)
+  triggerContext         Json?
+  accountPriorityScore   Int?
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
+
+  client                 Client              @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  initialCampaign        Campaign?           @relation("CampaignInitialAccounts", fields: [initialCampaignId], references: [id], onDelete: SetNull)
+  contacts               Contact[]
+  threads                Thread[]
+  handoffs               Handoff[]
+
+  @@index([clientId, geography])
+}
+
+model Contact {
+  id                           String                 @id @default(cuid())
+  accountId                    String
+  clientId                     String
+  firstName                    String
+  lastName                     String?
+  email                        String
+  buyerRoleClassification      String
+  location                     String
+  sourceProvenance             Json?
+  confidenceScore              Float?
+  sendableStatus               ContactSendableStatus  @default(PENDING_REVIEW)
+  personalizationModeRequired  PersonalizationMode?
+  highValueContactFlag         Boolean                @default(false)
+  timezone                     String?
+  title                        String?
+  phone                        String?
+  linkedinUrl                  String?
+  personalizationNotes         String?
+  createdAt                    DateTime               @default(now())
+  updatedAt                    DateTime               @updatedAt
+
+  account                      Account                @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  client                       Client                 @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  qualificationRecords         LeadQualificationRecord[]
+  sequenceEnrollments          SequenceEnrollment[]
+  threads                      Thread[]
+  handoffs                     Handoff[]
+  suppressions                 SuppressionRecord[]
+
+  @@unique([clientId, email])
+  @@index([accountId, buyerRoleClassification])
+}
+
+model LeadQualificationRecord {
+  id                            String               @id @default(cuid())
+  contactId                     String
+  campaignId                    String
+  qualificationResult           QualificationResult
+  icpMatchFlags                 Json?
+  exclusionFlags                Json?
+  dedupeFlags                   Json?
+  suppressionFlags              Json?
+  reviewReason                  String?
+  reviewedBy                    String?
+  reviewedAt                    DateTime?
+  icpSpecificityScore           Float?
+  offerFitScore                 Float?
+  personalizationReadinessScore Float?
+  autoApprovalReason            String?
+  manualReviewReason            String?
+  createdAt                     DateTime             @default(now())
+  updatedAt                     DateTime             @updatedAt
+
+  contact                       Contact              @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  campaign                      Campaign             @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, qualificationResult])
+}
+
+model SequenceEnrollment {
+  id                     String                    @id @default(cuid())
+  campaignId             String
+  contactId              String
+  sendingIdentityId      String
+  status                 SequenceEnrollmentStatus
+  currentStepNumber      Int                       @default(0)
+  maxSteps               Int
+  nextSendAt             DateTime?
+  lastSendAt             DateTime?
+  sendWindowLocalStart   String?
+  sendWindowLocalEnd     String?
+  allowedSendDays        String[]                  @default(["TUESDAY", "WEDNESDAY", "THURSDAY"])
+  recipientTimezone      String?
+  freezeWindowBlockFlag  Boolean                   @default(false)
+  createdAt              DateTime                  @default(now())
+  updatedAt              DateTime                  @updatedAt
+
+  campaign               Campaign                  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contact                Contact                   @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  sendingIdentity        SendingIdentity           @relation(fields: [sendingIdentityId], references: [id], onDelete: Restrict)
+  messages               Message[]
+
+  @@index([campaignId, status, nextSendAt])
+}
+
+model Thread {
+  id                String               @id @default(cuid())
+  clientId          String
+  campaignId        String
+  accountId         String
+  contactId         String
+  threadStatus      ThreadStatus
+  ownershipType     ThreadOwnershipType
+  lastActivityAt    DateTime             @default(now())
+  replySlaStatus    ReplySlaStatus?
+  assignedOperatorId String?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  client            Client               @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign          Campaign             @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  account           Account              @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  contact           Contact              @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  assignedOperator  OperatorUser?        @relation("ThreadAssignedOperator", fields: [assignedOperatorId], references: [id], onDelete: SetNull)
+  messages          Message[]
+  replies           Reply[]
+  handoffs          Handoff[]
+
+  @@index([campaignId, threadStatus])
+  @@index([contactId, lastActivityAt])
+}
+
+model Message {
+  id                  String          @id @default(cuid())
+  threadId            String
+  sequenceEnrollmentId String?
+  direction           MessageDirection
+  messageType         MessageType
+  sendingIdentityId   String?
+  subject             String
+  bodyRendered        String
+  status              MessageStatus
+  providerMessageId   String?         @unique
+  timestamp           DateTime        @default(now())
+  templateId          String?
+  attachmentsPresent  Boolean         @default(false)
+  rawPayloadReference String?
+  wordCount           Int?
+  subjectStyle        SubjectStyle?
+  ideaCountEstimate   Int?
+  ctaType             String?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  thread              Thread          @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  sequenceEnrollment  SequenceEnrollment? @relation(fields: [sequenceEnrollmentId], references: [id], onDelete: SetNull)
+  sendingIdentity     SendingIdentity? @relation(fields: [sendingIdentityId], references: [id], onDelete: SetNull)
+  template            Template?       @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  reply               Reply?
+
+  @@index([threadId, timestamp])
+}
+
+model Reply {
+  id                    String               @id @default(cuid())
+  threadId              String
+  messageId             String               @unique
+  replyClassification   ReplyClassification
+  classificationSource  ClassificationSource
+  requiresHumanTakeover Boolean              @default(true)
+  takeoverStatus        TakeoverStatus
+  timestamp             DateTime             @default(now())
+  responseDueAt         DateTime?
+  priorityLevel         PriorityLevel        @default(NORMAL)
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+
+  thread                Thread               @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  message               Message              @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  replySlaRecord        ReplySLARecord?
+  sourcedHandoffs       Handoff[]            @relation("ReplySourceHandoffs")
+
+  @@index([threadId, timestamp])
+}
+
+model ReplySLARecord {
+  id                 String                @id @default(cuid())
+  replyId            String                @unique
+  threadId           String
+  campaignId         String
+  slaMinutes         Int
+  startedAt          DateTime
+  dueAt              DateTime
+  respondedAt        DateTime?
+  status             ReplySLARecordStatus
+  assignedOperatorId String?
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+
+  reply              Reply                 @relation(fields: [replyId], references: [id], onDelete: Cascade)
+  thread             Thread                @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  campaign           Campaign              @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  assignedOperator   OperatorUser?         @relation("ReplySlaAssignedOperator", fields: [assignedOperatorId], references: [id], onDelete: SetNull)
+
+  @@index([campaignId, status, dueAt])
+}
+
+model Handoff {
+  id                   String                    @id @default(cuid())
+  clientId             String
+  campaignId           String
+  accountId            String
+  contactId            String
+  threadId             String
+  sourceReplyId        String?
+  handoffType          String
+  status               HandoffStatus
+  qualificationStatus  HandoffQualificationStatus
+  scheduledAt          DateTime?
+  heldAt               DateTime?
+  disqualificationReason String?
+  notes                String?
+  manualEntryFlag      Boolean                   @default(true)
+  clientVisibleFlag    Boolean                   @default(true)
+  updatedBy            String?
+  updatedAt            DateTime                  @updatedAt
+  createdAt            DateTime                  @default(now())
+
+  client               Client                    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign             Campaign                  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  account              Account                   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  contact              Contact                   @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  thread               Thread                    @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  sourceReply          Reply?                    @relation("ReplySourceHandoffs", fields: [sourceReplyId], references: [id], onDelete: SetNull)
+
+  @@index([campaignId, status, qualificationStatus])
+}
+
+model SuppressionRecord {
+  id                String             @id @default(cuid())
+  scope             SuppressionScope
+  clientId          String?
+  campaignId        String?
+  contactId         String?
+  email             String?
+  reason            SuppressionReason
+  activeFlag        Boolean            @default(true)
+  cooldownEndsAt    DateTime?
+  sourceCampaignId  String?
+  sourceThreadId    String?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  client            Client?            @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  campaign          Campaign?          @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  contact           Contact?           @relation(fields: [contactId], references: [id], onDelete: SetNull)
+
+  @@index([scope, activeFlag])
+  @@index([email])
+}
+
+model EventLedgerEntry {
+  id                  String       @id @default(cuid())
+  entityType          String
+  entityId            String
+  eventType           String
+  eventSource         EventSource
+  timestamp           DateTime     @default(now())
+  normalizedPayload   Json?
+  rawPayloadReference String?
+  createdAt           DateTime     @default(now())
+
+  @@index([entityType, entityId, timestamp])
+  @@index([eventType, eventSource, timestamp])
+}
+
+model WeeklyReport {
+  id                String                     @id @default(cuid())
+  clientId          String
+  reportingPeriodStart DateTime
+  reportingPeriodEnd DateTime
+  generatedAt       DateTime                   @default(now())
+  deliveryStatus    WeeklyReportDeliveryStatus
+  scope             WeeklyReportScope
+  artifactUrl       String?
+  summarySnapshot   Json?
+  createdAt         DateTime                   @default(now())
+  updatedAt         DateTime                   @updatedAt
+
+  client            Client                     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId, reportingPeriodStart, reportingPeriodEnd])
+}
+
+model OperatorUser {
+  id                String          @id @default(cuid())
+  name              String
+  email             String          @unique
+  role              OperatorRole
+  status            OperatorStatus
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  assignedThreads   Thread[]        @relation("ThreadAssignedOperator")
+  assignedReplySlas ReplySLARecord[] @relation("ReplySlaAssignedOperator")
+}
+
+model ClientUser {
+  id                String          @id @default(cuid())
+  clientId          String
+  name              String
+  email             String
+  role              ClientUserRole
+  status            ClientUserStatus
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  client            Client          @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId, status])
+}
