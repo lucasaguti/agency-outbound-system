@@ -1,5 +1,11 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
-import { prisma, PlaybookVersionStatus, SequencePresetStatus, TemplateStatus } from "@repo/db";
+import {
+  OfferStatus,
+  PlaybookVersionStatus,
+  SequencePresetStatus,
+  TemplateStatus,
+  prisma
+} from "@repo/db";
 import { BaseWriteDto } from "../../common/dto";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { moduleScope } from "../../common/utils/module-scope.util";
@@ -44,6 +50,8 @@ export class CampaignsService {
       typeof payload.playbookVersionId === "string" ? payload.playbookVersionId : undefined;
     const sequencePresetId =
       typeof payload.sequencePresetId === "string" ? payload.sequencePresetId : undefined;
+    const offerProfileId =
+      typeof payload.offerProfileId === "string" ? payload.offerProfileId : undefined;
     const templateIds = Array.isArray(payload.templateIds)
       ? payload.templateIds.filter((value): value is string => typeof value === "string")
       : [];
@@ -59,6 +67,13 @@ export class CampaignsService {
       const preset = await prisma.sequencePreset.findUnique({ where: { id: sequencePresetId } });
       if (!preset || preset.status !== SequencePresetStatus.APPROVED) {
         throw new BadRequestException("Campaign must reference an APPROVED sequence preset");
+      }
+    }
+
+    if (offerProfileId) {
+      const offer = await prisma.offerProfile.findUnique({ where: { id: offerProfileId } });
+      if (!offer || offer.status !== OfferStatus.APPROVED) {
+        throw new BadRequestException("Campaign must reference an APPROVED offer profile");
       }
     }
 

@@ -12,6 +12,7 @@ import { CampaignEvaluationWindowsModule } from "./modules/campaign-evaluation-w
 import { CampaignsModule } from "./modules/campaigns/campaigns.module";
 import { BenchmarksModule } from "./modules/benchmarks/benchmarks.module";
 import { ClientsModule } from "./modules/clients/clients.module";
+import { ClientProfilesModule } from "./modules/client-profiles/client-profiles.module";
 import { ContactsModule } from "./modules/contacts/contacts.module";
 import { EventLedgerModule } from "./modules/event-ledger/event-ledger.module";
 import { HandoffsModule } from "./modules/handoffs/handoffs.module";
@@ -47,6 +48,7 @@ import { ThreadsModule } from "./modules/threads/threads.module";
     BenchmarksModule,
     OffersModule,
     ClientsModule,
+    ClientProfilesModule,
     SendingIdentitiesModule,
     CampaignsModule,
     CampaignEvaluationWindowsModule,
