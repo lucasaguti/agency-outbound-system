@@ -14,9 +14,19 @@ export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];
 
 export const JOB_NAMES = {
   ENQUEUE_DAILY_SENDS: "enqueue-daily-sends",
+  ENQUEUE_DUE_SEQUENCE_STEPS: "enqueue-due-sequence-steps",
+  PROCESS_SEQUENCE_STEP: "process-sequence-step",
   ENQUEUE_WEEKLY_REPORTS: "enqueue-weekly-reports",
   REFRESH_CAMPAIGN_STATES: "refresh-campaign-states",
   REACTIVATION_CHECKS: "reactivation-checks"
 } as const;
 
 export type JobName = (typeof JOB_NAMES)[keyof typeof JOB_NAMES];
+
+export interface ProcessSequenceStepJobData {
+  enrollmentId: string;
+  enqueuedAt: string;
+  source: "scheduler" | "operator";
+}
+
+export * from "./sequence-engine";

@@ -15,10 +15,13 @@
     "@nestjs/core": "latest",
     "@nestjs/platform-express": "latest",
     "@repo/config": "workspace:*",
+    "@repo/contracts": "workspace:*",
     "@repo/db": "workspace:*",
     "bcryptjs": "latest",
+    "bullmq": "latest",
     "class-transformer": "latest",
     "class-validator": "latest",
+    "ioredis": "latest",
     "jsonwebtoken": "latest",
     "reflect-metadata": "latest",
     "rxjs": "latest"

@@ -1,14 +1,13 @@
 import { loadAppEnv } from "@repo/config";
 import { JOB_NAMES, QUEUE_NAMES } from "@repo/contracts";
 import { Queue } from "bullmq";
-import IORedis from "ioredis";
 import cron from "node-cron";
 
 const env = loadAppEnv();
 
-const connection = new IORedis(env.REDIS_URL, {
-  maxRetriesPerRequest: null
-});
+const connection = {
+  url: env.REDIS_URL
+};
 
 const queues = {
   sendSequenceStep: new Queue(QUEUE_NAMES.SEND_SEQUENCE_STEP, { connection }),
@@ -18,7 +17,7 @@ const queues = {
 };
 
 cron.schedule("*/5 * * * *", async () => {
-  await queues.sendSequenceStep.add(JOB_NAMES.ENQUEUE_DAILY_SENDS, {
+  await queues.sendSequenceStep.add(JOB_NAMES.ENQUEUE_DUE_SEQUENCE_STEPS, {
     triggeredAt: new Date().toISOString()
   });
 });
@@ -41,7 +40,6 @@ cron.schedule("0 */6 * * *", async () => {
 
 async function shutdown() {
   await Promise.all(Object.values(queues).map((queue) => queue.close()));
-  await connection.quit();
   process.exit(0);
 }
 

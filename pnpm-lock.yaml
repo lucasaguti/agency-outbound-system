@@ -146,18 +146,27 @@ importers:
       '@repo/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@repo/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@repo/db':
         specifier: workspace:*
         version: link:../../packages/db
       bcryptjs:
         specifier: latest
         version: 3.0.3
+      bullmq:
+        specifier: latest
+        version: 5.71.0
       class-transformer:
         specifier: latest
         version: 0.5.1
       class-validator:
         specifier: latest
         version: 0.15.1
+      ioredis:
+        specifier: latest
+        version: 5.10.0
       jsonwebtoken:
         specifier: latest
         version: 9.0.3
@@ -217,6 +226,9 @@ importers:
       '@repo/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@repo/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       bullmq:
         specifier: latest
         version: 5.71.0
