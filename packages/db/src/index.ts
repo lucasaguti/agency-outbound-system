@@ -1,4 +1,4 @@
-import { PrismaClient } from "./generated/client";
+import { PrismaClient } from "../src/generated/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -28,4 +28,4 @@ if (process.env.NODE_ENV !== "production") {
   global.__repoPrisma__ = prisma;
 }
 
-export * from "./generated/client";
+export * from "../src/generated/client";

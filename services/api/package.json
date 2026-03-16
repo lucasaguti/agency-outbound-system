@@ -16,6 +16,8 @@
     "@nestjs/platform-express": "latest",
     "@repo/config": "workspace:*",
     "@repo/db": "workspace:*",
+    "class-transformer": "latest",
+    "class-validator": "latest",
     "reflect-metadata": "latest",
     "rxjs": "latest"
   },

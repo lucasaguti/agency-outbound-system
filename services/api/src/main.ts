@@ -2,6 +2,8 @@ import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
 import { loadAppEnv } from "@repo/config";
 import { AppModule } from "./app.module";
+import { ApiResponseInterceptor } from "./common/interceptors/api-response.interceptor";
+import { GlobalValidationPipe } from "./common/pipes/global-validation.pipe";
 
 async function bootstrap() {
   const env = loadAppEnv();
@@ -11,6 +13,8 @@ async function bootstrap() {
   });
 
   app.setGlobalPrefix("api");
+  app.useGlobalPipes(new GlobalValidationPipe());
+  app.useGlobalInterceptors(new ApiResponseInterceptor());
 
   await app.listen(env.API_PORT);
 

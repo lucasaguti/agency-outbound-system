@@ -2,7 +2,28 @@ import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { appEnvSchema } from "@repo/config";
 import { PrismaModule } from "./infrastructure/prisma/prisma.module";
+import { AccountsModule } from "./modules/accounts/accounts.module";
+import { CampaignCopyReviewsModule } from "./modules/campaign-copy-reviews/campaign-copy-reviews.module";
+import { CampaignEconomicsModule } from "./modules/campaign-economics/campaign-economics.module";
+import { CampaignEvaluationWindowsModule } from "./modules/campaign-evaluation-windows/campaign-evaluation-windows.module";
+import { CampaignsModule } from "./modules/campaigns/campaigns.module";
+import { ClientsModule } from "./modules/clients/clients.module";
+import { ContactsModule } from "./modules/contacts/contacts.module";
+import { EventLedgerModule } from "./modules/event-ledger/event-ledger.module";
+import { HandoffsModule } from "./modules/handoffs/handoffs.module";
 import { HealthModule } from "./modules/health/health.module";
+import { LeadPoolModule } from "./modules/lead-pool/lead-pool.module";
+import { LeadQualificationModule } from "./modules/lead-qualification/lead-qualification.module";
+import { MessagesModule } from "./modules/messages/messages.module";
+import { OffersModule } from "./modules/offers/offers.module";
+import { PlaybooksModule } from "./modules/playbooks/playbooks.module";
+import { RepliesModule } from "./modules/replies/replies.module";
+import { ReplySlaModule } from "./modules/reply-sla/reply-sla.module";
+import { ReportsModule } from "./modules/reports/reports.module";
+import { SendingIdentitiesModule } from "./modules/sending-identities/sending-identities.module";
+import { SequenceEnrollmentsModule } from "./modules/sequence-enrollments/sequence-enrollments.module";
+import { SuppressionsModule } from "./modules/suppressions/suppressions.module";
+import { ThreadsModule } from "./modules/threads/threads.module";
 
 @Module({
   imports: [
@@ -11,7 +32,28 @@ import { HealthModule } from "./modules/health/health.module";
       validate: (env) => appEnvSchema.parse(env)
     }),
     PrismaModule,
-    HealthModule
+    EventLedgerModule,
+    HealthModule,
+    PlaybooksModule,
+    OffersModule,
+    ClientsModule,
+    SendingIdentitiesModule,
+    CampaignsModule,
+    CampaignEvaluationWindowsModule,
+    CampaignCopyReviewsModule,
+    CampaignEconomicsModule,
+    LeadPoolModule,
+    AccountsModule,
+    ContactsModule,
+    LeadQualificationModule,
+    SequenceEnrollmentsModule,
+    MessagesModule,
+    ThreadsModule,
+    RepliesModule,
+    ReplySlaModule,
+    HandoffsModule,
+    SuppressionsModule,
+    ReportsModule
   ]
 })
 export class AppModule {}
