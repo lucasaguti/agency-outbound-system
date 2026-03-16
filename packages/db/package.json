@@ -16,10 +16,11 @@
     "generate": "prisma generate"
   },
   "dependencies": {
-    "@prisma/client": "latest"
+    "@prisma/client": "7.5.0"
   },
   "devDependencies": {
-    "prisma": "latest",
+    "dotenv": "^16.4.5",
+    "prisma": "7.5.0",
     "typescript": "latest"
   }
 }
