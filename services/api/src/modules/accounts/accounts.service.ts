@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from "@nestjs/comm
 import { FitStatus, prisma, type Prisma } from "@repo/db";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { moduleScope } from "../../common/utils/module-scope.util";
+import { DedupeService } from "../dedupe/dedupe.service";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
 import { CreateAccountDto } from "./dto/create-account.dto";
 import { ImportAccountsDto } from "./dto/import-accounts.dto";
@@ -10,7 +11,10 @@ import { UpsertAccountDto } from "./dto/upsert-account.dto";
 
 @Injectable()
 export class AccountsService {
-  constructor(private readonly eventLedgerService: EventLedgerService) {}
+  constructor(
+    private readonly eventLedgerService: EventLedgerService,
+    private readonly dedupeService: DedupeService
+  ) {}
 
   async listAccounts() {
     return prisma.account.findMany({
@@ -28,6 +32,16 @@ export class AccountsService {
 
   async createAccount(dto: CreateAccountDto, context: TenantRequestContext) {
     const clientId = this.resolveClientId(dto.clientId, context);
+    const duplicate = await this.dedupeService.detectAccountDuplicate({
+      clientId,
+      accountName: dto.accountName,
+      websiteOrDomain: dto.websiteOrDomain,
+      geography: dto.geography
+    });
+    if (duplicate) {
+      throw new BadRequestException("Duplicate account detected for this client");
+    }
+
     const created = await prisma.account.create({
       data: {
         clientId,
@@ -148,6 +162,21 @@ export class AccountsService {
     const existing = await prisma.account.findUnique({ where: { id: accountId } });
     if (!existing) {
       throw new NotFoundException("Account not found");
+    }
+
+    const nextClientId = dto.clientId ?? existing.clientId;
+    const nextName = dto.accountName ?? existing.accountName;
+    const nextDomain = dto.websiteOrDomain ?? existing.websiteOrDomain;
+    const nextGeography = dto.geography ?? existing.geography;
+    const duplicate = await this.dedupeService.detectAccountDuplicate({
+      clientId: nextClientId,
+      accountName: nextName,
+      websiteOrDomain: nextDomain,
+      geography: nextGeography,
+      excludeAccountId: existing.id
+    });
+    if (duplicate) {
+      throw new BadRequestException("Duplicate account detected for this client");
     }
 
     const updated = await prisma.account.update({

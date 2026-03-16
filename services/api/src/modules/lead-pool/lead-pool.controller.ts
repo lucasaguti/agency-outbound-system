@@ -1,20 +1,24 @@
-import { Body, Controller, Get, Post } from "@nestjs/common";
+import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
+import { PrincipalTypes } from "../../common/decorators/principal-types.decorator";
 import { RequestContext } from "../../common/decorators/request-context.decorator";
-import { BaseWriteDto } from "../../common/dto";
+import { TenantScoped } from "../../common/decorators/tenant-scoped.decorator";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
+import { CreateLeadPoolSnapshotDto } from "./dto/create-lead-pool-snapshot.dto";
 import { LeadPoolService } from "./lead-pool.service";
 
+@TenantScoped()
+@PrincipalTypes("operator", "client")
 @Controller("lead-pool")
 export class LeadPoolController {
   constructor(private readonly leadPoolService: LeadPoolService) {}
 
-  @Get("placeholder")
-  getPlaceholder() {
-    return this.leadPoolService.getPlaceholder();
+  @Get("campaign/:campaignId")
+  listByCampaign(@Param("campaignId") campaignId: string, @Query("limit") limit?: string) {
+    return this.leadPoolService.listByCampaign(campaignId, limit ? Number(limit) : undefined);
   }
 
-  @Post("placeholder-write")
-  writePlaceholder(@Body() dto: BaseWriteDto, @RequestContext() context: TenantRequestContext) {
-    return this.leadPoolService.writePlaceholder(dto, context);
+  @Post("snapshot")
+  createSnapshot(@Body() dto: CreateLeadPoolSnapshotDto, @RequestContext() context: TenantRequestContext) {
+    return this.leadPoolService.createSnapshot(dto, context);
   }
 }

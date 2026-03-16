@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from "@nestjs/comm
 import { ContactSendableStatus, prisma, type Prisma } from "@repo/db";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { moduleScope } from "../../common/utils/module-scope.util";
+import { DedupeService } from "../dedupe/dedupe.service";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
 import { CreateContactDto } from "./dto/create-contact.dto";
 import { ImportContactsDto } from "./dto/import-contacts.dto";
@@ -10,7 +11,10 @@ import { UpsertContactDto } from "./dto/upsert-contact.dto";
 
 @Injectable()
 export class ContactsService {
-  constructor(private readonly eventLedgerService: EventLedgerService) {}
+  constructor(
+    private readonly eventLedgerService: EventLedgerService,
+    private readonly dedupeService: DedupeService
+  ) {}
 
   async listContacts() {
     return prisma.contact.findMany({
@@ -28,6 +32,13 @@ export class ContactsService {
 
   async createContact(dto: CreateContactDto, context: TenantRequestContext) {
     const clientId = this.resolveClientId(dto.clientId, context);
+    const duplicate = await this.dedupeService.detectContactDuplicate({
+      clientId,
+      email: dto.email
+    });
+    if (duplicate) {
+      throw new BadRequestException("Duplicate contact email detected for this client");
+    }
 
     const created = await prisma.contact.create({
       data: {
@@ -141,6 +152,17 @@ export class ContactsService {
     const existing = await prisma.contact.findUnique({ where: { id: contactId } });
     if (!existing) {
       throw new NotFoundException("Contact not found");
+    }
+
+    const nextClientId = dto.clientId ?? existing.clientId;
+    const nextEmail = dto.email ?? existing.email;
+    const duplicate = await this.dedupeService.detectContactDuplicate({
+      clientId: nextClientId,
+      email: nextEmail,
+      excludeContactId: existing.id
+    });
+    if (duplicate) {
+      throw new BadRequestException("Duplicate contact email detected for this client");
     }
 
     const merged = {

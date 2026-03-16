@@ -1,36 +1,151 @@
-import { Injectable } from "@nestjs/common";
-import { BaseWriteDto } from "../../common/dto";
+import { Injectable, NotFoundException } from "@nestjs/common";
+import { LeadPoolWarningStatus, SequenceEnrollmentStatus, ThreadStatus, prisma } from "@repo/db";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { moduleScope } from "../../common/utils/module-scope.util";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
+import { CreateLeadPoolSnapshotDto } from "./dto/create-lead-pool-snapshot.dto";
 
 @Injectable()
 export class LeadPoolService {
   constructor(private readonly eventLedgerService: EventLedgerService) {}
 
-  async getPlaceholder() {
-    return {
-      module: "lead-pool",
-      status: "ok"
-    };
+  async listByCampaign(campaignId: string, limit = 20) {
+    return prisma.leadPoolSnapshot.findMany({
+      where: { campaignId },
+      orderBy: [{ capturedAt: "desc" }],
+      take: Math.max(1, Math.min(limit, 100))
+    });
   }
 
-  async writePlaceholder(dto: BaseWriteDto, context: TenantRequestContext) {
-    const event = await this.eventLedgerService.writeNormalizedEvent({
-      entityType: "lead-pool",
-      entityId: context.tenantId ?? "system",
-      eventType: moduleScope("lead-pool", dto.action),
-      eventSource: "OPERATOR_ACTION",
-      normalizedPayload: {
-        context,
-        payload: dto.payload ?? {}
+  async createSnapshot(dto: CreateLeadPoolSnapshotDto, context: TenantRequestContext) {
+    const campaign = await prisma.campaign.findUnique({ where: { id: dto.campaignId } });
+    if (!campaign) {
+      throw new NotFoundException("Campaign not found");
+    }
+
+    const accountsContactedCount = await prisma.thread
+      .findMany({
+        where: {
+          campaignId: dto.campaignId,
+          threadStatus: {
+            in: [
+              ThreadStatus.AUTOMATED_ACTIVE,
+              ThreadStatus.AWAITING_PROSPECT_REPLY,
+              ThreadStatus.HUMAN_OWNED,
+              ThreadStatus.HANDOFF_SCHEDULED,
+              ThreadStatus.HANDOFF_HELD,
+              ThreadStatus.CLOSED_WON,
+              ThreadStatus.CLOSED_LOST,
+              ThreadStatus.SUPPRESSED
+            ]
+          }
+        },
+        select: { accountId: true },
+        distinct: ["accountId"]
+      })
+      .then((rows) => rows.length);
+
+    const contactsContactedCount = await prisma.thread
+      .findMany({
+        where: {
+          campaignId: dto.campaignId,
+          threadStatus: {
+            in: [
+              ThreadStatus.AUTOMATED_ACTIVE,
+              ThreadStatus.AWAITING_PROSPECT_REPLY,
+              ThreadStatus.HUMAN_OWNED,
+              ThreadStatus.HANDOFF_SCHEDULED,
+              ThreadStatus.HANDOFF_HELD,
+              ThreadStatus.CLOSED_WON,
+              ThreadStatus.CLOSED_LOST,
+              ThreadStatus.SUPPRESSED
+            ]
+          }
+        },
+        select: { contactId: true },
+        distinct: ["contactId"]
+      })
+      .then((rows) => rows.length);
+
+    const totalContactsInClient = await prisma.contact.count({
+      where: {
+        clientId: campaign.clientId
       }
     });
 
-    return {
-      module: "lead-pool",
-      action: dto.action,
-      eventId: event.id
-    };
+    const cooldownPopulationCount = await prisma.suppressionRecord.count({
+      where: {
+        activeFlag: true,
+        reason: "COOLDOWN",
+        OR: [
+          { scope: "GLOBAL" },
+          { scope: "CLIENT", clientId: campaign.clientId },
+          { scope: "CAMPAIGN", campaignId: campaign.id }
+        ]
+      }
+    });
+
+    const estimatedTotalAccountsInScope = dto.estimatedTotalAccountsInScope ?? null;
+    const accountsRemainingEstimate =
+      estimatedTotalAccountsInScope === null
+        ? null
+        : Math.max(estimatedTotalAccountsInScope - accountsContactedCount, 0);
+    const contactsRemainingEstimate = Math.max(totalContactsInClient - contactsContactedCount, 0);
+
+    const activeOrQueued = await prisma.sequenceEnrollment.count({
+      where: {
+        campaignId: campaign.id,
+        status: {
+          in: [SequenceEnrollmentStatus.QUEUED, SequenceEnrollmentStatus.ACTIVE]
+        }
+      }
+    });
+
+    const denominator = Math.max(contactsContactedCount, 1);
+    const replySaturationIndicator = Number((activeOrQueued / denominator).toFixed(4));
+
+    const warningRemainingThreshold = dto.warningRemainingThreshold ?? 25;
+    let warningStatus: LeadPoolWarningStatus = LeadPoolWarningStatus.NORMAL;
+    if (contactsRemainingEstimate <= 0) {
+      warningStatus = LeadPoolWarningStatus.EXHAUSTED;
+    } else if (contactsRemainingEstimate <= Math.max(5, Math.floor(warningRemainingThreshold / 2))) {
+      warningStatus = LeadPoolWarningStatus.CONSTRAINED;
+    } else if (contactsRemainingEstimate <= warningRemainingThreshold) {
+      warningStatus = LeadPoolWarningStatus.WATCH;
+    }
+
+    const snapshot = await prisma.leadPoolSnapshot.create({
+      data: {
+        campaignId: campaign.id,
+        estimatedTotalAccountsInScope,
+        accountsContactedCount,
+        accountsRemainingEstimate,
+        contactsContactedCount,
+        contactsRemainingEstimate,
+        replySaturationIndicator,
+        cooldownPopulationCount,
+        warningStatus
+      }
+    });
+
+    await this.eventLedgerService.writeNormalizedEvent({
+      entityType: "lead_pool_snapshot",
+      entityId: snapshot.id,
+      eventType: moduleScope("lead-pool", "snapshot_created"),
+      eventSource: "SYSTEM_RULE",
+      normalizedPayload: {
+        context,
+        payload: {
+          campaignId: campaign.id,
+          accountsContactedCount,
+          contactsContactedCount,
+          contactsRemainingEstimate,
+          cooldownPopulationCount,
+          warningStatus
+        }
+      }
+    });
+
+    return snapshot;
   }
 }
