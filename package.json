@@ -15,6 +15,7 @@
     "postinstall": "pnpm --filter @repo/db prisma generate"
   },
   "devDependencies": {
+    "@types/node": "^25.5.0",
     "rimraf": "latest",
     "turbo": "latest",
     "typescript": "latest"
