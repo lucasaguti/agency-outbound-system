@@ -335,6 +335,7 @@ enum ClientUserStatus {
 model IndustryPlaybook {
   id                   String                     @id @default(cuid())
   name                 String
+  slug                 String                     @unique
   industryName         String
   status               PlaybookStatus
   defaultHandoffType   String
@@ -423,6 +424,7 @@ model SequencePreset {
   playbookVersionsDefaultFor     PlaybookVersion[] @relation("PlaybookVersionDefaultSequencePreset")
 
   @@index([playbookId, status])
+  @@unique([playbookId, name])
 }
 
 model IndustryBenchmarkProfile {
@@ -446,6 +448,7 @@ model IndustryBenchmarkProfile {
   playbookVersions          PlaybookVersion[] @relation("PlaybookVersionBenchmarkProfile")
 
   @@index([playbookId])
+  @@unique([playbookId, name])
 }
 
 model OfferProfile {
@@ -641,6 +644,7 @@ model Campaign {
   suppressions               SuppressionRecord[]
 
   @@index([clientId, status])
+  @@index([status])
 }
 
 model CampaignEvaluationWindow {
@@ -838,6 +842,7 @@ model SequenceEnrollment {
   messages               Message[]
 
   @@index([campaignId, status, nextSendAt])
+  @@index([nextSendAt])
 }
 
 model Thread {
@@ -941,6 +946,7 @@ model ReplySLARecord {
   assignedOperator   OperatorUser?         @relation("ReplySlaAssignedOperator", fields: [assignedOperatorId], references: [id], onDelete: SetNull)
 
   @@index([campaignId, status, dueAt])
+  @@index([dueAt])
 }
 
 model Handoff {

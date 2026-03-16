@@ -4,23 +4,35 @@
   "private": true,
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "files": ["dist", "prisma"],
-  "prisma": {
-    "schema": "prisma/schema.prisma"
-  },
+  "files": [
+    "dist",
+    "prisma"
+  ],
   "scripts": {
     "build": "prisma generate && tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "tsc -p tsconfig.json --noEmit",
     "prisma": "prisma",
-    "generate": "prisma generate"
+    "generate": "prisma generate",
+    "db:generate": "prisma generate",
+    "db:push": "prisma db push",
+    "db:migrate": "prisma migrate dev",
+    "db:seed": "prisma db seed"
+  },
+  "prisma": {
+    "schema": "prisma/schema.prisma",
+    "seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
-    "@prisma/client": "7.5.0"
+    "@prisma/adapter-pg": "^7.5.0",
+    "@prisma/client": "7.5.0",
+    "pg": "^8.20.0"
   },
   "devDependencies": {
+    "@types/pg": "^8.18.0",
     "dotenv": "^16.4.5",
     "prisma": "7.5.0",
+    "tsx": "^4.21.0",
     "typescript": "latest"
   }
 }

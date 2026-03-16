@@ -1,0 +1,190 @@
+import "dotenv/config";
+import {
+  OperatorRole,
+  OperatorStatus,
+  PlaybookStatus,
+  PlaybookVersionStatus,
+  PrismaClient,
+  SequencePresetStatus,
+} from "../src/generated/client";
+import { PrismaPg } from "@prisma/adapter-pg";
+
+const databaseUrl = process.env.DATABASE_URL;
+
+if (!databaseUrl) {
+  throw new Error("DATABASE_URL is required to run Prisma seed");
+}
+
+const prisma = new PrismaClient({
+  adapter: new PrismaPg({ connectionString: databaseUrl }),
+});
+
+const PLAYBOOKS = [
+  {
+    slug: "agency-v1",
+    name: "Agency Outbound V1",
+    industryName: "agency",
+    defaultHandoffType: "DISCOVERY_CALL",
+    description: "Baseline outbound playbook for agency operators.",
+    versionLabel: "v1.0.0",
+    sequencePresetName: "Agency Starter Sequence",
+    sequenceSteps: [
+      { stepNumber: 1, delayDays: 0, templateType: "FIRST_TOUCH" },
+      { stepNumber: 2, delayDays: 2, templateType: "FOLLOW_UP_1" },
+      { stepNumber: 3, delayDays: 5, templateType: "FOLLOW_UP_2" },
+      { stepNumber: 4, delayDays: 9, templateType: "BREAKUP" },
+    ],
+    benchmarkProfileName: "Agency Baseline Benchmark",
+    benchmark: {
+      replyRateLow: 0.02,
+      replyRateHigh: 0.07,
+      positiveReplyRateLow: 0.005,
+      positiveReplyRateHigh: 0.02,
+      qualifiedReplyRateLow: 0.003,
+      qualifiedReplyRateHigh: 0.012,
+      expectedHandoffRateLow: 0.002,
+      expectedHandoffRateHigh: 0.01,
+      expectedDaysToSignal: 14,
+      notes: "Deterministic launch baseline for agency playbook.",
+    },
+  },
+  {
+    slug: "pest-v1",
+    name: "Pest Services Outbound V1",
+    industryName: "pest",
+    defaultHandoffType: "INSPECTION_BOOKING",
+    description: "Baseline outbound playbook for pest control offers.",
+    versionLabel: "v1.0.0",
+    sequencePresetName: "Pest Starter Sequence",
+    sequenceSteps: [
+      { stepNumber: 1, delayDays: 0, templateType: "FIRST_TOUCH" },
+      { stepNumber: 2, delayDays: 3, templateType: "FOLLOW_UP_1" },
+      { stepNumber: 3, delayDays: 7, templateType: "FOLLOW_UP_2" },
+      { stepNumber: 4, delayDays: 11, templateType: "BREAKUP" },
+    ],
+    benchmarkProfileName: "Pest Baseline Benchmark",
+    benchmark: {
+      replyRateLow: 0.018,
+      replyRateHigh: 0.06,
+      positiveReplyRateLow: 0.004,
+      positiveReplyRateHigh: 0.018,
+      qualifiedReplyRateLow: 0.002,
+      qualifiedReplyRateHigh: 0.01,
+      expectedHandoffRateLow: 0.0015,
+      expectedHandoffRateHigh: 0.008,
+      expectedDaysToSignal: 16,
+      notes: "Deterministic launch baseline for pest playbook.",
+    },
+  },
+] as const;
+
+async function seedPlaybookBundle(bundle: (typeof PLAYBOOKS)[number]) {
+  const playbook = await prisma.industryPlaybook.upsert({
+    where: { slug: bundle.slug },
+    update: {
+      name: bundle.name,
+      industryName: bundle.industryName,
+      status: PlaybookStatus.ACTIVE,
+      defaultHandoffType: bundle.defaultHandoffType,
+      description: bundle.description,
+    },
+    create: {
+      slug: bundle.slug,
+      name: bundle.name,
+      industryName: bundle.industryName,
+      status: PlaybookStatus.ACTIVE,
+      defaultHandoffType: bundle.defaultHandoffType,
+      description: bundle.description,
+    },
+  });
+
+  const sequencePreset = await prisma.sequencePreset.upsert({
+    where: {
+      playbookId_name: {
+        playbookId: playbook.id,
+        name: bundle.sequencePresetName,
+      },
+    },
+    update: {
+      status: SequencePresetStatus.APPROVED,
+      stepCount: bundle.sequenceSteps.length,
+      stepDefinitions: bundle.sequenceSteps,
+    },
+    create: {
+      playbookId: playbook.id,
+      name: bundle.sequencePresetName,
+      status: SequencePresetStatus.APPROVED,
+      stepCount: bundle.sequenceSteps.length,
+      stepDefinitions: bundle.sequenceSteps,
+    },
+  });
+
+  const benchmarkProfile = await prisma.industryBenchmarkProfile.upsert({
+    where: {
+      playbookId_name: {
+        playbookId: playbook.id,
+        name: bundle.benchmarkProfileName,
+      },
+    },
+    update: bundle.benchmark,
+    create: {
+      playbookId: playbook.id,
+      name: bundle.benchmarkProfileName,
+      ...bundle.benchmark,
+    },
+  });
+
+  await prisma.playbookVersion.upsert({
+    where: {
+      playbookId_versionLabel: {
+        playbookId: playbook.id,
+        versionLabel: bundle.versionLabel,
+      },
+    },
+    update: {
+      status: PlaybookVersionStatus.APPROVED,
+      handoffType: bundle.defaultHandoffType,
+      defaultSequencePresetId: sequencePreset.id,
+      benchmarkProfileId: benchmarkProfile.id,
+    },
+    create: {
+      playbookId: playbook.id,
+      versionLabel: bundle.versionLabel,
+      status: PlaybookVersionStatus.APPROVED,
+      handoffType: bundle.defaultHandoffType,
+      defaultSequencePresetId: sequencePreset.id,
+      benchmarkProfileId: benchmarkProfile.id,
+    },
+  });
+}
+
+async function main() {
+  for (const playbook of PLAYBOOKS) {
+    await seedPlaybookBundle(playbook);
+  }
+
+  await prisma.operatorUser.upsert({
+    where: { email: "admin@agencyos.local" },
+    update: {
+      name: "Launch Admin",
+      role: OperatorRole.ADMIN,
+      status: OperatorStatus.ACTIVE,
+    },
+    create: {
+      name: "Launch Admin",
+      email: "admin@agencyos.local",
+      role: OperatorRole.ADMIN,
+      status: OperatorStatus.ACTIVE,
+    },
+  });
+}
+
+main()
+  .then(async () => {
+    await prisma.$disconnect();
+  })
+  .catch(async (error) => {
+    console.error(error);
+    await prisma.$disconnect();
+    process.exit(1);
+  });
