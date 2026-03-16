@@ -10,6 +10,7 @@ import { CampaignCopyReviewsModule } from "./modules/campaign-copy-reviews/campa
 import { CampaignEconomicsModule } from "./modules/campaign-economics/campaign-economics.module";
 import { CampaignEvaluationWindowsModule } from "./modules/campaign-evaluation-windows/campaign-evaluation-windows.module";
 import { CampaignsModule } from "./modules/campaigns/campaigns.module";
+import { BenchmarksModule } from "./modules/benchmarks/benchmarks.module";
 import { ClientsModule } from "./modules/clients/clients.module";
 import { ContactsModule } from "./modules/contacts/contacts.module";
 import { EventLedgerModule } from "./modules/event-ledger/event-ledger.module";
@@ -25,7 +26,9 @@ import { ReplySlaModule } from "./modules/reply-sla/reply-sla.module";
 import { ReportsModule } from "./modules/reports/reports.module";
 import { SendingIdentitiesModule } from "./modules/sending-identities/sending-identities.module";
 import { SequenceEnrollmentsModule } from "./modules/sequence-enrollments/sequence-enrollments.module";
+import { SequencePresetsModule } from "./modules/sequence-presets/sequence-presets.module";
 import { SuppressionsModule } from "./modules/suppressions/suppressions.module";
+import { TemplatesModule } from "./modules/templates/templates.module";
 import { ThreadsModule } from "./modules/threads/threads.module";
 
 @Module({
@@ -39,6 +42,9 @@ import { ThreadsModule } from "./modules/threads/threads.module";
     AuthModule,
     HealthModule,
     PlaybooksModule,
+    TemplatesModule,
+    SequencePresetsModule,
+    BenchmarksModule,
     OffersModule,
     ClientsModule,
     SendingIdentitiesModule,
