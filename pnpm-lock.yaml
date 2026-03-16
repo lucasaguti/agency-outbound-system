@@ -95,11 +95,14 @@ importers:
   packages/db:
     dependencies:
       '@prisma/client':
-        specifier: latest
+        specifier: 7.5.0
         version: 7.5.0(prisma@7.5.0(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(typescript@5.9.3))(typescript@5.9.3)
     devDependencies:
+      dotenv:
+        specifier: ^16.4.5
+        version: 16.6.1
       prisma:
-        specifier: latest
+        specifier: 7.5.0
         version: 7.5.0(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(typescript@5.9.3)
       typescript:
         specifier: latest
