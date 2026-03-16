@@ -33,4 +33,24 @@ export class SuppressionsService {
       eventId: event.id
     };
   }
+
+  async override(dto: BaseWriteDto, context: TenantRequestContext) {
+    const event = await this.eventLedgerService.writeNormalizedEvent({
+      entityType: "suppressions",
+      entityId: context.tenantId ?? "system",
+      eventType: moduleScope("suppressions", "override"),
+      eventSource: "OPERATOR_ACTION",
+      normalizedPayload: {
+        overrideType: "suppression_override",
+        context,
+        payload: dto.payload ?? {}
+      }
+    });
+
+    return {
+      module: "suppressions",
+      action: "override",
+      eventId: event.id
+    };
+  }
 }

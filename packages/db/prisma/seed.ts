@@ -1,5 +1,9 @@
 import "dotenv/config";
+import { hashSync } from "bcryptjs";
 import {
+  ClientStatus,
+  ClientUserRole,
+  ClientUserStatus,
   OperatorRole,
   OperatorStatus,
   PlaybookStatus,
@@ -18,6 +22,9 @@ if (!databaseUrl) {
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: databaseUrl }),
 });
+
+const OPERATOR_PASSWORD = "OperatorPass123!";
+const CLIENT_PASSWORD = "ClientPass123!";
 
 const PLAYBOOKS = [
   {
@@ -163,19 +170,59 @@ async function main() {
     await seedPlaybookBundle(playbook);
   }
 
+  const seededClient = await prisma.client.upsert({
+    where: { id: "seed-client-agency" },
+    update: {
+      legalName: "Agency Outbound Client LLC",
+      displayName: "Agency Outbound Client",
+      status: ClientStatus.ACTIVE,
+      primaryContactName: "Client Owner",
+      primaryContactEmail: "owner@client.agencyos.local"
+    },
+    create: {
+      id: "seed-client-agency",
+      legalName: "Agency Outbound Client LLC",
+      displayName: "Agency Outbound Client",
+      status: ClientStatus.ACTIVE,
+      primaryContactName: "Client Owner",
+      primaryContactEmail: "owner@client.agencyos.local"
+    }
+  });
+
   await prisma.operatorUser.upsert({
     where: { email: "admin@agencyos.local" },
     update: {
       name: "Launch Admin",
+      passwordHash: hashSync(OPERATOR_PASSWORD, 10),
       role: OperatorRole.ADMIN,
-      status: OperatorStatus.ACTIVE,
+      status: OperatorStatus.ACTIVE
     },
     create: {
       name: "Launch Admin",
       email: "admin@agencyos.local",
+      passwordHash: hashSync(OPERATOR_PASSWORD, 10),
       role: OperatorRole.ADMIN,
-      status: OperatorStatus.ACTIVE,
+      status: OperatorStatus.ACTIVE
+    }
+  });
+
+  await prisma.clientUser.upsert({
+    where: { email: "client-user@agencyos.local" },
+    update: {
+      clientId: seededClient.id,
+      name: "Launch Client User",
+      passwordHash: hashSync(CLIENT_PASSWORD, 10),
+      role: ClientUserRole.MANAGER,
+      status: ClientUserStatus.ACTIVE
     },
+    create: {
+      clientId: seededClient.id,
+      name: "Launch Client User",
+      email: "client-user@agencyos.local",
+      passwordHash: hashSync(CLIENT_PASSWORD, 10),
+      role: ClientUserRole.MANAGER,
+      status: ClientUserStatus.ACTIVE
+    }
   });
 }
 

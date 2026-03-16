@@ -33,4 +33,24 @@ export class MessagesService {
       eventId: event.id
     };
   }
+
+  async manualSendOverride(dto: BaseWriteDto, context: TenantRequestContext) {
+    const event = await this.eventLedgerService.writeNormalizedEvent({
+      entityType: "messages",
+      entityId: context.tenantId ?? "system",
+      eventType: moduleScope("messages", "manual_send_override"),
+      eventSource: "OPERATOR_ACTION",
+      normalizedPayload: {
+        overrideType: "manual_send_override",
+        context,
+        payload: dto.payload ?? {}
+      }
+    });
+
+    return {
+      module: "messages",
+      action: "manual_send_override",
+      eventId: event.id
+    };
+  }
 }

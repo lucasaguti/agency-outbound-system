@@ -1040,6 +1040,7 @@ model OperatorUser {
   id                String          @id @default(cuid())
   name              String
   email             String          @unique
+  passwordHash      String          @default("")
   role              OperatorRole
   status            OperatorStatus
   createdAt         DateTime        @default(now())
@@ -1053,7 +1054,8 @@ model ClientUser {
   id                String          @id @default(cuid())
   clientId          String
   name              String
-  email             String
+  email             String          @unique
+  passwordHash      String          @default("")
   role              ClientUserRole
   status            ClientUserStatus
   createdAt         DateTime        @default(now())

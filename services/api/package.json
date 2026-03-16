@@ -16,14 +16,17 @@
     "@nestjs/platform-express": "latest",
     "@repo/config": "workspace:*",
     "@repo/db": "workspace:*",
+    "bcryptjs": "latest",
     "class-transformer": "latest",
     "class-validator": "latest",
+    "jsonwebtoken": "latest",
     "reflect-metadata": "latest",
     "rxjs": "latest"
   },
   "devDependencies": {
     "@nestjs/cli": "latest",
     "@nestjs/schematics": "latest",
+    "@types/jsonwebtoken": "latest",
     "@types/express": "latest",
     "typescript": "latest"
   }

@@ -32,7 +32,10 @@ export const appEnvSchema = z.object({
   SENDGRID_PARSE_WEBHOOK_TOKEN: z.string().optional(),
 
   TELEGRAM_BOT_TOKEN: z.string().optional(),
-  TELEGRAM_ALERT_CHAT_ID: z.string().optional()
+  TELEGRAM_ALERT_CHAT_ID: z.string().optional(),
+
+  JWT_SECRET: z.string().min(1).default("dev-jwt-secret-change-me"),
+  JWT_EXPIRES_IN: z.string().min(1).default("8h")
 });
 
 export type AppEnv = z.infer<typeof appEnvSchema>;

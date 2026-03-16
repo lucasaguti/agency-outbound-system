@@ -33,4 +33,24 @@ export class HandoffsService {
       eventId: event.id
     };
   }
+
+  async qualificationOverride(dto: BaseWriteDto, context: TenantRequestContext) {
+    const event = await this.eventLedgerService.writeNormalizedEvent({
+      entityType: "handoffs",
+      entityId: context.tenantId ?? "system",
+      eventType: moduleScope("handoffs", "qualification_override"),
+      eventSource: "OPERATOR_ACTION",
+      normalizedPayload: {
+        overrideType: "handoff_qualification_override",
+        context,
+        payload: dto.payload ?? {}
+      }
+    });
+
+    return {
+      module: "handoffs",
+      action: "qualification_override",
+      eventId: event.id
+    };
+  }
 }

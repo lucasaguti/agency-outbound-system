@@ -33,4 +33,24 @@ export class CampaignsService {
       eventId: event.id
     };
   }
+
+  async freezeOverride(dto: BaseWriteDto, context: TenantRequestContext) {
+    const event = await this.eventLedgerService.writeNormalizedEvent({
+      entityType: "campaigns",
+      entityId: context.tenantId ?? "system",
+      eventType: moduleScope("campaigns", "freeze_override"),
+      eventSource: "OPERATOR_ACTION",
+      normalizedPayload: {
+        overrideType: "campaign_freeze_override",
+        context,
+        payload: dto.payload ?? {}
+      }
+    });
+
+    return {
+      module: "campaigns",
+      action: "freeze_override",
+      eventId: event.id
+    };
+  }
 }

@@ -1,5 +1,1 @@
-export interface TenantRequestContext {
-  tenantId?: string;
-  operatorUserId?: string;
-  requestId?: string;
-}
+export * from "./request-context";

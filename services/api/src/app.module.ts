@@ -1,8 +1,11 @@
 import { Module } from "@nestjs/common";
+import { APP_GUARD } from "@nestjs/core";
 import { ConfigModule } from "@nestjs/config";
 import { appEnvSchema } from "@repo/config";
+import { AuthGuard } from "./common/guards/auth.guard";
 import { PrismaModule } from "./infrastructure/prisma/prisma.module";
 import { AccountsModule } from "./modules/accounts/accounts.module";
+import { AuthModule } from "./modules/auth/auth.module";
 import { CampaignCopyReviewsModule } from "./modules/campaign-copy-reviews/campaign-copy-reviews.module";
 import { CampaignEconomicsModule } from "./modules/campaign-economics/campaign-economics.module";
 import { CampaignEvaluationWindowsModule } from "./modules/campaign-evaluation-windows/campaign-evaluation-windows.module";
@@ -33,6 +36,7 @@ import { ThreadsModule } from "./modules/threads/threads.module";
     }),
     PrismaModule,
     EventLedgerModule,
+    AuthModule,
     HealthModule,
     PlaybooksModule,
     OffersModule,
@@ -54,6 +58,12 @@ import { ThreadsModule } from "./modules/threads/threads.module";
     HandoffsModule,
     SuppressionsModule,
     ReportsModule
+  ],
+  providers: [
+    {
+      provide: APP_GUARD,
+      useClass: AuthGuard
+    }
   ]
 })
 export class AppModule {}
