@@ -1,67 +1,593 @@
-import { BadRequestException, Injectable } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import {
+  CampaignStatus,
+  CopyReviewStatus,
+  EvaluationWindowStatus,
+  OfferReadinessStatus,
   OfferStatus,
   PlaybookVersionStatus,
+  Prisma,
+  ReputationStatus,
+  SendingIdentityStatus,
   SequencePresetStatus,
   TemplateStatus,
+  WarmupState,
   prisma
 } from "@repo/db";
-import { BaseWriteDto } from "../../common/dto";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { moduleScope } from "../../common/utils/module-scope.util";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
+import { CreateCampaignDto } from "./dto/create-campaign.dto";
+import { OverrideCampaignProtectedFieldsDto } from "./dto/override-campaign-protected-fields.dto";
+import { UpdateCampaignDto } from "./dto/update-campaign.dto";
 
 @Injectable()
 export class CampaignsService {
   constructor(private readonly eventLedgerService: EventLedgerService) {}
 
-  async getPlaceholder() {
-    return {
-      module: "campaigns",
-      status: "ok"
-    };
+  async listCampaigns() {
+    return prisma.campaign.findMany({
+      orderBy: [{ createdAt: "desc" }],
+      include: {
+        evaluationWindow: true,
+        copyReviews: {
+          orderBy: [{ createdAt: "desc" }],
+          take: 5
+        }
+      }
+    });
   }
 
-  async writePlaceholder(dto: BaseWriteDto, context: TenantRequestContext) {
-    await this.assertApprovedReferences(dto.payload);
-
-    const event = await this.eventLedgerService.writeNormalizedEvent({
-      entityType: "campaigns",
-      entityId: context.tenantId ?? "system",
-      eventType: moduleScope("campaigns", dto.action),
-      eventSource: "OPERATOR_ACTION",
-      normalizedPayload: {
-        context,
-        payload: dto.payload ?? {}
+  async getCampaign(campaignId: string) {
+    const campaign = await prisma.campaign.findUnique({
+      where: { id: campaignId },
+      include: {
+        evaluationWindow: true,
+        copyReviews: {
+          orderBy: [{ createdAt: "desc" }]
+        }
       }
     });
 
+    if (!campaign) {
+      throw new NotFoundException("Campaign not found");
+    }
+
+    return campaign;
+  }
+
+  async createCampaign(dto: CreateCampaignDto, context: TenantRequestContext) {
+    await this.assertDependencyGraph({
+      clientId: dto.clientId,
+      clientProfileId: dto.clientProfileId,
+      playbookVersionId: dto.playbookVersionId,
+      offerProfileId: dto.offerProfileId,
+      sequencePresetId: dto.sequencePresetId
+    });
+
+    const created = await prisma.campaign.create({
+      data: {
+        clientId: dto.clientId,
+        clientProfileId: dto.clientProfileId,
+        playbookVersionId: dto.playbookVersionId,
+        offerProfileId: dto.offerProfileId,
+        sequencePresetId: dto.sequencePresetId,
+        campaignName: dto.campaignName,
+        status: dto.status ?? CampaignStatus.DRAFT,
+        icpDefinition: this.toJsonInput(dto.icpDefinition),
+        icpSummary: dto.icpSummary,
+        offerDefinitionSnapshot: this.toJsonInput(dto.offerDefinitionSnapshot),
+        geographyScope: this.toJsonInput(dto.geographyScope),
+        handoffType: dto.handoffType,
+        personalizationMode: dto.personalizationMode,
+        templateSet: this.toJsonInput(this.withPrimaryTemplates(dto.templateSet, dto.primaryTemplateIds)),
+        dailySendCap: dto.dailySendCap,
+        minimumEvaluationDays: dto.minimumEvaluationDays,
+        minimumEvaluationSentCount: dto.minimumEvaluationSentCount,
+        launchHypothesis: dto.launchHypothesis,
+        successMetricDefinition: dto.successMetricDefinition
+      },
+      include: {
+        evaluationWindow: true
+      }
+    });
+
+    await this.writeCampaignEvent(created.id, "campaign_created", context, {
+      status: created.status,
+      campaignName: created.campaignName
+    });
+
+    return created;
+  }
+
+  async updateCampaign(campaignId: string, dto: UpdateCampaignDto, context: TenantRequestContext) {
+    const existing = await prisma.campaign.findUnique({
+      where: { id: campaignId },
+      include: { evaluationWindow: true }
+    });
+    if (!existing) {
+      throw new NotFoundException("Campaign not found");
+    }
+
+    const hasProtectedFieldMutations =
+      dto.icpDefinition !== undefined ||
+      dto.offerProfileId !== undefined ||
+      dto.sequencePresetId !== undefined ||
+      dto.primaryTemplateIds !== undefined ||
+      dto.templateSet !== undefined;
+
+    if (existing.evaluationWindow?.status === EvaluationWindowStatus.ACTIVE && hasProtectedFieldMutations) {
+      throw new BadRequestException(
+        "Protected campaign fields cannot be changed during an active evaluation window without override"
+      );
+    }
+
+    if (
+      dto.status === CampaignStatus.APPROVED ||
+      dto.status === CampaignStatus.ACTIVE ||
+      dto.status === CampaignStatus.PAUSED ||
+      dto.status === CampaignStatus.COMPLETED
+    ) {
+      throw new BadRequestException("Use lifecycle endpoints for status transitions");
+    }
+
+    if (dto.offerProfileId || dto.sequencePresetId) {
+      await this.assertApprovedReferences({
+        offerProfileId: dto.offerProfileId,
+        sequencePresetId: dto.sequencePresetId
+      });
+    }
+
+    const updated = await prisma.campaign.update({
+      where: { id: campaignId },
+      data: {
+        campaignName: dto.campaignName,
+        status: dto.status,
+        icpDefinition: this.toJsonInput(dto.icpDefinition),
+        icpSummary: dto.icpSummary,
+        offerDefinitionSnapshot: this.toJsonInput(dto.offerDefinitionSnapshot),
+        geographyScope: this.toJsonInput(dto.geographyScope),
+        handoffType: dto.handoffType,
+        personalizationMode: dto.personalizationMode,
+        templateSet:
+          dto.templateSet !== undefined || dto.primaryTemplateIds !== undefined
+            ? this.toJsonInput(this.withPrimaryTemplates(dto.templateSet, dto.primaryTemplateIds, existing.templateSet))
+            : undefined,
+        dailySendCap: dto.dailySendCap,
+        minimumEvaluationDays: dto.minimumEvaluationDays,
+        minimumEvaluationSentCount: dto.minimumEvaluationSentCount,
+        launchHypothesis: dto.launchHypothesis,
+        successMetricDefinition: dto.successMetricDefinition,
+        offerProfileId: dto.offerProfileId,
+        sequencePresetId: dto.sequencePresetId
+      },
+      include: {
+        evaluationWindow: true
+      }
+    });
+
+    await this.writeCampaignEvent(updated.id, "campaign_updated", context, {
+      status: updated.status
+    });
+
+    return updated;
+  }
+
+  async moveToAwaitingLaunchChecks(campaignId: string, context: TenantRequestContext) {
+    const existing = await prisma.campaign.findUnique({ where: { id: campaignId } });
+    if (!existing) {
+      throw new NotFoundException("Campaign not found");
+    }
+    if (existing.status !== CampaignStatus.DRAFT) {
+      throw new BadRequestException("Campaign must be DRAFT before requesting launch checks");
+    }
+
+    const updated = await prisma.campaign.update({
+      where: { id: campaignId },
+      data: { status: CampaignStatus.AWAITING_LAUNCH_CHECKS }
+    });
+
+    await this.writeCampaignEvent(updated.id, "awaiting_launch_checks", context, {
+      status: updated.status
+    });
+
+    return updated;
+  }
+
+  async runLaunchChecks(campaignId: string) {
+    const campaign = await prisma.campaign.findUnique({
+      where: { id: campaignId },
+      include: {
+        clientProfile: true,
+        copyReviews: {
+          orderBy: [{ createdAt: "desc" }],
+          take: 1
+        }
+      }
+    });
+    if (!campaign) {
+      throw new NotFoundException("Campaign not found");
+    }
+
+    const [offer, approvedReadiness, playbookVersion, sequencePreset, readySendingIdentity] = await Promise.all([
+      prisma.offerProfile.findUnique({ where: { id: campaign.offerProfileId } }),
+      prisma.offerReadinessReview.findFirst({
+        where: {
+          offerProfileId: campaign.offerProfileId,
+          reviewStatus: OfferReadinessStatus.APPROVED
+        }
+      }),
+      prisma.playbookVersion.findUnique({ where: { id: campaign.playbookVersionId } }),
+      prisma.sequencePreset.findUnique({ where: { id: campaign.sequencePresetId } }),
+      prisma.sendingIdentity.findFirst({
+        where: {
+          clientId: campaign.clientId,
+          status: {
+            in: [
+              SendingIdentityStatus.AUTHENTICATED,
+              SendingIdentityStatus.WARMING,
+              SendingIdentityStatus.ACTIVE
+            ]
+          },
+          spfStatus: true,
+          dkimStatus: true,
+          dmarcStatus: true,
+          warmupState: { in: [WarmupState.WARMING, WarmupState.WARMED] },
+          reputationStatus: { not: ReputationStatus.CRITICAL }
+        }
+      })
+    ]);
+
+    const latestCopyReview = campaign.copyReviews[0];
+
+    const checks = [
+      {
+        key: "approved_offer_readiness",
+        passed: offer?.status === OfferStatus.APPROVED && !!approvedReadiness,
+        details:
+          offer?.status === OfferStatus.APPROVED && approvedReadiness
+            ? "Offer has approved profile and readiness review"
+            : "Offer must be APPROVED and have an APPROVED readiness review"
+      },
+      {
+        key: "approved_playbook_version",
+        passed: playbookVersion?.status === PlaybookVersionStatus.APPROVED,
+        details:
+          playbookVersion?.status === PlaybookVersionStatus.APPROVED
+            ? "Playbook version is approved"
+            : "Campaign must reference an APPROVED playbook version"
+      },
+      {
+        key: "approved_sequence_preset",
+        passed: sequencePreset?.status === SequencePresetStatus.APPROVED,
+        details:
+          sequencePreset?.status === SequencePresetStatus.APPROVED
+            ? "Sequence preset is approved"
+            : "Campaign must reference an APPROVED sequence preset"
+      },
+      {
+        key: "sending_identity_ready",
+        passed: !!readySendingIdentity,
+        details: readySendingIdentity
+          ? "A launch-ready sending identity is available"
+          : "No launch-ready sending identity is available"
+      },
+      {
+        key: "copy_review_status",
+        passed:
+          latestCopyReview?.reviewStatus === CopyReviewStatus.PASS ||
+          latestCopyReview?.reviewStatus === CopyReviewStatus.WARNING,
+        details:
+          latestCopyReview?.reviewStatus === CopyReviewStatus.PASS ||
+          latestCopyReview?.reviewStatus === CopyReviewStatus.WARNING
+            ? `Latest copy review is ${latestCopyReview.reviewStatus}`
+            : "Latest copy review must be PASS or WARNING"
+      },
+      {
+        key: "client_profile_send_controls",
+        passed:
+          campaign.clientProfile.allowedSendDays.length > 0 &&
+          !!campaign.clientProfile.allowedSendWindowStartLocal &&
+          !!campaign.clientProfile.allowedSendWindowEndLocal,
+        details:
+          campaign.clientProfile.allowedSendDays.length > 0 &&
+          !!campaign.clientProfile.allowedSendWindowStartLocal &&
+          !!campaign.clientProfile.allowedSendWindowEndLocal
+            ? "Client profile send controls are configured"
+            : "Client profile allowed send days and time window are required"
+      }
+    ];
+
     return {
-      module: "campaigns",
-      action: dto.action,
-      eventId: event.id
+      campaignId,
+      passed: checks.every((check) => check.passed),
+      checks
     };
+  }
+
+  async approveCampaign(campaignId: string, context: TenantRequestContext) {
+    const campaign = await prisma.campaign.findUnique({ where: { id: campaignId } });
+    if (!campaign) {
+      throw new NotFoundException("Campaign not found");
+    }
+
+    if (
+      campaign.status !== CampaignStatus.DRAFT &&
+      campaign.status !== CampaignStatus.AWAITING_LAUNCH_CHECKS
+    ) {
+      throw new BadRequestException("Campaign cannot be approved from current status");
+    }
+
+    const launchChecks = await this.runLaunchChecks(campaignId);
+    if (!launchChecks.passed) {
+      throw new BadRequestException({
+        message: "Campaign cannot reach APPROVED without passing launch checks",
+        failedChecks: launchChecks.checks.filter((check) => !check.passed)
+      });
+    }
+
+    const approved = await prisma.campaign.update({
+      where: { id: campaignId },
+      data: {
+        status: CampaignStatus.APPROVED,
+        reviewDate: new Date()
+      }
+    });
+
+    await this.writeCampaignEvent(approved.id, "campaign_approved", context, {
+      status: approved.status
+    });
+
+    return approved;
+  }
+
+  async activateCampaign(campaignId: string, context: TenantRequestContext) {
+    const campaign = await prisma.campaign.findUnique({ where: { id: campaignId } });
+    if (!campaign) {
+      throw new NotFoundException("Campaign not found");
+    }
+
+    if (campaign.status !== CampaignStatus.APPROVED && campaign.status !== CampaignStatus.PAUSED) {
+      throw new BadRequestException("Campaign can only be activated from APPROVED or PAUSED");
+    }
+
+    const launchChecks = await this.runLaunchChecks(campaignId);
+    if (!launchChecks.passed) {
+      throw new BadRequestException({
+        message: "Campaign cannot be activated until launch checks pass",
+        failedChecks: launchChecks.checks.filter((check) => !check.passed)
+      });
+    }
+
+    const activatedAt = campaign.launchDate ?? new Date();
+    const windowEnd = new Date(activatedAt.getTime() + campaign.minimumEvaluationDays * 24 * 60 * 60 * 1000);
+
+    const activated = await prisma.$transaction(async (tx) => {
+      const updatedCampaign = await tx.campaign.update({
+        where: { id: campaignId },
+        data: {
+          status: CampaignStatus.ACTIVE,
+          launchDate: activatedAt,
+          freezeUntilAt: windowEnd
+        },
+        include: { evaluationWindow: true }
+      });
+
+      await tx.campaignEvaluationWindow.upsert({
+        where: { campaignId },
+        create: {
+          campaignId,
+          status: EvaluationWindowStatus.ACTIVE,
+          startsAt: activatedAt,
+          endsAt: windowEnd,
+          minimumSentThreshold: campaign.minimumEvaluationSentCount,
+          currentSentCount: 0
+        },
+        update: {
+          status: EvaluationWindowStatus.ACTIVE,
+          startsAt: activatedAt,
+          endsAt: windowEnd,
+          minimumSentThreshold: campaign.minimumEvaluationSentCount
+        }
+      });
+
+      return updatedCampaign;
+    });
+
+    await this.writeCampaignEvent(activated.id, "campaign_activated", context, {
+      status: activated.status,
+      launchDate: activated.launchDate?.toISOString()
+    });
+    await this.writeCampaignEvent(activated.id, "freeze_started", context, {
+      freezeUntilAt: windowEnd.toISOString(),
+      minimumSentThreshold: campaign.minimumEvaluationSentCount
+    });
+
+    return this.getCampaign(campaignId);
+  }
+
+  async pauseCampaign(campaignId: string, context: TenantRequestContext) {
+    const campaign = await prisma.campaign.findUnique({ where: { id: campaignId } });
+    if (!campaign) {
+      throw new NotFoundException("Campaign not found");
+    }
+    if (campaign.status !== CampaignStatus.ACTIVE) {
+      throw new BadRequestException("Campaign can only be paused from ACTIVE");
+    }
+
+    const paused = await prisma.campaign.update({
+      where: { id: campaignId },
+      data: { status: CampaignStatus.PAUSED }
+    });
+
+    await this.writeCampaignEvent(paused.id, "campaign_paused", context, {
+      status: paused.status
+    });
+
+    return paused;
+  }
+
+  async completeCampaign(campaignId: string, context: TenantRequestContext) {
+    const campaign = await prisma.campaign.findUnique({ where: { id: campaignId } });
+    if (!campaign) {
+      throw new NotFoundException("Campaign not found");
+    }
+    if (campaign.status !== CampaignStatus.ACTIVE && campaign.status !== CampaignStatus.PAUSED) {
+      throw new BadRequestException("Campaign can only be completed from ACTIVE or PAUSED");
+    }
+
+    const completed = await prisma.$transaction(async (tx) => {
+      const updatedCampaign = await tx.campaign.update({
+        where: { id: campaignId },
+        data: { status: CampaignStatus.COMPLETED }
+      });
+
+      const activeWindow = await tx.campaignEvaluationWindow.findUnique({ where: { campaignId } });
+      if (activeWindow?.status === EvaluationWindowStatus.ACTIVE) {
+        await tx.campaignEvaluationWindow.update({
+          where: { campaignId },
+          data: {
+            status: EvaluationWindowStatus.COMPLETED,
+            endsAt: new Date()
+          }
+        });
+      }
+
+      return updatedCampaign;
+    });
+
+    await this.writeCampaignEvent(completed.id, "campaign_completed", context, {
+      status: completed.status
+    });
+    await this.writeCampaignEvent(completed.id, "freeze_completed", context, {
+      completedAt: new Date().toISOString()
+    });
+
+    return this.getCampaign(campaignId);
+  }
+
+  async overrideProtectedFields(
+    campaignId: string,
+    dto: OverrideCampaignProtectedFieldsDto,
+    context: TenantRequestContext
+  ) {
+    const campaign = await prisma.campaign.findUnique({
+      where: { id: campaignId },
+      include: { evaluationWindow: true }
+    });
+    if (!campaign) {
+      throw new NotFoundException("Campaign not found");
+    }
+
+    if (campaign.evaluationWindow?.status !== EvaluationWindowStatus.ACTIVE) {
+      throw new BadRequestException("Protected field override is only valid during active evaluation windows");
+    }
+
+    if (dto.offerProfileId || dto.sequencePresetId) {
+      await this.assertApprovedReferences({
+        offerProfileId: dto.offerProfileId,
+        sequencePresetId: dto.sequencePresetId
+      });
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const next = await tx.campaign.update({
+        where: { id: campaignId },
+        data: {
+          icpDefinition: this.toJsonInput(dto.icpDefinition),
+          offerProfileId: dto.offerProfileId,
+          sequencePresetId: dto.sequencePresetId,
+          templateSet: this.toJsonInput(
+            this.withPrimaryTemplates(dto.templateSet, dto.primaryTemplateIds, campaign.templateSet)
+          )
+        },
+        include: {
+          evaluationWindow: true
+        }
+      });
+
+      await tx.campaignEvaluationWindow.update({
+        where: { campaignId },
+        data: {
+          status: EvaluationWindowStatus.OVERRIDDEN,
+          overrideReason: dto.overrideReason,
+          overriddenBy: dto.reviewedBy ?? context.principalId
+        }
+      });
+
+      return next;
+    });
+
+    await this.writeCampaignEvent(campaignId, "freeze_overridden", context, {
+      overrideReason: dto.overrideReason,
+      reviewedBy: dto.reviewedBy ?? context.principalId
+    });
+
+    return this.getCampaign(updated.id);
+  }
+
+  async deleteCampaign(campaignId: string, context: TenantRequestContext) {
+    const existing = await prisma.campaign.findUnique({ where: { id: campaignId } });
+    if (!existing) {
+      throw new NotFoundException("Campaign not found");
+    }
+    if (existing.status === CampaignStatus.ACTIVE) {
+      throw new BadRequestException("Cannot delete an ACTIVE campaign");
+    }
+
+    await prisma.campaign.delete({ where: { id: campaignId } });
+
+    await this.writeCampaignEvent(campaignId, "campaign_deleted", context, {
+      campaignName: existing.campaignName
+    });
+
+    return {
+      id: campaignId,
+      deleted: true
+    };
+  }
+
+  private async assertDependencyGraph(input: {
+    clientId: string;
+    clientProfileId: string;
+    playbookVersionId: string;
+    offerProfileId: string;
+    sequencePresetId: string;
+  }) {
+    const [client, clientProfile, offer, playbookVersion, sequencePreset] = await Promise.all([
+      prisma.client.findUnique({ where: { id: input.clientId } }),
+      prisma.clientProfile.findUnique({ where: { id: input.clientProfileId } }),
+      prisma.offerProfile.findUnique({ where: { id: input.offerProfileId } }),
+      prisma.playbookVersion.findUnique({ where: { id: input.playbookVersionId } }),
+      prisma.sequencePreset.findUnique({ where: { id: input.sequencePresetId } })
+    ]);
+
+    if (!client) {
+      throw new BadRequestException("Campaign client dependency is invalid");
+    }
+    if (!clientProfile || clientProfile.clientId !== input.clientId) {
+      throw new BadRequestException("Campaign client profile dependency is invalid");
+    }
+    if (!offer || offer.clientId !== input.clientId) {
+      throw new BadRequestException("Campaign offer dependency is invalid");
+    }
+    if (!playbookVersion) {
+      throw new BadRequestException("Campaign playbook version dependency is invalid");
+    }
+    if (!sequencePreset) {
+      throw new BadRequestException("Campaign sequence preset dependency is invalid");
+    }
   }
 
   private async assertApprovedReferences(payload?: Record<string, unknown>) {
     if (!payload) return;
 
-    const playbookVersionId =
-      typeof payload.playbookVersionId === "string" ? payload.playbookVersionId : undefined;
     const sequencePresetId =
       typeof payload.sequencePresetId === "string" ? payload.sequencePresetId : undefined;
-    const offerProfileId =
-      typeof payload.offerProfileId === "string" ? payload.offerProfileId : undefined;
+    const offerProfileId = typeof payload.offerProfileId === "string" ? payload.offerProfileId : undefined;
     const templateIds = Array.isArray(payload.templateIds)
       ? payload.templateIds.filter((value): value is string => typeof value === "string")
       : [];
-
-    if (playbookVersionId) {
-      const version = await prisma.playbookVersion.findUnique({ where: { id: playbookVersionId } });
-      if (!version || version.status !== PlaybookVersionStatus.APPROVED) {
-        throw new BadRequestException("Campaign must reference an APPROVED playbook version");
-      }
-    }
 
     if (sequencePresetId) {
       const preset = await prisma.sequencePreset.findUnique({ where: { id: sequencePresetId } });
@@ -94,23 +620,54 @@ export class CampaignsService {
     }
   }
 
-  async freezeOverride(dto: BaseWriteDto, context: TenantRequestContext) {
-    const event = await this.eventLedgerService.writeNormalizedEvent({
-      entityType: "campaigns",
-      entityId: context.tenantId ?? "system",
-      eventType: moduleScope("campaigns", "freeze_override"),
+  private async writeCampaignEvent(
+    entityId: string,
+    action: string,
+    context: TenantRequestContext,
+    payload: Record<string, unknown>
+  ) {
+    await this.eventLedgerService.writeNormalizedEvent({
+      entityType: "campaign",
+      entityId,
+      eventType: moduleScope("campaigns", action),
       eventSource: "OPERATOR_ACTION",
       normalizedPayload: {
-        overrideType: "campaign_freeze_override",
         context,
-        payload: dto.payload ?? {}
+        payload
       }
     });
+  }
+
+  private toJsonInput(value: Record<string, unknown> | undefined): Prisma.InputJsonValue | undefined {
+    if (value === undefined) {
+      return undefined;
+    }
+
+    return value as Prisma.InputJsonValue;
+  }
+
+  private withPrimaryTemplates(
+    templateSet: Record<string, unknown> | undefined,
+    primaryTemplateIds: string[] | undefined,
+    fallbackTemplateSet?: unknown
+  ) {
+    const baseTemplateSet: Record<string, unknown> =
+      templateSet ??
+      (this.isRecord(fallbackTemplateSet)
+        ? { ...fallbackTemplateSet }
+        : {});
+
+    if (primaryTemplateIds === undefined) {
+      return baseTemplateSet;
+    }
 
     return {
-      module: "campaigns",
-      action: "freeze_override",
-      eventId: event.id
+      ...baseTemplateSet,
+      primaryTemplateIds
     };
+  }
+
+  private isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
   }
 }

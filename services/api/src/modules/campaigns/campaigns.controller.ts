@@ -1,32 +1,89 @@
-import { Body, Controller, Get, Post } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post } from "@nestjs/common";
 import { PrincipalTypes } from "../../common/decorators/principal-types.decorator";
 import { RequestContext } from "../../common/decorators/request-context.decorator";
 import { Roles } from "../../common/decorators/roles.decorator";
 import { TenantScoped } from "../../common/decorators/tenant-scoped.decorator";
-import { BaseWriteDto } from "../../common/dto";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
+import { CreateCampaignDto } from "./dto/create-campaign.dto";
+import { OverrideCampaignProtectedFieldsDto } from "./dto/override-campaign-protected-fields.dto";
+import { UpdateCampaignDto } from "./dto/update-campaign.dto";
 import { CampaignsService } from "./campaigns.service";
 
 @TenantScoped()
-@PrincipalTypes("operator", "client")
+@PrincipalTypes("operator")
+@Roles("ADMIN")
 @Controller("campaigns")
 export class CampaignsController {
   constructor(private readonly campaignsService: CampaignsService) {}
 
-  @Get("placeholder")
-  getPlaceholder() {
-    return this.campaignsService.getPlaceholder();
+  @Get()
+  listCampaigns() {
+    return this.campaignsService.listCampaigns();
   }
 
-  @Post("placeholder-write")
-  writePlaceholder(@Body() dto: BaseWriteDto, @RequestContext() context: TenantRequestContext) {
-    return this.campaignsService.writePlaceholder(dto, context);
+  @Get(":campaignId")
+  getCampaign(@Param("campaignId") campaignId: string) {
+    return this.campaignsService.getCampaign(campaignId);
   }
 
-  @PrincipalTypes("operator")
-  @Roles("ADMIN")
-  @Post("freeze-override")
-  freezeOverride(@Body() dto: BaseWriteDto, @RequestContext() context: TenantRequestContext) {
-    return this.campaignsService.freezeOverride(dto, context);
+  @Post()
+  createCampaign(@Body() dto: CreateCampaignDto, @RequestContext() context: TenantRequestContext) {
+    return this.campaignsService.createCampaign(dto, context);
+  }
+
+  @Patch(":campaignId")
+  updateCampaign(
+    @Param("campaignId") campaignId: string,
+    @Body() dto: UpdateCampaignDto,
+    @RequestContext() context: TenantRequestContext
+  ) {
+    return this.campaignsService.updateCampaign(campaignId, dto, context);
+  }
+
+  @Post(":campaignId/awaiting-launch-checks")
+  moveToAwaitingLaunchChecks(
+    @Param("campaignId") campaignId: string,
+    @RequestContext() context: TenantRequestContext
+  ) {
+    return this.campaignsService.moveToAwaitingLaunchChecks(campaignId, context);
+  }
+
+  @Post(":campaignId/launch-checks")
+  runLaunchChecks(@Param("campaignId") campaignId: string) {
+    return this.campaignsService.runLaunchChecks(campaignId);
+  }
+
+  @Post(":campaignId/approve")
+  approveCampaign(@Param("campaignId") campaignId: string, @RequestContext() context: TenantRequestContext) {
+    return this.campaignsService.approveCampaign(campaignId, context);
+  }
+
+  @Post(":campaignId/activate")
+  activateCampaign(@Param("campaignId") campaignId: string, @RequestContext() context: TenantRequestContext) {
+    return this.campaignsService.activateCampaign(campaignId, context);
+  }
+
+  @Post(":campaignId/pause")
+  pauseCampaign(@Param("campaignId") campaignId: string, @RequestContext() context: TenantRequestContext) {
+    return this.campaignsService.pauseCampaign(campaignId, context);
+  }
+
+  @Post(":campaignId/complete")
+  completeCampaign(@Param("campaignId") campaignId: string, @RequestContext() context: TenantRequestContext) {
+    return this.campaignsService.completeCampaign(campaignId, context);
+  }
+
+  @Post(":campaignId/protected-fields-override")
+  overrideProtectedFields(
+    @Param("campaignId") campaignId: string,
+    @Body() dto: OverrideCampaignProtectedFieldsDto,
+    @RequestContext() context: TenantRequestContext
+  ) {
+    return this.campaignsService.overrideProtectedFields(campaignId, dto, context);
+  }
+
+  @Delete(":campaignId")
+  deleteCampaign(@Param("campaignId") campaignId: string, @RequestContext() context: TenantRequestContext) {
+    return this.campaignsService.deleteCampaign(campaignId, context);
   }
 }
