@@ -15,6 +15,7 @@ import {
   MessageType,
   Prisma,
   SequenceEnrollmentStatus,
+  SendingIdentityDomainType,
   SendingIdentityStatus,
   SuppressionScope,
   ThreadOwnershipType,
@@ -145,6 +146,11 @@ async function processSequenceStep(enrollmentId: string) {
     return;
   }
 
+  if (enrollment.sendingIdentity.domainType !== SendingIdentityDomainType.SENDING_SUBDOMAIN) {
+    await writeEvent(enrollment.id, "step_skipped", { reason: "sending_identity_invalid_domain_type" });
+    return;
+  }
+
   const replyDetected = await prisma.reply.count({
     where: {
       thread: {
@@ -238,7 +244,7 @@ async function processSequenceStep(enrollmentId: string) {
       }
     }));
 
-  await prisma.message.create({
+  const message = await prisma.message.create({
     data: {
       threadId: thread.id,
       sequenceEnrollmentId: enrollment.id,
@@ -250,6 +256,36 @@ async function processSequenceStep(enrollmentId: string) {
       status: MessageStatus.QUEUED
     }
   });
+
+  const sendResult = await sendViaSendGrid({
+    messageId: message.id,
+    campaignId: enrollment.campaignId,
+    clientId: enrollment.campaign.clientId,
+    threadId: thread.id,
+    enrollmentId: enrollment.id,
+    contactId: enrollment.contactId,
+    fromEmail: enrollment.sendingIdentity.fromEmail,
+    fromName: enrollment.sendingIdentity.fromName,
+    toEmail: enrollment.contact.email,
+    subject: message.subject,
+    bodyRendered: message.bodyRendered
+  });
+
+  if (!sendResult.accepted) {
+    await prisma.sequenceEnrollment.update({
+      where: { id: enrollment.id },
+      data: {
+        status: SequenceEnrollmentStatus.FAILED,
+        nextSendAt: null
+      }
+    });
+
+    await writeEvent(enrollment.id, "sequence_send_failed", {
+      messageId: message.id,
+      reason: sendResult.reason
+    });
+    return;
+  }
 
   const stepDefinitions = parseStepDefinitions(enrollment.campaign.sequencePreset.stepDefinitions);
   const waitDays = resolveWaitDaysForStep(stepDefinitions, nextStepNumber);
@@ -305,6 +341,123 @@ async function writeEvent(entityId: string, action: string, payload: Record<stri
       normalizedPayload: payload as Prisma.InputJsonValue
     }
   });
+}
+
+async function sendViaSendGrid(input: {
+  messageId: string;
+  campaignId: string;
+  clientId: string;
+  threadId: string;
+  enrollmentId: string;
+  contactId: string;
+  fromEmail: string;
+  fromName: string;
+  toEmail: string;
+  subject: string;
+  bodyRendered: string;
+}): Promise<{ accepted: true } | { accepted: false; reason: string }> {
+  if (!env.SENDGRID_API_KEY) {
+    await prisma.message.update({
+      where: { id: input.messageId },
+      data: { status: MessageStatus.FAILED }
+    });
+
+    await prisma.eventLedgerEntry.create({
+      data: {
+        entityType: "message",
+        entityId: input.messageId,
+        eventType: "messages.email_send_failed",
+        eventSource: EventSource.SYSTEM_RULE,
+        normalizedPayload: {
+          reason: "missing_sendgrid_api_key"
+        } as Prisma.InputJsonValue
+      }
+    });
+
+    return { accepted: false, reason: "missing_sendgrid_api_key" };
+  }
+
+  const response = await fetch("https://api.sendgrid.com/v3/mail/send", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${env.SENDGRID_API_KEY}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      from: {
+        email: input.fromEmail,
+        name: input.fromName
+      },
+      personalizations: [
+        {
+          to: [{ email: input.toEmail }],
+          custom_args: {
+            messageId: input.messageId,
+            campaignId: input.campaignId,
+            clientId: input.clientId,
+            threadId: input.threadId,
+            enrollmentId: input.enrollmentId,
+            contactId: input.contactId
+          }
+        }
+      ],
+      subject: input.subject,
+      content: [
+        {
+          type: "text/plain",
+          value: input.bodyRendered
+        }
+      ]
+    })
+  });
+
+  if (!response.ok) {
+    const reason = `sendgrid_http_${response.status}`;
+
+    await prisma.message.update({
+      where: { id: input.messageId },
+      data: { status: MessageStatus.FAILED }
+    });
+
+    await prisma.eventLedgerEntry.create({
+      data: {
+        entityType: "message",
+        entityId: input.messageId,
+        eventType: "messages.email_send_failed",
+        eventSource: EventSource.SYSTEM_RULE,
+        normalizedPayload: {
+          reason
+        } as Prisma.InputJsonValue
+      }
+    });
+
+    return { accepted: false, reason };
+  }
+
+  const providerMessageId = response.headers.get("x-message-id") ?? undefined;
+
+  await prisma.message.update({
+    where: { id: input.messageId },
+    data: {
+      status: MessageStatus.SENT,
+      providerMessageId
+    }
+  });
+
+  await prisma.eventLedgerEntry.create({
+    data: {
+      entityType: "message",
+      entityId: input.messageId,
+      eventType: "messages.email_sent",
+      eventSource: EventSource.SYSTEM_RULE,
+      normalizedPayload: {
+        provider: "sendgrid",
+        providerMessageId
+      } as Prisma.InputJsonValue
+    }
+  });
+
+  return { accepted: true };
 }
 
 async function shutdown() {

@@ -21,6 +21,7 @@ import { HealthModule } from "./modules/health/health.module";
 import { LeadPoolModule } from "./modules/lead-pool/lead-pool.module";
 import { LeadQualificationModule } from "./modules/lead-qualification/lead-qualification.module";
 import { MessagesModule } from "./modules/messages/messages.module";
+import { SendGridModule } from "./modules/integrations/sendgrid/sendgrid.module";
 import { OffersModule } from "./modules/offers/offers.module";
 import { PlaybooksModule } from "./modules/playbooks/playbooks.module";
 import { RepliesModule } from "./modules/replies/replies.module";
@@ -62,6 +63,7 @@ import { ThreadsModule } from "./modules/threads/threads.module";
     LeadQualificationModule,
     SequenceEnrollmentsModule,
     MessagesModule,
+    SendGridModule,
     ThreadsModule,
     RepliesModule,
     ReplySlaModule,
