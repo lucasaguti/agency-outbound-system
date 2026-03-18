@@ -1,10 +1,10 @@
 import { Module } from "@nestjs/common";
-import { DedupeModule } from "../dedupe/dedupe.module";
+import { SendGridModule } from "../integrations/sendgrid/sendgrid.module";
 import { MessagesController } from "./messages.controller";
 import { MessagesService } from "./messages.service";
 
 @Module({
-  imports: [DedupeModule],
+  imports: [SendGridModule],
   controllers: [MessagesController],
   providers: [MessagesService],
   exports: [MessagesService]

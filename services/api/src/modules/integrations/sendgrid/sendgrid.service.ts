@@ -14,6 +14,8 @@ import { PrismaService } from "../../../infrastructure/prisma/prisma.service";
 import { EventLedgerService } from "../../event-ledger/event-ledger.service";
 import type {
   NormalizedProviderEventType,
+  SendGridOutboundPayload,
+  SendGridSendResult,
   SendGridWebhookEvent
 } from "./sendgrid.types";
 
@@ -25,6 +27,47 @@ export class SendGridService {
     private readonly prismaService: PrismaService,
     private readonly eventLedgerService: EventLedgerService
   ) {}
+
+  async sendOutboundEmail(payload: SendGridOutboundPayload): Promise<SendGridSendResult> {
+    const testKey = !this.env.SENDGRID_API_KEY || this.env.SENDGRID_API_KEY.startsWith("SG.TEST");
+    if (testKey) {
+      return {
+        accepted: true,
+        providerMessageId: `mock-${Date.now()}`,
+        statusCode: 202
+      };
+    }
+
+    const response = await fetch("https://api.sendgrid.com/v3/mail/send", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${this.env.SENDGRID_API_KEY}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        personalizations: [
+          {
+            to: [{ email: payload.toEmail }],
+            custom_args: payload.customArgs
+          }
+        ],
+        from: {
+          email: payload.fromEmail,
+          ...(payload.fromName ? { name: payload.fromName } : {})
+        },
+        subject: payload.subject,
+        content: [{ type: "text/plain", value: payload.textBody }]
+      })
+    });
+
+    const providerMessageId = response.headers.get("x-message-id") ?? undefined;
+
+    return {
+      accepted: response.ok,
+      providerMessageId,
+      statusCode: response.status
+    };
+  }
 
   verifyWebhookSignature(signature: string | undefined, timestamp: string | undefined, rawBody: Buffer): void {
     if (!this.env.SENDGRID_EVENT_WEBHOOK_SIGNING_PUBLIC_KEY) {

@@ -1,76 +1,178 @@
-import { Injectable } from "@nestjs/common";
-import { BaseWriteDto } from "../../common/dto";
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  EventSource,
+  MessageDirection,
+  MessageStatus,
+  MessageType,
+  ReplySLARecordStatus,
+  SendingIdentityStatus,
+  ThreadOwnershipType,
+  ThreadStatus,
+  prisma
+} from "@repo/db";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
-import { moduleScope } from "../../common/utils/module-scope.util";
-import { DedupeService } from "../dedupe/dedupe.service";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
+import { SendGridService } from "../integrations/sendgrid/sendgrid.service";
+
+export interface ManualSendMessageInput {
+  threadId: string;
+  subject: string;
+  body: string;
+  toEmailOverride?: string;
+}
 
 @Injectable()
 export class MessagesService {
   constructor(
     private readonly eventLedgerService: EventLedgerService,
-    private readonly dedupeService: DedupeService
+    private readonly sendGridService: SendGridService
   ) {}
 
-  async getPlaceholder() {
-    return {
-      module: "messages",
-      status: "ok"
-    };
-  }
-
-  async writePlaceholder(dto: BaseWriteDto, context: TenantRequestContext) {
-    const payload = dto.payload ?? {};
-    const contactId = typeof payload.contactId === "string" ? payload.contactId : undefined;
-    const campaignId = typeof payload.campaignId === "string" ? payload.campaignId : undefined;
-
-    if (contactId && campaignId && ["send", "resend", "queue_send"].includes(dto.action.toLowerCase())) {
-      const eligibility = await this.dedupeService.checkSendEligibility(contactId, campaignId);
-      if (!eligibility.eligible) {
-        return {
-          module: "messages",
-          action: dto.action,
-          blocked: true,
-          reasons: eligibility.reasons
-        };
-      }
+  async manualSend(input: ManualSendMessageInput, context: TenantRequestContext) {
+    if (context.principalType !== "operator") {
+      throw new ForbiddenException("Only operator principals can send manual replies");
     }
 
-    const event = await this.eventLedgerService.writeNormalizedEvent({
-      entityType: "messages",
-      entityId: context.tenantId ?? "system",
-      eventType: moduleScope("messages", dto.action),
-      eventSource: "OPERATOR_ACTION",
+    const thread = await prisma.thread.findUnique({
+      where: { id: input.threadId },
+      include: {
+        contact: {
+          select: { id: true, email: true, firstName: true, lastName: true }
+        },
+        client: {
+          select: { id: true, displayName: true }
+        },
+        campaign: {
+          select: { id: true, campaignName: true }
+        }
+      }
+    });
+
+    if (!thread) {
+      throw new NotFoundException("Thread not found");
+    }
+
+    const sequenceEnrollment = await prisma.sequenceEnrollment.findFirst({
+      where: {
+        campaignId: thread.campaignId,
+        contactId: thread.contactId
+      },
+      orderBy: { updatedAt: "desc" }
+    });
+
+    const enrollmentSendingIdentityId = sequenceEnrollment?.sendingIdentityId;
+    const enrollmentIdentity = enrollmentSendingIdentityId
+      ? await prisma.sendingIdentity.findFirst({
+          where: {
+            id: enrollmentSendingIdentityId,
+            clientId: thread.clientId
+          }
+        })
+      : null;
+
+    const campaignDefaultIdentity = await prisma.sendingIdentity.findFirst({
+      where: {
+        clientId: thread.clientId,
+        status: SendingIdentityStatus.ACTIVE
+      },
+      orderBy: { updatedAt: "desc" }
+    });
+
+    const chosenIdentity = enrollmentIdentity ?? campaignDefaultIdentity;
+    if (!chosenIdentity) {
+      throw new BadRequestException(
+        "No eligible sending identity found for thread enrollment or campaign default"
+      );
+    }
+
+    const toEmail = (input.toEmailOverride ?? thread.contact.email ?? "").trim().toLowerCase();
+    if (!toEmail) {
+      throw new BadRequestException("Recipient email is required for manual send");
+    }
+
+    const sendResult = await this.sendGridService.sendOutboundEmail({
+      fromEmail: chosenIdentity.fromEmail,
+      fromName: chosenIdentity.fromName,
+      toEmail,
+      subject: input.subject,
+      textBody: input.body,
+      customArgs: {
+        threadId: thread.id,
+        campaignId: thread.campaignId,
+        contactId: thread.contactId
+      }
+    });
+
+    const now = new Date();
+    const status = sendResult.accepted ? MessageStatus.SENT : MessageStatus.FAILED;
+
+    const message = await prisma.message.create({
+      data: {
+        threadId: thread.id,
+        sequenceEnrollmentId: sequenceEnrollment?.id,
+        direction: MessageDirection.OUTBOUND,
+        messageType: MessageType.MANUAL,
+        sendingIdentityId: chosenIdentity.id,
+        subject: input.subject,
+        bodyRendered: input.body,
+        status,
+        providerMessageId: sendResult.providerMessageId,
+        timestamp: now
+      }
+    });
+
+    await prisma.thread.update({
+      where: { id: thread.id },
+      data: {
+        lastActivityAt: now,
+        ownershipType: ThreadOwnershipType.OPERATOR,
+        threadStatus: ThreadStatus.AWAITING_PROSPECT_REPLY
+      }
+    });
+
+    await prisma.replySLARecord.updateMany({
+      where: {
+        threadId: thread.id,
+        status: ReplySLARecordStatus.ACTIVE
+      },
+      data: {
+        status: ReplySLARecordStatus.RESPONDED_IN_TIME,
+        respondedAt: now
+      }
+    });
+
+    await prisma.thread.update({
+      where: { id: thread.id },
+      data: { replySlaStatus: null }
+    });
+
+    await this.eventLedgerService.writeNormalizedEvent({
+      entityType: "message",
+      entityId: message.id,
+      eventType: "messages.manual_reply_sent",
+      eventSource: EventSource.OPERATOR_ACTION,
       normalizedPayload: {
-        context,
-        payload
+        threadId: thread.id,
+        campaignId: thread.campaignId,
+        contactId: thread.contactId,
+        sequenceEnrollmentId: sequenceEnrollment?.id ?? null,
+        sendingIdentityId: chosenIdentity.id,
+        sendingIdentitySource: enrollmentIdentity ? "thread_enrollment" : "campaign_default",
+        providerMessageId: sendResult.providerMessageId ?? null,
+        accepted: sendResult.accepted,
+        statusCode: sendResult.statusCode,
+        context
       }
     });
 
     return {
-      module: "messages",
-      action: dto.action,
-      eventId: event.id
-    };
-  }
-
-  async manualSendOverride(dto: BaseWriteDto, context: TenantRequestContext) {
-    const event = await this.eventLedgerService.writeNormalizedEvent({
-      entityType: "messages",
-      entityId: context.tenantId ?? "system",
-      eventType: moduleScope("messages", "manual_send_override"),
-      eventSource: "OPERATOR_ACTION",
-      normalizedPayload: {
-        overrideType: "manual_send_override",
-        context,
-        payload: dto.payload ?? {}
-      }
-    });
-
-    return {
-      module: "messages",
-      action: "manual_send_override",
-      eventId: event.id
+      messageId: message.id,
+      threadId: thread.id,
+      status: message.status,
+      accepted: sendResult.accepted,
+      providerMessageId: sendResult.providerMessageId,
+      sendingIdentityId: chosenIdentity.id,
+      sendingIdentitySource: enrollmentIdentity ? "thread_enrollment" : "campaign_default"
     };
   }
 }
