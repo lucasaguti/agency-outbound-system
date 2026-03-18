@@ -1,7 +1,7 @@
 /* eslint-disable no-console */
 const crypto = require("node:crypto");
 const fs = require("node:fs");
-const { prisma, CampaignStatus, MessageStatus } = require("@repo/db");
+const { prisma, CampaignStatus, MessageStatus, SequenceEnrollmentStatus } = require("@repo/db");
 
 const API_BASE = process.env.API_BASE ?? "http://localhost:4800/api";
 const EMAIL = process.env.OPERATOR_EMAIL ?? "admin@agencyos.local";
@@ -107,8 +107,31 @@ async function main() {
     orderBy: { createdAt: "desc" }
   });
 
-  if (!enrollment) {
+  const activeEnrollment = await prisma.sequenceEnrollment.findFirst({
+    where: {
+      campaignId: campaign.id,
+      status: SequenceEnrollmentStatus.ACTIVE
+    },
+    include: {
+      contact: true,
+      sendingIdentity: true
+    },
+    orderBy: { createdAt: "desc" }
+  });
+
+  const enrollmentForSend = activeEnrollment ?? enrollment;
+
+  if (!enrollmentForSend) {
     throw new Error("No sequence enrollment found for active campaign");
+  }
+
+  if (enrollmentForSend.sendingIdentityId) {
+    await prisma.sendingIdentity.update({
+      where: { id: enrollmentForSend.sendingIdentityId },
+      data: {
+        complaintThreshold: 0
+      }
+    });
   }
 
   await req("/sequence-enrollments/enqueue-due-work", {
@@ -123,7 +146,7 @@ async function main() {
     async () =>
       prisma.message.findFirst({
         where: {
-          sequenceEnrollmentId: enrollment.id,
+          sequenceEnrollmentId: enrollmentForSend.id,
           direction: "OUTBOUND"
         },
         orderBy: { createdAt: "desc" }
@@ -133,15 +156,15 @@ async function main() {
 
   const deliveredEvent = {
     event: "delivered",
-    email: enrollment.contact.email,
+    email: enrollmentForSend.contact.email,
     timestamp: Math.floor(Date.now() / 1000),
     custom_args: {
       messageId: message.id,
       campaignId: campaign.id,
       clientId: campaign.clientId,
       threadId: message.threadId,
-      enrollmentId: enrollment.id,
-      contactId: enrollment.contactId
+      enrollmentId: enrollmentForSend.id,
+      contactId: enrollmentForSend.contactId
     }
   };
 
@@ -157,7 +180,7 @@ async function main() {
 
   const complaintEvent = {
     event: "spamreport",
-    email: enrollment.contact.email,
+    email: enrollmentForSend.contact.email,
     reason: "verify-step11-complaint",
     timestamp: Math.floor(Date.now() / 1000),
     custom_args: {
@@ -165,8 +188,8 @@ async function main() {
       campaignId: campaign.id,
       clientId: campaign.clientId,
       threadId: message.threadId,
-      enrollmentId: enrollment.id,
-      contactId: enrollment.contactId
+      enrollmentId: enrollmentForSend.id,
+      contactId: enrollmentForSend.contactId
     }
   };
 

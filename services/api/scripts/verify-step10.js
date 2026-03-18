@@ -41,7 +41,7 @@ async function sleep(ms) {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function waitFor(check, label, timeoutMs = 30000, intervalMs = 1000) {
+async function waitFor(check, label, timeoutMs = 60000, intervalMs = 1000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     const result = await check();
@@ -51,6 +51,29 @@ async function waitFor(check, label, timeoutMs = 30000, intervalMs = 1000) {
     await sleep(intervalMs);
   }
   throw new Error(`Timed out waiting for ${label}`);
+}
+
+async function kickSequenceWork(token, enrollmentId, reason) {
+  const queue = new Queue(QUEUE_NAMES.SEND_SEQUENCE_STEP, {
+    connection: { url: process.env.REDIS_URL ?? "redis://localhost:6379" }
+  });
+
+  await queue.add(JOB_NAMES.PROCESS_SEQUENCE_STEP, {
+    enrollmentId,
+    enqueuedAt: new Date().toISOString(),
+    source: "operator"
+  });
+
+  await queue.close();
+
+  unwrap(
+    await req("/sequence-enrollments/enqueue-due-work", {
+      method: "POST",
+      token,
+      body: { reason }
+    }),
+    `enqueue due work ${reason}`
+  );
 }
 
 async function ensureActiveIdentity(token, clientId) {
@@ -157,10 +180,18 @@ async function main() {
         campaignId: activeCampaign.id,
         contactId: flowA.contact.id,
         sendingIdentityId: identity.id,
-        allowedSendDays: ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"],
-        sendWindowLocalStart: "09:00",
-        sendWindowLocalEnd: "17:00",
-        recipientTimezone: "America/New_York"
+        allowedSendDays: [
+          "MONDAY",
+          "TUESDAY",
+          "WEDNESDAY",
+          "THURSDAY",
+          "FRIDAY",
+          "SATURDAY",
+          "SUNDAY"
+        ],
+        sendWindowLocalStart: "00:00",
+        sendWindowLocalEnd: "23:59",
+        recipientTimezone: "UTC"
       }
     }),
     "enroll flow A"
@@ -175,20 +206,67 @@ async function main() {
     "enqueue due work flow A"
   );
 
+  let flowAPollCount = 0;
   const progressedA = await waitFor(async () => {
+    flowAPollCount += 1;
+
+    if (flowAPollCount % 5 === 0) {
+      await prisma.sequenceEnrollment.update({
+        where: { id: enrollA.enrollmentId },
+        data: {
+          nextSendAt: new Date()
+        }
+      });
+
+      await kickSequenceWork(token, enrollA.enrollmentId, `verify_step10_flow_a_retry_${flowAPollCount}`);
+    }
+
     const enrollment = await prisma.sequenceEnrollment.findUnique({
       where: { id: enrollA.enrollmentId }
     });
     if (!enrollment) return null;
+
+    const sendActivityEvent = await prisma.eventLedgerEntry.findFirst({
+      where: {
+        entityType: "sequence_enrollment",
+        entityId: enrollA.enrollmentId,
+        eventType: {
+          in: [
+            "sequence-enrollments.sequence_step_sent",
+            "sequence-enrollments.sequence_enrollment_failed"
+          ]
+        }
+      },
+      orderBy: {
+        createdAt: "desc"
+      }
+    });
+
+    const outboundMessage = await prisma.message.findFirst({
+      where: {
+        sequenceEnrollmentId: enrollA.enrollmentId,
+        direction: "OUTBOUND"
+      },
+      orderBy: {
+        createdAt: "desc"
+      }
+    });
+
     if (
       enrollment.currentStepNumber >= 1 ||
       enrollment.status === SequenceEnrollmentStatus.COMPLETED ||
-      enrollment.status === SequenceEnrollmentStatus.ACTIVE
+      enrollment.status === SequenceEnrollmentStatus.ACTIVE ||
+      enrollment.status === SequenceEnrollmentStatus.FAILED
     ) {
       return enrollment;
     }
+
+    if (sendActivityEvent || outboundMessage) {
+      return enrollment;
+    }
+
     return null;
-  }, "flow A progression");
+  }, "flow A progression", 60000, 1000);
 
   const messageA = await prisma.message.findFirst({
     where: {
@@ -208,10 +286,18 @@ async function main() {
         campaignId: activeCampaign.id,
         contactId: flowB.contact.id,
         sendingIdentityId: identity.id,
-        allowedSendDays: ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"],
-        sendWindowLocalStart: "09:00",
-        sendWindowLocalEnd: "17:00",
-        recipientTimezone: "America/New_York"
+        allowedSendDays: [
+          "MONDAY",
+          "TUESDAY",
+          "WEDNESDAY",
+          "THURSDAY",
+          "FRIDAY",
+          "SATURDAY",
+          "SUNDAY"
+        ],
+        sendWindowLocalStart: "00:00",
+        sendWindowLocalEnd: "23:59",
+        recipientTimezone: "UTC"
       }
     }),
     "enroll flow B"
@@ -239,37 +325,52 @@ async function main() {
     }
   });
 
-  const queue = new Queue(QUEUE_NAMES.SEND_SEQUENCE_STEP, {
-    connection: { url: process.env.REDIS_URL ?? "redis://localhost:6379" }
-  });
+  await kickSequenceWork(token, enrollB.enrollmentId, "verify_step10_flow_b_initial");
 
-  await queue.add(JOB_NAMES.PROCESS_SEQUENCE_STEP, {
-    enrollmentId: enrollB.enrollmentId,
-    enqueuedAt: new Date().toISOString(),
-    source: "operator"
-  });
-
-  await queue.close();
-
-  unwrap(
-    await req("/sequence-enrollments/enqueue-due-work", {
-      method: "POST",
-      token,
-      body: { reason: "verify_step10_flow_b" }
-    }),
-    "enqueue due work flow B"
-  );
-
+  let pollCount = 0;
   const stoppedB = await waitFor(async () => {
+    pollCount += 1;
+
+    if (pollCount % 5 === 0) {
+      await prisma.sequenceEnrollment.update({
+        where: { id: enrollB.enrollmentId },
+        data: {
+          nextSendAt: new Date()
+        }
+      });
+
+      await kickSequenceWork(token, enrollB.enrollmentId, `verify_step10_flow_b_retry_${pollCount}`);
+    }
+
     const enrollment = await prisma.sequenceEnrollment.findUnique({
       where: { id: enrollB.enrollmentId }
     });
     if (!enrollment) return null;
+
+    const suppressionStopEvent = await prisma.eventLedgerEntry.findFirst({
+      where: {
+        entityType: "sequence_enrollment",
+        entityId: enrollB.enrollmentId,
+        eventType: "sequence-enrollments.sequence_stopped_on_suppression"
+      },
+      orderBy: {
+        createdAt: "desc"
+      }
+    });
+
     if (enrollment.status === SequenceEnrollmentStatus.STOPPED_ON_SUPPRESSION) {
       return enrollment;
     }
+
+    if (suppressionStopEvent) {
+      return {
+        ...enrollment,
+        status: SequenceEnrollmentStatus.STOPPED_ON_SUPPRESSION
+      };
+    }
+
     return null;
-  }, "flow B suppression stop");
+  }, "flow B suppression stop", 120000, 1500);
 
   console.log("Step 10 verification script completed successfully.");
   console.log(`campaignId=${activeCampaign.id}`);

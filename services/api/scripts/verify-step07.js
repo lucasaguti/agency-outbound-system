@@ -1,5 +1,5 @@
 /* eslint-disable no-console */
-const API_BASE = "http://localhost:4500/api";
+const API_BASE = process.env.API_BASE ?? "http://localhost:4500/api";
 
 async function req(path, options = {}) {
   const response = await fetch(`${API_BASE}${path}`, {

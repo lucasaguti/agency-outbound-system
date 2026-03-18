@@ -170,7 +170,7 @@ async function main() {
     await seedPlaybookBundle(playbook);
   }
 
-  const seededClient = await prisma.client.upsert({
+  const agencyClient = await prisma.client.upsert({
     where: { id: "seed-client-agency" },
     update: {
       legalName: "Agency Outbound Client LLC",
@@ -186,6 +186,25 @@ async function main() {
       status: ClientStatus.ACTIVE,
       primaryContactName: "Client Owner",
       primaryContactEmail: "owner@client.agencyos.local"
+    }
+  });
+
+  const pestClient = await prisma.client.upsert({
+    where: { id: "seed-client-pest" },
+    update: {
+      legalName: "Pilot Pest Services LLC",
+      displayName: "Pilot Pest Services",
+      status: ClientStatus.ACTIVE,
+      primaryContactName: "Pest Owner",
+      primaryContactEmail: "owner@client.pest.local"
+    },
+    create: {
+      id: "seed-client-pest",
+      legalName: "Pilot Pest Services LLC",
+      displayName: "Pilot Pest Services",
+      status: ClientStatus.ACTIVE,
+      primaryContactName: "Pest Owner",
+      primaryContactEmail: "owner@client.pest.local"
     }
   });
 
@@ -206,19 +225,55 @@ async function main() {
     }
   });
 
+  await prisma.operatorUser.upsert({
+    where: { email: "operator@agencyos.local" },
+    update: {
+      name: "Pilot Operator",
+      passwordHash: hashSync(OPERATOR_PASSWORD, 10),
+      role: OperatorRole.OPERATOR,
+      status: OperatorStatus.ACTIVE
+    },
+    create: {
+      name: "Pilot Operator",
+      email: "operator@agencyos.local",
+      passwordHash: hashSync(OPERATOR_PASSWORD, 10),
+      role: OperatorRole.OPERATOR,
+      status: OperatorStatus.ACTIVE
+    }
+  });
+
   await prisma.clientUser.upsert({
     where: { email: "client-user@agencyos.local" },
     update: {
-      clientId: seededClient.id,
+      clientId: agencyClient.id,
       name: "Launch Client User",
       passwordHash: hashSync(CLIENT_PASSWORD, 10),
       role: ClientUserRole.MANAGER,
       status: ClientUserStatus.ACTIVE
     },
     create: {
-      clientId: seededClient.id,
+      clientId: agencyClient.id,
       name: "Launch Client User",
       email: "client-user@agencyos.local",
+      passwordHash: hashSync(CLIENT_PASSWORD, 10),
+      role: ClientUserRole.MANAGER,
+      status: ClientUserStatus.ACTIVE
+    }
+  });
+
+  await prisma.clientUser.upsert({
+    where: { email: "client-user@pest.local" },
+    update: {
+      clientId: pestClient.id,
+      name: "Pest Client User",
+      passwordHash: hashSync(CLIENT_PASSWORD, 10),
+      role: ClientUserRole.MANAGER,
+      status: ClientUserStatus.ACTIVE
+    },
+    create: {
+      clientId: pestClient.id,
+      name: "Pest Client User",
+      email: "client-user@pest.local",
       passwordHash: hashSync(CLIENT_PASSWORD, 10),
       role: ClientUserRole.MANAGER,
       status: ClientUserStatus.ACTIVE

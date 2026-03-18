@@ -12,6 +12,10 @@
     "db:push": "pnpm --filter @repo/db prisma db push",
     "db:migrate": "pnpm --filter @repo/db prisma migrate dev",
     "db:studio": "pnpm --filter @repo/db prisma studio",
+    "db:seed": "pnpm --filter @repo/db db:seed",
+    "step16:preflight": "node scripts/step16-preflight.js",
+    "step16:e2e": "node tests/e2e/run-step16.js",
+    "step16:pilot-dry-run": "node scripts/run-step16-pilot.js",
     "postinstall": "pnpm --filter @repo/db prisma generate"
   },
   "devDependencies": {
