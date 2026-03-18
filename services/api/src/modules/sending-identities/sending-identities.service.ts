@@ -8,11 +8,15 @@ import {
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { moduleScope } from "../../common/utils/module-scope.util";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
+import { NotificationsService } from "../notifications/notifications.service";
 import { CreateSendingIdentityDto } from "./dto/create-sending-identity.dto";
 
 @Injectable()
 export class SendingIdentitiesService {
-  constructor(private readonly eventLedgerService: EventLedgerService) {}
+  constructor(
+    private readonly eventLedgerService: EventLedgerService,
+    private readonly notificationsService: NotificationsService
+  ) {}
 
   async listSendingIdentities() {
     const identities = await prisma.sendingIdentity.findMany({
@@ -169,6 +173,16 @@ export class SendingIdentitiesService {
     await this.writeIdentityEvent(updated.id, eventType, context, {
       status: updated.status
     });
+
+    if (targetStatus === SendingIdentityStatus.FAILED) {
+      await this.notificationsService.notifySendingIdentityFailure({
+        sendingIdentityId: updated.id,
+        clientId: updated.clientId,
+        fromEmail: updated.fromEmail,
+        domainName: updated.domainName,
+        status: updated.status
+      });
+    }
 
     return this.withComputed(updated);
   }

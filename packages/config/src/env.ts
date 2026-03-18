@@ -43,3 +43,33 @@ export type AppEnv = z.infer<typeof appEnvSchema>;
 export function loadAppEnv(input: NodeJS.ProcessEnv = process.env): AppEnv {
   return appEnvSchema.parse(input);
 }
+
+export function assertCriticalEnv(service: "api" | "worker" | "scheduler", env: AppEnv): void {
+  const missing: string[] = [];
+
+  const requireValue = (key: keyof AppEnv) => {
+    const value = env[key];
+    if (value === null || value === undefined || (typeof value === "string" && value.trim().length === 0)) {
+      missing.push(String(key));
+    }
+  };
+
+  requireValue("REDIS_URL");
+
+  if (service === "api" || service === "worker") {
+    requireValue("DATABASE_URL");
+  }
+
+  if (service === "api") {
+    requireValue("S3_ENDPOINT");
+    requireValue("S3_BUCKET");
+  }
+
+  if (service === "worker") {
+    requireValue("SENDGRID_API_KEY");
+  }
+
+  if (missing.length > 0) {
+    throw new Error(`[config] Missing critical env for ${service}: ${missing.join(", ")}`);
+  }
+}

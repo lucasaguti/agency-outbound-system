@@ -27,6 +27,7 @@ export interface ProcessSequenceStepJobData {
   enrollmentId: string;
   enqueuedAt: string;
   source: "scheduler" | "operator";
+  correlationId?: string;
 }
 
 export * from "./sequence-engine";

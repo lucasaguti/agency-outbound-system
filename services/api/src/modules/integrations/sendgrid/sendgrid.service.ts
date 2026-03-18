@@ -12,6 +12,7 @@ import {
 } from "@repo/db";
 import { PrismaService } from "../../../infrastructure/prisma/prisma.service";
 import { EventLedgerService } from "../../event-ledger/event-ledger.service";
+import { NotificationsService } from "../../notifications/notifications.service";
 import type {
   NormalizedProviderEventType,
   SendGridOutboundPayload,
@@ -25,7 +26,8 @@ export class SendGridService {
 
   constructor(
     private readonly prismaService: PrismaService,
-    private readonly eventLedgerService: EventLedgerService
+    private readonly eventLedgerService: EventLedgerService,
+    private readonly notificationsService: NotificationsService
   ) {}
 
   async sendOutboundEmail(payload: SendGridOutboundPayload): Promise<SendGridSendResult> {
@@ -338,6 +340,13 @@ export class SendGridService {
         observedRatio: ratio,
         threshold
       }
+    });
+
+    await this.notificationsService.notifyCampaignAutoPaused({
+      campaignId,
+      reason,
+      observedRatio: ratio,
+      threshold
     });
   }
 }

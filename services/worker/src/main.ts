@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { loadAppEnv } from "@repo/config";
+import { assertCriticalEnv } from "@repo/config";
 import {
   JOB_NAMES,
   QUEUE_NAMES,
@@ -25,18 +27,46 @@ import {
 import { Queue, Worker } from "bullmq";
 
 const env = loadAppEnv();
+assertCriticalEnv("worker", env);
+
+function log(event: string, payload: Record<string, unknown> = {}) {
+  // eslint-disable-next-line no-console
+  console.log(
+    JSON.stringify({
+      service: "worker",
+      event,
+      timestamp: new Date().toISOString(),
+      ...payload
+    })
+  );
+}
 
 const connection = {
   url: env.REDIS_URL
 };
 
-const sendSequenceStepQueue = new Queue(QUEUE_NAMES.SEND_SEQUENCE_STEP, { connection });
+const sendSequenceStepQueue = new Queue(QUEUE_NAMES.SEND_SEQUENCE_STEP, {
+  connection,
+  defaultJobOptions: {
+    attempts: 3,
+    backoff: {
+      type: "exponential",
+      delay: 5_000
+    },
+    removeOnComplete: 100,
+    removeOnFail: 200
+  }
+});
 
 const workers = [
   new Worker(
     QUEUE_NAMES.SEND_SEQUENCE_STEP,
     async (job) => {
       if (job.name === JOB_NAMES.ENQUEUE_DUE_SEQUENCE_STEPS) {
+        const correlationId =
+          typeof (job.data as { correlationId?: unknown })?.correlationId === "string"
+            ? ((job.data as { correlationId: string }).correlationId ?? randomUUID())
+            : randomUUID();
         const now = new Date();
         const due = await prisma.sequenceEnrollment.findMany({
           where: {
@@ -63,32 +93,32 @@ const workers = [
           const payload: ProcessSequenceStepJobData = {
             enrollmentId: enrollment.id,
             enqueuedAt: new Date().toISOString(),
-            source: "scheduler"
+            source: "scheduler",
+            correlationId
           };
 
-          await sendSequenceStepQueue.add(JOB_NAMES.PROCESS_SEQUENCE_STEP, payload, {
-            removeOnComplete: true,
-            removeOnFail: 50,
-            attempts: 1
-          });
+          await sendSequenceStepQueue.add(JOB_NAMES.PROCESS_SEQUENCE_STEP, payload);
 
           await writeEvent(enrollment.id, "step_queued", {
             stepNumber: enrollment.currentStepNumber + 1,
             reason: "scheduler_due"
-          });
+          }, correlationId);
         }
 
-        return { enqueuedCount: due.length };
+        return { enqueuedCount: due.length, correlationId };
       }
 
       if (job.name === JOB_NAMES.PROCESS_SEQUENCE_STEP) {
         const data = job.data as ProcessSequenceStepJobData;
-        await processSequenceStep(data.enrollmentId);
-        return { processed: true };
+        await processSequenceStep(data.enrollmentId, data.correlationId);
+        return { processed: true, correlationId: data.correlationId ?? null };
       }
 
-      // eslint-disable-next-line no-console
-      console.log(`[worker] queue=${QUEUE_NAMES.SEND_SEQUENCE_STEP} job=${job.name} id=${job.id}`, job.data);
+      log("job_unhandled", {
+        queue: QUEUE_NAMES.SEND_SEQUENCE_STEP,
+        jobName: job.name,
+        jobId: job.id ?? null
+      });
       return null;
     },
     { connection }
@@ -100,15 +130,38 @@ const workers = [
         new Worker(
           String(queueName),
           async (job) => {
-            // eslint-disable-next-line no-console
-            console.log(`[worker] queue=${queueName} job=${job.name} id=${job.id}`, job.data);
+            log("job_noop", {
+              queue: queueName,
+              jobName: job.name,
+              jobId: job.id ?? null
+            });
           },
           { connection }
         )
     )
 ];
 
-async function processSequenceStep(enrollmentId: string) {
+for (const worker of workers) {
+  worker.on("completed", (job) => {
+    log("job_completed", {
+      queue: worker.name,
+      jobName: job.name,
+      jobId: job.id ?? null
+    });
+  });
+
+  worker.on("failed", (job, error) => {
+    log("job_failed", {
+      queue: worker.name,
+      jobName: job?.name ?? null,
+      jobId: job?.id ?? null,
+      attemptsMade: job?.attemptsMade ?? null,
+      error: error?.message ?? String(error)
+    });
+  });
+}
+
+async function processSequenceStep(enrollmentId: string, correlationId?: string) {
   const enrollment = await prisma.sequenceEnrollment.findUnique({
     where: { id: enrollmentId },
     include: {
@@ -137,17 +190,17 @@ async function processSequenceStep(enrollmentId: string) {
         nextSendAt: null
       }
     });
-    await writeEvent(enrollment.id, "step_skipped", { reason: "campaign_paused" });
+    await writeEvent(enrollment.id, "step_skipped", { reason: "campaign_paused" }, correlationId);
     return;
   }
 
   if (enrollment.sendingIdentity.status !== SendingIdentityStatus.ACTIVE) {
-    await writeEvent(enrollment.id, "step_skipped", { reason: "sending_identity_inactive" });
+    await writeEvent(enrollment.id, "step_skipped", { reason: "sending_identity_inactive" }, correlationId);
     return;
   }
 
   if (enrollment.sendingIdentity.domainType !== SendingIdentityDomainType.SENDING_SUBDOMAIN) {
-    await writeEvent(enrollment.id, "step_skipped", { reason: "sending_identity_invalid_domain_type" });
+    await writeEvent(enrollment.id, "step_skipped", { reason: "sending_identity_invalid_domain_type" }, correlationId);
     return;
   }
 
@@ -161,7 +214,12 @@ async function processSequenceStep(enrollmentId: string) {
   });
 
   if (replyDetected > 0) {
-    await stopEnrollment(enrollment.id, SequenceEnrollmentStatus.STOPPED_ON_REPLY, "sequence_stopped_on_reply");
+    await stopEnrollment(
+      enrollment.id,
+      SequenceEnrollmentStatus.STOPPED_ON_REPLY,
+      "sequence_stopped_on_reply",
+      correlationId
+    );
     return;
   }
 
@@ -194,7 +252,8 @@ async function processSequenceStep(enrollmentId: string) {
     await stopEnrollment(
       enrollment.id,
       SequenceEnrollmentStatus.STOPPED_ON_SUPPRESSION,
-      "sequence_stopped_on_suppression"
+      "sequence_stopped_on_suppression",
+      correlationId
     );
     return;
   }
@@ -207,7 +266,12 @@ async function processSequenceStep(enrollmentId: string) {
   });
 
   if (bounceDetected > 0) {
-    await stopEnrollment(enrollment.id, SequenceEnrollmentStatus.STOPPED_ON_BOUNCE, "sequence_stopped_on_bounce");
+    await stopEnrollment(
+      enrollment.id,
+      SequenceEnrollmentStatus.STOPPED_ON_BOUNCE,
+      "sequence_stopped_on_bounce",
+      correlationId
+    );
     return;
   }
 
@@ -220,7 +284,7 @@ async function processSequenceStep(enrollmentId: string) {
         nextSendAt: null
       }
     });
-    await writeEvent(enrollment.id, "sequence_completed", { completedAt: new Date().toISOString() });
+    await writeEvent(enrollment.id, "sequence_completed", { completedAt: new Date().toISOString() }, correlationId);
     return;
   }
 
@@ -283,7 +347,7 @@ async function processSequenceStep(enrollmentId: string) {
     await writeEvent(enrollment.id, "sequence_send_failed", {
       messageId: message.id,
       reason: sendResult.reason
-    });
+    }, correlationId);
     return;
   }
 
@@ -310,16 +374,21 @@ async function processSequenceStep(enrollmentId: string) {
   });
 
   if (isFinalStep) {
-    await writeEvent(enrollment.id, "sequence_completed", { completedAt: new Date().toISOString() });
+    await writeEvent(enrollment.id, "sequence_completed", { completedAt: new Date().toISOString() }, correlationId);
   } else {
     await writeEvent(enrollment.id, "step_queued", {
       stepNumber: nextStepNumber + 1,
       nextSendAt: computedNextSendAt.toISOString()
-    });
+    }, correlationId);
   }
 }
 
-async function stopEnrollment(enrollmentId: string, status: SequenceEnrollmentStatus, action: string) {
+async function stopEnrollment(
+  enrollmentId: string,
+  status: SequenceEnrollmentStatus,
+  action: string,
+  correlationId?: string
+) {
   await prisma.sequenceEnrollment.update({
     where: { id: enrollmentId },
     data: {
@@ -328,17 +397,25 @@ async function stopEnrollment(enrollmentId: string, status: SequenceEnrollmentSt
     }
   });
 
-  await writeEvent(enrollmentId, action, { stoppedAt: new Date().toISOString() });
+  await writeEvent(enrollmentId, action, { stoppedAt: new Date().toISOString() }, correlationId);
 }
 
-async function writeEvent(entityId: string, action: string, payload: Record<string, unknown>) {
+async function writeEvent(
+  entityId: string,
+  action: string,
+  payload: Record<string, unknown>,
+  correlationId?: string
+) {
   await prisma.eventLedgerEntry.create({
     data: {
       entityType: "sequence_enrollment",
       entityId,
       eventType: `sequence-enrollments.${action}`,
       eventSource: EventSource.SCHEDULED_JOB,
-      normalizedPayload: payload as Prisma.InputJsonValue
+      normalizedPayload: {
+        ...payload,
+        ...(correlationId ? { correlationId } : {})
+      } as Prisma.InputJsonValue
     }
   });
 }
@@ -461,13 +538,14 @@ async function sendViaSendGrid(input: {
 }
 
 async function shutdown() {
+  log("shutdown_started", { workerCount: workers.length });
   await Promise.all(workers.map((worker) => worker.close()));
   await sendSequenceStepQueue.close();
+  log("shutdown_complete");
   process.exit(0);
 }
 
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
 
-// eslint-disable-next-line no-console
-console.log(`[worker] online with ${workers.length} workers`);
+log("online", { workerCount: workers.length });

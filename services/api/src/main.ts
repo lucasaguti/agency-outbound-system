@@ -1,16 +1,45 @@
 import "reflect-metadata";
+import { randomUUID } from "node:crypto";
+import type { NextFunction, Request, Response } from "express";
 import { NestFactory } from "@nestjs/core";
-import { loadAppEnv } from "@repo/config";
+import { assertCriticalEnv, loadAppEnv } from "@repo/config";
 import { AppModule } from "./app.module";
 import { ApiResponseInterceptor } from "./common/interceptors/api-response.interceptor";
 import { GlobalValidationPipe } from "./common/pipes/global-validation.pipe";
 
 async function bootstrap() {
   const env = loadAppEnv();
+  assertCriticalEnv("api", env);
 
   const app = await NestFactory.create(AppModule, {
     cors: true,
     rawBody: true
+  });
+
+  app.enableShutdownHooks();
+
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const requestId = req.header("x-request-id")?.trim() || randomUUID();
+    const start = Date.now();
+    res.setHeader("x-request-id", requestId);
+
+    res.on("finish", () => {
+      // eslint-disable-next-line no-console
+      console.log(
+        JSON.stringify({
+          service: "api",
+          event: "request_completed",
+          requestId,
+          method: req.method,
+          path: req.originalUrl,
+          statusCode: res.statusCode,
+          durationMs: Date.now() - start,
+          timestamp: new Date().toISOString()
+        })
+      );
+    });
+
+    next();
   });
 
   app.setGlobalPrefix("api");
@@ -20,11 +49,25 @@ async function bootstrap() {
   await app.listen(env.API_PORT);
 
   // eslint-disable-next-line no-console
-  console.log(`[api] listening on http://localhost:${env.API_PORT}/api`);
+  console.log(
+    JSON.stringify({
+      service: "api",
+      event: "bootstrap_complete",
+      apiBaseUrl: `http://localhost:${env.API_PORT}/api`,
+      timestamp: new Date().toISOString()
+    })
+  );
 }
 
 bootstrap().catch((error) => {
   // eslint-disable-next-line no-console
-  console.error("[api] bootstrap failed", error);
+  console.error(
+    JSON.stringify({
+      service: "api",
+      event: "bootstrap_failed",
+      error: error instanceof Error ? error.message : String(error),
+      timestamp: new Date().toISOString()
+    })
+  );
   process.exit(1);
 });

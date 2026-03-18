@@ -18,13 +18,15 @@ import type { TenantRequestContext } from "../../common/types/request-context.ty
 import { moduleScope } from "../../common/utils/module-scope.util";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
 import type { InboundParsePayload } from "../integrations/sendgrid/inbound-parse/inbound-parse.types";
+import { NotificationsService } from "../notifications/notifications.service";
 import { ReplySlaService } from "../reply-sla/reply-sla.service";
 
 @Injectable()
 export class RepliesService {
   constructor(
     private readonly eventLedgerService: EventLedgerService,
-    private readonly replySlaService: ReplySlaService
+    private readonly replySlaService: ReplySlaService,
+    private readonly notificationsService: NotificationsService
   ) {}
 
   async getPlaceholder() {
@@ -108,6 +110,13 @@ export class RepliesService {
         messageId: inboundMessage.id,
         classification
       }
+    });
+
+    await this.notificationsService.notifyInboundReplyReceived({
+      replyId: reply.id,
+      threadId: thread.id,
+      campaignId: thread.campaignId,
+      classification
     });
 
     await this.eventLedgerService.writeNormalizedEvent({

@@ -10,6 +10,7 @@ import {
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
 import { CampaignEconomicsService } from "../campaign-economics/campaign-economics.service";
+import { NotificationsService } from "../notifications/notifications.service";
 
 interface GenerateWeeklyReportInput {
   clientId: string;
@@ -28,7 +29,8 @@ interface WeeklyRange {
 export class ReportsService {
   constructor(
     private readonly eventLedgerService: EventLedgerService,
-    private readonly campaignEconomicsService: CampaignEconomicsService
+    private readonly campaignEconomicsService: CampaignEconomicsService,
+    private readonly notificationsService: NotificationsService
   ) {}
 
   async listReports(input: { clientId?: string; limit?: number }, context: TenantRequestContext) {
@@ -126,110 +128,123 @@ export class ReportsService {
   }
 
   async generateWeeklyReport(input: GenerateWeeklyReportInput, context: TenantRequestContext) {
-    const clientId = this.resolveTenantClientId(input.clientId, context);
-    const timezone = input.timezone?.trim() || (await this.resolveClientTimezone(clientId));
-    const range = this.computeMondaySundayRange(input.anchorDate, timezone);
+    let resolvedClientId: string | null = null;
+    try {
+      const clientId = this.resolveTenantClientId(input.clientId, context);
+      resolvedClientId = clientId;
+      const timezone = input.timezone?.trim() || (await this.resolveClientTimezone(clientId));
+      const range = this.computeMondaySundayRange(input.anchorDate, timezone);
 
-    const client = await prisma.client.findUnique({
-      where: { id: clientId },
-      include: {
-        campaigns: {
-          include: {
-            playbookVersion: {
-              include: {
-                benchmarkProfile: true
-              }
-            },
-            evaluationWindow: true
+      const client = await prisma.client.findUnique({
+        where: { id: clientId },
+        include: {
+          campaigns: {
+            include: {
+              playbookVersion: {
+                include: {
+                  benchmarkProfile: true
+                }
+              },
+              evaluationWindow: true
+            }
           }
         }
+      });
+
+      if (!client) {
+        throw new NotFoundException("Client not found");
       }
-    });
 
-    if (!client) {
-      throw new NotFoundException("Client not found");
-    }
+      const campaignIds = client.campaigns.map((campaign) => campaign.id);
+      const aggregate = await this.aggregateCampaignMetrics(campaignIds, range);
+      const economicsByCampaign = await this.collectEconomicsSnapshots(campaignIds, range, context);
 
-    const campaignIds = client.campaigns.map((campaign) => campaign.id);
-    const aggregate = await this.aggregateCampaignMetrics(campaignIds, range);
-    const economicsByCampaign = await this.collectEconomicsSnapshots(campaignIds, range, context);
+      const campaigns = client.campaigns.map((campaign) => {
+        const metrics = aggregate.get(campaign.id) ?? this.emptyCampaignMetrics();
+        const benchmark = campaign.playbookVersion.benchmarkProfile;
+        const replyRate = metrics.emailsSent > 0 ? metrics.replies / metrics.emailsSent : 0;
+        const qualifiedReplyRate = metrics.emailsSent > 0 ? metrics.qualifiedReplies / metrics.emailsSent : 0;
+        const handoffRate = metrics.emailsSent > 0 ? metrics.handoffsHeld / metrics.emailsSent : 0;
 
-    const campaigns = client.campaigns.map((campaign) => {
-      const metrics = aggregate.get(campaign.id) ?? this.emptyCampaignMetrics();
-      const benchmark = campaign.playbookVersion.benchmarkProfile;
-      const replyRate = metrics.emailsSent > 0 ? metrics.replies / metrics.emailsSent : 0;
-      const qualifiedReplyRate = metrics.emailsSent > 0 ? metrics.qualifiedReplies / metrics.emailsSent : 0;
-      const handoffRate = metrics.emailsSent > 0 ? metrics.handoffsHeld / metrics.emailsSent : 0;
-
-      return {
-        campaignId: campaign.id,
-        campaignName: campaign.campaignName,
-        status: campaign.status,
-        offerSummary: campaign.offerDefinitionSnapshot,
-        icpSummary: campaign.icpSummary,
-        emailsSent: metrics.emailsSent,
-        replies: metrics.replies,
-        qualifiedReplies: metrics.qualifiedReplies,
-        handoffsProposed: metrics.handoffsProposed,
-        handoffsScheduled: metrics.handoffsScheduled,
-        handoffsHeld: metrics.handoffsHeld,
-        suppressionBlocks: metrics.suppressionBlocks,
-        replySlaBreaches: metrics.replySlaBreaches,
-        replyRate,
-        qualifiedReplyRate,
-        handoffRate,
-        benchmarkComparison: {
+        return {
+          campaignId: campaign.id,
+          campaignName: campaign.campaignName,
+          status: campaign.status,
+          offerSummary: campaign.offerDefinitionSnapshot,
+          icpSummary: campaign.icpSummary,
+          emailsSent: metrics.emailsSent,
+          replies: metrics.replies,
+          qualifiedReplies: metrics.qualifiedReplies,
+          handoffsProposed: metrics.handoffsProposed,
+          handoffsScheduled: metrics.handoffsScheduled,
+          handoffsHeld: metrics.handoffsHeld,
+          suppressionBlocks: metrics.suppressionBlocks,
+          replySlaBreaches: metrics.replySlaBreaches,
           replyRate,
-          replyRateLow: benchmark?.replyRateLow ?? null,
-          replyRateHigh: benchmark?.replyRateHigh ?? null,
           qualifiedReplyRate,
-          qualifiedReplyRateLow: benchmark?.qualifiedReplyRateLow ?? null,
-          qualifiedReplyRateHigh: benchmark?.qualifiedReplyRateHigh ?? null,
           handoffRate,
-          handoffRateLow: benchmark?.expectedHandoffRateLow ?? null,
-          handoffRateHigh: benchmark?.expectedHandoffRateHigh ?? null
-        },
-        economicsSnapshot: economicsByCampaign.get(campaign.id) ?? null,
-        leadPoolWarningStatus: metrics.leadPoolWarningStatus,
-        evaluationWindowOverridden:
-          campaign.evaluationWindow?.status === "OVERRIDDEN" || Boolean(campaign.evaluationWindow?.overrideReason)
-      };
-    });
+          benchmarkComparison: {
+            replyRate,
+            replyRateLow: benchmark?.replyRateLow ?? null,
+            replyRateHigh: benchmark?.replyRateHigh ?? null,
+            qualifiedReplyRate,
+            qualifiedReplyRateLow: benchmark?.qualifiedReplyRateLow ?? null,
+            qualifiedReplyRateHigh: benchmark?.qualifiedReplyRateHigh ?? null,
+            handoffRate,
+            handoffRateLow: benchmark?.expectedHandoffRateLow ?? null,
+            handoffRateHigh: benchmark?.expectedHandoffRateHigh ?? null
+          },
+          economicsSnapshot: economicsByCampaign.get(campaign.id) ?? null,
+          leadPoolWarningStatus: metrics.leadPoolWarningStatus,
+          evaluationWindowOverridden:
+            campaign.evaluationWindow?.status === "OVERRIDDEN" || Boolean(campaign.evaluationWindow?.overrideReason)
+        };
+      });
 
-    const summarySnapshot = {
-      timezone: range.timezone,
-      generatedAt: new Date().toISOString(),
-      campaigns,
-      totals: this.sumTotals(campaigns)
-    } satisfies Record<string, unknown>;
+      const summarySnapshot = {
+        timezone: range.timezone,
+        generatedAt: new Date().toISOString(),
+        campaigns,
+        totals: this.sumTotals(campaigns)
+      } satisfies Record<string, unknown>;
 
-    const report = await prisma.weeklyReport.create({
-      data: {
-        clientId,
-        reportingPeriodStart: range.start,
-        reportingPeriodEnd: range.end,
-        deliveryStatus: WeeklyReportDeliveryStatus.PENDING,
+      const report = await prisma.weeklyReport.create({
+        data: {
+          clientId,
+          reportingPeriodStart: range.start,
+          reportingPeriodEnd: range.end,
+          deliveryStatus: WeeklyReportDeliveryStatus.PENDING,
+          scope: input.scope ?? WeeklyReportScope.CLIENT,
+          artifactUrl: null,
+          summarySnapshot: this.toInputJson(summarySnapshot)
+        }
+      });
+
+      await this.eventLedgerService.writeNormalizedEvent({
+        entityType: "weekly_report",
+        entityId: report.id,
+        eventType: "reports.weekly_report_generated",
+        eventSource: EventSource.SCHEDULED_JOB,
+        normalizedPayload: {
+          clientId,
+          reportingPeriodStart: range.start.toISOString(),
+          reportingPeriodEnd: range.end.toISOString(),
+          scope: report.scope,
+          timezone: range.timezone
+        }
+      });
+
+      return report;
+    } catch (error) {
+      await this.notificationsService.notifyWeeklyReportFailure({
+        clientId: resolvedClientId ?? input.clientId,
         scope: input.scope ?? WeeklyReportScope.CLIENT,
-        artifactUrl: null,
-        summarySnapshot: this.toInputJson(summarySnapshot)
-      }
-    });
-
-    await this.eventLedgerService.writeNormalizedEvent({
-      entityType: "weekly_report",
-      entityId: report.id,
-      eventType: "reports.weekly_report_generated",
-      eventSource: EventSource.SCHEDULED_JOB,
-      normalizedPayload: {
-        clientId,
-        reportingPeriodStart: range.start.toISOString(),
-        reportingPeriodEnd: range.end.toISOString(),
-        scope: report.scope,
-        timezone: range.timezone
-      }
-    });
-
-    return report;
+        anchorDate: input.anchorDate ?? null,
+        timezone: input.timezone ?? null,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      throw error;
+    }
   }
 
   async getClientOverview(clientId: string, context: TenantRequestContext) {

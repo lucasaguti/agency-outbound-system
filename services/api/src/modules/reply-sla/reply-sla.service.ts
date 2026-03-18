@@ -10,10 +10,14 @@ import { BaseWriteDto } from "../../common/dto";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { moduleScope } from "../../common/utils/module-scope.util";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
+import { NotificationsService } from "../notifications/notifications.service";
 
 @Injectable()
 export class ReplySlaService {
-  constructor(private readonly eventLedgerService: EventLedgerService) {}
+  constructor(
+    private readonly eventLedgerService: EventLedgerService,
+    private readonly notificationsService: NotificationsService
+  ) {}
 
   async getPlaceholder() {
     return {
@@ -141,6 +145,49 @@ export class ReplySlaService {
 
   async refreshBreachStates() {
     const now = new Date();
+    const nearingWindow = new Date(now.getTime() + 15 * 60_000);
+
+    const nearing = await prisma.replySLARecord.findMany({
+      where: {
+        status: ReplySLARecordStatus.ACTIVE,
+        dueAt: {
+          gt: now,
+          lte: nearingWindow
+        },
+        thread: {
+          replySlaStatus: ReplySlaStatus.UNDER_SLA
+        }
+      }
+    });
+
+    for (const record of nearing) {
+      await prisma.thread.update({
+        where: { id: record.threadId },
+        data: { replySlaStatus: ReplySlaStatus.NEARING_BREACH }
+      });
+
+      await this.eventLedgerService.writeNormalizedEvent({
+        entityType: "reply_sla",
+        entityId: record.id,
+        eventType: "reply-sla.reply_sla_nearing_breach",
+        eventSource: EventSource.SYSTEM_RULE,
+        normalizedPayload: {
+          replyId: record.replyId,
+          threadId: record.threadId,
+          campaignId: record.campaignId,
+          dueAt: record.dueAt.toISOString(),
+          alertedAt: now.toISOString()
+        }
+      });
+
+      await this.notificationsService.notifyReplySlaNearingBreach({
+        replyId: record.replyId,
+        threadId: record.threadId,
+        campaignId: record.campaignId,
+        dueAt: record.dueAt.toISOString()
+      });
+    }
+
     const overdue = await prisma.replySLARecord.findMany({
       where: {
         status: ReplySLARecordStatus.ACTIVE,
@@ -174,8 +221,16 @@ export class ReplySlaService {
           breachedAt: now.toISOString()
         }
       });
+
+      await this.notificationsService.notifyReplySlaBreached({
+        replyId: record.replyId,
+        threadId: record.threadId,
+        campaignId: record.campaignId,
+        dueAt: record.dueAt.toISOString(),
+        breachedAt: now.toISOString()
+      });
     }
 
-    return { breachedCount: overdue.length };
+    return { nearingCount: nearing.length, breachedCount: overdue.length };
   }
 }
