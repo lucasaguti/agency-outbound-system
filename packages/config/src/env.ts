@@ -12,9 +12,7 @@ export const appEnvSchema = z.object({
   APP_ENV: z.enum(["local", "staging", "production"]).default("local"),
 
   API_PORT: z.coerce.number().int().positive().default(4000),
-  WEB_ADMIN_PORT: z.coerce.number().int().positive().default(3001),
-  WEB_OPERATOR_PORT: z.coerce.number().int().positive().default(3002),
-  WEB_CLIENT_PORT: z.coerce.number().int().positive().default(3003),
+  WEB_CONSOLE_PORT: z.coerce.number().int().positive().default(3000),
   NEXT_PUBLIC_API_BASE_URL: z.string().min(1).default("http://localhost:4000/api"),
 
   DATABASE_URL: z.string().min(1),

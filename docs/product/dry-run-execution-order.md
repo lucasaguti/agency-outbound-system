@@ -11,6 +11,8 @@ Provide deterministic command order for a full local/staging pilot rehearsal.
 ## Execution Sequence
 0. Start consolidated web frontend (single process for all surfaces):
    - `pnpm dev`
+0a. Verify consolidated web namespaces from one process:
+   - `pnpm run step18:frontend-smoke`
 1. Seed baseline entities:
    - `pnpm db:seed`
 2. Run preflight checks:

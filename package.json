@@ -5,9 +5,10 @@
   "scripts": {
     "dev": "pnpm --filter @repo/web-console dev",
     "build": "pnpm --filter @repo/web-console build",
-    "dev:all": "turbo dev --parallel",
-    "build:all": "turbo build",
+    "dev:all": "turbo dev --parallel --filter=!@repo/web-admin --filter=!@repo/web-operator --filter=!@repo/web-client-portal",
+    "build:all": "turbo build --filter=!@repo/web-admin --filter=!@repo/web-operator --filter=!@repo/web-client-portal",
     "start:web": "pnpm --filter @repo/web-console start",
+    "step18:frontend-smoke": "node scripts/step18-frontend-smoke.js",
     "typecheck": "turbo typecheck",
     "lint": "turbo lint",
     "clean": "turbo clean && rimraf node_modules",
