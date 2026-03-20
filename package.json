@@ -3,8 +3,11 @@
   "private": true,
   "packageManager": "pnpm@9.0.0",
   "scripts": {
-    "dev": "turbo dev --parallel",
-    "build": "turbo build",
+    "dev": "pnpm --filter @repo/web-console dev",
+    "build": "pnpm --filter @repo/web-console build",
+    "dev:all": "turbo dev --parallel",
+    "build:all": "turbo build",
+    "start:web": "pnpm --filter @repo/web-console start",
     "typecheck": "turbo typecheck",
     "lint": "turbo lint",
     "clean": "turbo clean && rimraf node_modules",

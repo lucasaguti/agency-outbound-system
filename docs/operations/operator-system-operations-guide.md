@@ -4,6 +4,7 @@
 Provide a step-by-step operator walkthrough for running the system from onboarding through weekly closeout, with clear evidence expectations for auditability.
 
 ## Related SOPs and Checklists
+- Canonical frontend runtime: `apps/web-console` (`/admin`, `/operator`, `/client` surfaces in one process)
 - [Client Onboarding Checklist](./client-onboarding-checklist.md)
 - [Campaign Launch Checklist](./campaign-launch-checklist.md)
 - [Reply Handling SOP](./reply-handling-sop.md)

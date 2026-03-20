@@ -9,6 +9,8 @@ Provide deterministic command order for a full local/staging pilot rehearsal.
 - `API_BASE`
 
 ## Execution Sequence
+0. Start consolidated web frontend (single process for all surfaces):
+   - `pnpm dev`
 1. Seed baseline entities:
    - `pnpm db:seed`
 2. Run preflight checks:
@@ -22,4 +24,5 @@ Provide deterministic command order for a full local/staging pilot rehearsal.
 - Keep `API_BASE` constant throughout the run.
 - Use one worker context aligned with the selected API target.
 - Keep `STEP16_RUN_LABEL` stable when comparing repeated runs.
+- Use one web process (`@repo/web-console`) for `/admin`, `/operator`, and `/client` route validation.
 

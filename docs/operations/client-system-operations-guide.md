@@ -4,6 +4,7 @@
 Provide a step-by-step client walkthrough of how to operate with the outbound system during pilot, including what to submit, what to review, and what evidence to keep.
 
 ## Related SOPs and Checklists
+- Canonical frontend runtime: `apps/web-console` (`/admin`, `/operator`, `/client` surfaces in one process)
 - [Client Onboarding Checklist](./client-onboarding-checklist.md)
 - [Campaign Launch Checklist](./campaign-launch-checklist.md)
 - [Reply Handling SOP](./reply-handling-sop.md)
