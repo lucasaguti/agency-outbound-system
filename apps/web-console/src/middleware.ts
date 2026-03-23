@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import type { RouteSurface } from "@/lib/auth/types";
+
+const ACCESS_TOKEN_COOKIE = "web-console.access-token";
 
 function decodePayload(token: string): Record<string, unknown> | null {
   const parts = token.split(".");
@@ -18,6 +21,9 @@ function decodePayload(token: string): Record<string, unknown> | null {
 }
 
 function readToken(request: NextRequest): string | null {
+  const cookieToken = request.cookies.get(ACCESS_TOKEN_COOKIE)?.value;
+  if (cookieToken) return cookieToken;
+
   const headerToken = request.headers.get("x-web-console-jwt");
   if (headerToken) return headerToken;
 
@@ -29,31 +35,73 @@ function readToken(request: NextRequest): string | null {
   return null;
 }
 
+function getSurfaceFromPathname(pathname: string): RouteSurface | null {
+  if (pathname.startsWith("/admin")) return "admin";
+  if (pathname.startsWith("/operator")) return "operator";
+  if (pathname.startsWith("/client")) return "client";
+  return null;
+}
+
+function canAccess(principalType: unknown, role: unknown, surface: RouteSurface): boolean {
+  if (principalType === "client") {
+    return surface === "client";
+  }
+
+  if (principalType === "operator") {
+    if (role !== "ADMIN" && role !== "OPERATOR") return false;
+    return surface === "admin" || surface === "operator";
+  }
+
+  return false;
+}
+
+function getDefaultRoute(principalType: unknown, role: unknown): string {
+  if (principalType === "client") return "/client";
+  if (principalType === "operator" && role === "ADMIN") return "/admin";
+  return "/operator";
+}
+
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const surface = getSurfaceFromPathname(pathname);
+  const isLogin = pathname === "/login";
 
-  if (!(pathname.startsWith("/admin") || pathname.startsWith("/operator") || pathname.startsWith("/client"))) {
+  if (!surface && !isLogin) {
     return NextResponse.next();
   }
 
   const token = readToken(request);
-  if (!token) return NextResponse.next();
+  if (!token) {
+    if (!surface) return NextResponse.next();
+
+    const loginUrl = request.nextUrl.clone();
+    loginUrl.pathname = "/login";
+    loginUrl.searchParams.set("next", pathname);
+    return NextResponse.redirect(loginUrl);
+  }
 
   const payload = decodePayload(token);
   if (!payload) {
-    return NextResponse.next();
+    if (!surface) return NextResponse.next();
+
+    const loginUrl = request.nextUrl.clone();
+    loginUrl.pathname = "/login";
+    loginUrl.searchParams.set("reason", "invalid");
+    return NextResponse.redirect(loginUrl);
   }
 
   const principalType = payload.principalType;
-  if (principalType === "client" && (pathname.startsWith("/admin") || pathname.startsWith("/operator"))) {
+  const role = payload.role;
+
+  if (isLogin) {
     const url = request.nextUrl.clone();
-    url.pathname = "/client";
+    url.pathname = getDefaultRoute(principalType, role);
     return NextResponse.redirect(url);
   }
 
-  if (principalType === "operator" && pathname.startsWith("/client")) {
+  if (surface && !canAccess(principalType, role, surface)) {
     const url = request.nextUrl.clone();
-    url.pathname = "/operator";
+    url.pathname = getDefaultRoute(principalType, role);
     return NextResponse.redirect(url);
   }
 
@@ -61,5 +109,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin/:path*", "/operator/:path*", "/client/:path*"]
+  matcher: ["/login", "/admin/:path*", "/operator/:path*", "/client/:path*"]
 };

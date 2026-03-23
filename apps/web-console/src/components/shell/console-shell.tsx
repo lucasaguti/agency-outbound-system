@@ -1,11 +1,22 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { API_BASE_URL } from "@/lib/config/env";
-import { useSession } from "@/components/providers/session-provider";
+import { getVisibleSurfaces } from "@/lib/auth/route-access";
+import type { RouteSurface } from "@/lib/auth/types";
+import { useSession } from "@/providers/session-provider";
+
+const SURFACE_LABEL: Record<RouteSurface, string> = {
+  admin: "/admin",
+  operator: "/operator",
+  client: "/client"
+};
 
 export function ConsoleShell({ children }: { children: React.ReactNode }) {
-  const { tokenInput, setTokenInput, session } = useSession();
+  const pathname = usePathname();
+  const { session, logout } = useSession();
+  const visibleSurfaces = getVisibleSurfaces(session);
 
   return (
     <div style={{ minHeight: "100vh", display: "grid", gridTemplateRows: "auto 1fr" }}>
@@ -20,29 +31,42 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
       >
         <div style={{ maxWidth: 1100, margin: "0 auto", padding: 16, display: "grid", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
-            <strong>Agency Outbound Web Console (Step 17)</strong>
+            <strong>Agency Outbound Web Console</strong>
             <code>API: {API_BASE_URL}</code>
           </div>
 
           <nav style={{ display: "flex", gap: 12 }}>
-            <Link href="/admin">/admin</Link>
-            <Link href="/operator">/operator</Link>
-            <Link href="/client">/client</Link>
+            {visibleSurfaces.map((surface) => {
+              const href = `/${surface}`;
+              const active = pathname.startsWith(href);
+              return (
+                <Link
+                  key={surface}
+                  href={href}
+                  style={{
+                    fontWeight: active ? 700 : 500,
+                    textDecoration: active ? "underline" : "none"
+                  }}
+                >
+                  {SURFACE_LABEL[surface]}
+                </Link>
+              );
+            })}
           </nav>
 
-          <label style={{ display: "grid", gap: 6 }}>
-            Shared JWT bootstrap token
-            <input
-              value={tokenInput}
-              onChange={(event) => setTokenInput(event.target.value)}
-              placeholder="Paste API JWT (operator or client)"
-              style={{ width: "100%", padding: "8px 10px", border: "1px solid #d1d5db", borderRadius: 8 }}
-            />
-          </label>
-
-          <small>
-            Session: {session ? `${session.principalType} / ${session.role}${session.email ? ` / ${session.email}` : ""}` : "none"}
-          </small>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+            <small>
+              Session: {session ? `${session.principalType} / ${session.role} / ${session.email}` : "none"}
+              {session?.clientId ? ` / client:${session.clientId}` : ""}
+            </small>
+            <button
+              type="button"
+              onClick={() => logout("logout")}
+              style={{ border: "1px solid #d1d5db", borderRadius: 8, padding: "6px 10px", background: "white" }}
+            >
+              Logout
+            </button>
+          </div>
         </div>
       </header>
 

@@ -1,4 +1,4 @@
-import type { AuthSession } from "./types";
+import type { AuthSession, PrincipalType } from "./types";
 
 function decodeBase64Url(input: string): string {
   const normalized = input.replace(/-/g, "+").replace(/_/g, "/");
@@ -13,29 +13,38 @@ export function decodeJwtPayload(token: string): Record<string, unknown> | null 
   if (!payloadSegment) return null;
 
   try {
-    const payload = decodeBase64Url(payloadSegment);
-    return JSON.parse(payload) as Record<string, unknown>;
+    return JSON.parse(decodeBase64Url(payloadSegment)) as Record<string, unknown>;
   } catch {
     return null;
   }
 }
 
-export function parseSessionFromToken(token: string): AuthSession | null {
+export function parseClaimsFromToken(token: string): AuthSession | null {
   const payload = decodeJwtPayload(token);
   if (!payload) return null;
 
   const principalType = payload.principalType;
   const role = payload.role;
+  const sub = payload.sub;
+  const email = payload.email;
 
-  if ((principalType !== "operator" && principalType !== "client") || typeof role !== "string") {
+  if (
+    (principalType !== "operator" && principalType !== "client") ||
+    typeof role !== "string" ||
+    typeof sub !== "string" ||
+    typeof email !== "string"
+  ) {
     return null;
   }
 
   return {
-    token,
+    accessToken: token,
+    principalType: principalType as PrincipalType,
     role,
-    principalType,
-    email: typeof payload.email === "string" ? payload.email : undefined,
+    sub,
+    email,
+    clientId: typeof payload.clientId === "string" ? payload.clientId : undefined,
     exp: typeof payload.exp === "number" ? payload.exp : undefined
   };
 }
+

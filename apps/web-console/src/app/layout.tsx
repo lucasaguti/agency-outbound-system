@@ -1,6 +1,5 @@
 import "./globals.css";
-import { SessionProvider } from "@/components/providers/session-provider";
-import { ConsoleShell } from "@/components/shell/console-shell";
+import { SessionProvider } from "@/providers/session-provider";
 
 export const metadata = {
   title: "Agency Outbound Web Console",
@@ -11,9 +10,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <body>
-        <SessionProvider>
-          <ConsoleShell>{children}</ConsoleShell>
-        </SessionProvider>
+        <SessionProvider>{children}</SessionProvider>
       </body>
     </html>
   );
