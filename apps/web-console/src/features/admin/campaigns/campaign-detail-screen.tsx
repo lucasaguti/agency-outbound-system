@@ -1,0 +1,249 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { MutationStatus } from "@/components/workflow/mutation-status";
+import { asArray, asString } from "@/features/admin/shared/value-utils";
+import { createCampaignsApi } from "@/features/campaigns/api/campaigns-api";
+import { useApi } from "@/providers/api-provider";
+
+type CampaignRecord = Record<string, unknown>;
+type LaunchCheckRecord = Record<string, unknown>;
+
+export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
+  const api = useApi();
+  const campaignsApi = useMemo(() => createCampaignsApi(api), [api]);
+
+  const [campaign, setCampaign] = useState<CampaignRecord | null>(null);
+  const [evaluationWindow, setEvaluationWindow] = useState<CampaignRecord | null>(null);
+  const [copyReviews, setCopyReviews] = useState<CampaignRecord[]>([]);
+  const [lastLaunchChecks, setLastLaunchChecks] = useState<LaunchCheckRecord | null>(null);
+
+  const [campaignName, setCampaignName] = useState("");
+  const [icpSummary, setIcpSummary] = useState("");
+  const [handoffType, setHandoffType] = useState("");
+  const [launchHypothesis, setLaunchHypothesis] = useState("");
+  const [successMetricDefinition, setSuccessMetricDefinition] = useState("");
+
+  const [overrideReason, setOverrideReason] = useState("Manual override during active evaluation window");
+  const [reviewedBy, setReviewedBy] = useState("admin-control-panel");
+
+  const [loading, setLoading] = useState(true);
+  const [mutating, setMutating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [detail, window, reviews] = await Promise.all([
+        campaignsApi.get(campaignId),
+        campaignsApi.getEvaluationWindow(campaignId).catch(() => null),
+        campaignsApi.listCopyReviews(campaignId)
+      ]);
+
+      setCampaign(detail);
+      setEvaluationWindow(window as CampaignRecord | null);
+      setCopyReviews(reviews);
+      setCampaignName(asString(detail.campaignName, ""));
+      setIcpSummary(asString(detail.icpSummary, ""));
+      setHandoffType(asString(detail.handoffType, ""));
+      setLaunchHypothesis(asString(detail.launchHypothesis, ""));
+      setSuccessMetricDefinition(asString(detail.successMetricDefinition, ""));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load campaign detail");
+    } finally {
+      setLoading(false);
+    }
+  }, [campaignId, campaignsApi]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function runMutation(action: () => Promise<unknown>, successMessage: string) {
+    if (mutating) return;
+    setMutating(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await action();
+      setNotice(successMessage);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Mutation failed");
+    } finally {
+      setMutating(false);
+    }
+  }
+
+  async function onUpdateCampaign(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await runMutation(
+      () =>
+        campaignsApi.update(campaignId, {
+          campaignName,
+          icpSummary,
+          handoffType,
+          launchHypothesis: launchHypothesis || undefined,
+          successMetricDefinition: successMetricDefinition || undefined,
+          icpDefinition: { summary: icpSummary }
+        }),
+      "Campaign updated."
+    );
+  }
+
+  return (
+    <section style={{ display: "grid", gap: 12 }}>
+      <header>
+        <h1 style={{ margin: 0 }}>Campaign detail</h1>
+        <small>
+          campaignId: {campaignId} · <Link href="/admin/campaigns">Back to campaigns</Link>
+        </small>
+      </header>
+
+      <MutationStatus error={error} notice={notice} onRetry={() => void load()} />
+      {loading ? <p>Loading campaign…</p> : null}
+
+      {!loading && campaign ? (
+        <>
+          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 6 }}>
+            <h2 style={{ marginTop: 0 }}>Status and evidence</h2>
+            <div>Campaign status: {asString(campaign.status)}</div>
+            <div>Freeze until: {asString(campaign.freezeUntilAt, "n/a")}</div>
+            <div>Launch date: {asString(campaign.launchDate, "n/a")}</div>
+            <div>Client profile id: {asString(campaign.clientProfileId)}</div>
+            <div>Offer profile id: {asString(campaign.offerProfileId)}</div>
+            <div>Playbook version id: {asString(campaign.playbookVersionId)}</div>
+            <div>Sequence preset id: {asString(campaign.sequencePresetId)}</div>
+          </article>
+
+          <form onSubmit={onUpdateCampaign} style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
+            <h2 style={{ marginTop: 0 }}>Edit campaign</h2>
+            <label>
+              Campaign name
+              <input value={campaignName} onChange={(e) => setCampaignName(e.target.value)} required />
+            </label>
+            <label>
+              ICP summary
+              <textarea value={icpSummary} onChange={(e) => setIcpSummary(e.target.value)} rows={3} required />
+            </label>
+            <label>
+              Handoff type
+              <input value={handoffType} onChange={(e) => setHandoffType(e.target.value)} required />
+            </label>
+            <label>
+              Launch hypothesis
+              <textarea value={launchHypothesis} onChange={(e) => setLaunchHypothesis(e.target.value)} rows={2} />
+            </label>
+            <label>
+              Success metric definition
+              <textarea value={successMetricDefinition} onChange={(e) => setSuccessMetricDefinition(e.target.value)} rows={2} />
+            </label>
+            <button type="submit" disabled={mutating}>{mutating ? "Saving…" : "Save campaign"}</button>
+          </form>
+
+          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
+            <h2 style={{ marginTop: 0 }}>Lifecycle controls</h2>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button type="button" disabled={mutating} onClick={() => void runMutation(() => campaignsApi.moveToAwaitingLaunchChecks(campaignId), "Moved to awaiting launch checks.")}>Move to awaiting launch checks</button>
+              <button
+                type="button"
+                disabled={mutating}
+                onClick={() =>
+                  void runMutation(async () => {
+                    const result = await campaignsApi.runLaunchChecks(campaignId);
+                    setLastLaunchChecks(result);
+                  }, "Launch checks evaluated.")
+                }
+              >
+                Run launch checks
+              </button>
+              <button type="button" disabled={mutating} onClick={() => void runMutation(() => campaignsApi.approve(campaignId), "Campaign approved.")}>Approve campaign</button>
+              <button type="button" disabled={mutating} onClick={() => void runMutation(() => campaignsApi.activate(campaignId), "Campaign activated.")}>Activate campaign</button>
+              <button type="button" disabled={mutating} onClick={() => void runMutation(() => campaignsApi.pause(campaignId), "Campaign paused.")}>Pause campaign</button>
+            </div>
+          </article>
+
+          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
+            <h2 style={{ marginTop: 0 }}>Protected fields override</h2>
+            <p style={{ margin: 0 }}>Use only during active evaluation windows.</p>
+            <label>
+              Override reason
+              <input value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} required />
+            </label>
+            <label>
+              Reviewed by
+              <input value={reviewedBy} onChange={(e) => setReviewedBy(e.target.value)} />
+            </label>
+            <button
+              type="button"
+              disabled={mutating}
+              onClick={() =>
+                void runMutation(
+                  () =>
+                    campaignsApi.overrideProtectedFields(campaignId, {
+                      overrideReason,
+                      reviewedBy,
+                      icpDefinition: { summary: icpSummary }
+                    }),
+                  "Protected fields override submitted."
+                )
+              }
+            >
+              Override protected fields
+            </button>
+          </article>
+
+          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
+            <h2 style={{ marginTop: 0 }}>Evaluation window</h2>
+            {evaluationWindow ? (
+              <div style={{ display: "grid", gap: 4 }}>
+                <div>windowId: {asString(evaluationWindow.id)}</div>
+                <div>status: {asString(evaluationWindow.status)}</div>
+                <div>startsAt: {asString(evaluationWindow.startsAt)}</div>
+                <div>endsAt: {asString(evaluationWindow.endsAt)}</div>
+                <div>minimumSentThreshold: {asString(evaluationWindow.minimumSentThreshold)}</div>
+                <div>currentSentCount: {asString(evaluationWindow.currentSentCount)}</div>
+                <div>overrideReason: {asString(evaluationWindow.overrideReason, "n/a")}</div>
+              </div>
+            ) : (
+              <p>No evaluation window record yet.</p>
+            )}
+          </article>
+
+          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
+            <h2 style={{ marginTop: 0 }}>Launch checks result</h2>
+            {!lastLaunchChecks ? <p>No launch-check run in this session.</p> : null}
+            {lastLaunchChecks ? (
+              <>
+                <div>passed: {String(Boolean(lastLaunchChecks.passed))}</div>
+                <ul style={{ margin: 0, paddingLeft: 18 }}>
+                  {asArray(lastLaunchChecks.checks).map((check, index) => (
+                    <li key={`${asString(check.key, "check")}-${index}`}>
+                      {asString(check.key)} · passed:{String(Boolean(check.passed))} · {asString(check.details)}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+          </article>
+
+          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
+            <h2 style={{ marginTop: 0 }}>Copy reviews ({copyReviews.length})</h2>
+            {copyReviews.length === 0 ? <p>No copy review records.</p> : null}
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {asArray(copyReviews).map((review, index) => (
+                <li key={asString(review.id, `copy-review-${index}`)}>
+                  {asString(review.reviewStatus)} · {asString(review.reviewerNotes, "no notes")} · id:{asString(review.id)}
+                </li>
+              ))}
+            </ul>
+          </article>
+        </>
+      ) : null}
+    </section>
+  );
+}
+

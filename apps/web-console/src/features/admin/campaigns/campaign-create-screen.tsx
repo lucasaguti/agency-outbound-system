@@ -1,0 +1,243 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { MutationStatus } from "@/components/workflow/mutation-status";
+import { createAdminCatalogApi } from "@/features/admin/catalog/api/admin-catalog-api";
+import { createOffersApi } from "@/features/admin/offers/api/offers-api";
+import { createAdminReferenceApi } from "@/features/admin/reference/api/admin-reference-api";
+import { asArray, asString } from "@/features/admin/shared/value-utils";
+import { createCampaignsApi } from "@/features/campaigns/api/campaigns-api";
+import { useApi } from "@/providers/api-provider";
+
+const PERSONALIZATION_MODES = ["MINIMAL", "LIGHT", "DEEP"] as const;
+
+export function CampaignCreateScreen() {
+  const api = useApi();
+  const campaignsApi = useMemo(() => createCampaignsApi(api), [api]);
+  const offersApi = useMemo(() => createOffersApi(api), [api]);
+  const catalogApi = useMemo(() => createAdminCatalogApi(api), [api]);
+  const referenceApi = useMemo(() => createAdminReferenceApi(api), [api]);
+
+  const [clients, setClients] = useState<Record<string, unknown>[]>([]);
+  const [profiles, setProfiles] = useState<Record<string, unknown>[]>([]);
+  const [offers, setOffers] = useState<Record<string, unknown>[]>([]);
+  const [playbooks, setPlaybooks] = useState<Record<string, unknown>[]>([]);
+  const [versions, setVersions] = useState<Record<string, unknown>[]>([]);
+  const [presets, setPresets] = useState<Record<string, unknown>[]>([]);
+
+  const [clientId, setClientId] = useState("");
+  const [clientProfileId, setClientProfileId] = useState("");
+  const [offerProfileId, setOfferProfileId] = useState("");
+  const [playbookId, setPlaybookId] = useState("");
+  const [playbookVersionId, setPlaybookVersionId] = useState("");
+  const [sequencePresetId, setSequencePresetId] = useState("");
+
+  const [campaignName, setCampaignName] = useState("New Campaign");
+  const [icpSummary, setIcpSummary] = useState("");
+  const [handoffType, setHandoffType] = useState("CALL");
+  const [personalizationMode, setPersonalizationMode] = useState<(typeof PERSONALIZATION_MODES)[number]>("MINIMAL");
+  const [launchHypothesis, setLaunchHypothesis] = useState("");
+  const [successMetricDefinition, setSuccessMetricDefinition] = useState("");
+
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const loadBase = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [clientRows, offerRows, playbookRows, presetRows] = await Promise.all([
+        referenceApi.listClients(),
+        offersApi.list(),
+        catalogApi.listPlaybooks(),
+        catalogApi.listSequencePresets()
+      ]);
+      setClients(clientRows);
+      setOffers(offerRows);
+      setPlaybooks(playbookRows);
+      setPresets(presetRows);
+
+      const nextClientId = clientId || asString(clientRows[0]?.id, "");
+      const nextPlaybookId = playbookId || asString(playbookRows[0]?.id, "");
+      setClientId(nextClientId);
+      setPlaybookId(nextPlaybookId);
+      setOfferProfileId(offerProfileId || asString(offerRows[0]?.id, ""));
+      setSequencePresetId(sequencePresetId || asString(presetRows[0]?.id, ""));
+
+      if (nextClientId) {
+        const profileRows = await referenceApi.listClientProfiles(nextClientId);
+        setProfiles(profileRows);
+        setClientProfileId((prev) => prev || asString(profileRows[0]?.id, ""));
+      }
+
+      if (nextPlaybookId) {
+        const versionRows = await catalogApi.listPlaybookVersions(nextPlaybookId);
+        setVersions(versionRows);
+        setPlaybookVersionId((prev) => prev || asString(versionRows[0]?.id, ""));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load campaign dependencies");
+    } finally {
+      setLoading(false);
+    }
+  }, [catalogApi, clientId, offerProfileId, offersApi, playbookId, referenceApi, sequencePresetId]);
+
+  useEffect(() => {
+    void loadBase();
+  }, [loadBase]);
+
+  async function onClientChange(nextClientId: string) {
+    setClientId(nextClientId);
+    const profileRows = await referenceApi.listClientProfiles(nextClientId);
+    setProfiles(profileRows);
+    setClientProfileId(asString(profileRows[0]?.id, ""));
+  }
+
+  async function onPlaybookChange(nextPlaybookId: string) {
+    setPlaybookId(nextPlaybookId);
+    const versionRows = await catalogApi.listPlaybookVersions(nextPlaybookId);
+    setVersions(versionRows);
+    setPlaybookVersionId(asString(versionRows[0]?.id, ""));
+  }
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const created = await campaignsApi.create({
+        clientId,
+        clientProfileId,
+        playbookVersionId,
+        offerProfileId,
+        sequencePresetId,
+        campaignName,
+        icpSummary,
+        handoffType,
+        personalizationMode,
+        launchHypothesis: launchHypothesis || undefined,
+        successMetricDefinition: successMetricDefinition || undefined,
+        icpDefinition: { summary: icpSummary }
+      });
+      setNotice(`Campaign created: ${asString(created.id)}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create campaign");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <section style={{ display: "grid", gap: 12 }}>
+      <header>
+        <h1 style={{ margin: 0 }}>Create campaign</h1>
+        <small>
+          <Link href="/admin/campaigns">Back to campaigns</Link>
+        </small>
+      </header>
+
+      <MutationStatus error={error} notice={notice} onRetry={() => void loadBase()} />
+      {loading ? <p>Loading dependencies…</p> : null}
+
+      {!loading ? (
+        <form onSubmit={onSubmit} style={{ display: "grid", gap: 8, maxWidth: 760 }}>
+          <label>
+            Client
+            <select value={clientId} onChange={(e) => void onClientChange(e.target.value)} required>
+              <option value="">Select client</option>
+              {asArray(clients).map((row, index) => (
+                <option key={asString(row.id, `client-${index}`)} value={asString(row.id, "")}>{asString(row.displayName)}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Client profile
+            <select value={clientProfileId} onChange={(e) => setClientProfileId(e.target.value)} required>
+              <option value="">Select profile</option>
+              {asArray(profiles).map((row, index) => (
+                <option key={asString(row.id, `profile-${index}`)} value={asString(row.id, "")}>{asString(row.profileName)}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Offer
+            <select value={offerProfileId} onChange={(e) => setOfferProfileId(e.target.value)} required>
+              <option value="">Select offer</option>
+              {asArray(offers).map((row, index) => (
+                <option key={asString(row.id, `offer-${index}`)} value={asString(row.id, "")}>
+                  {asString(row.offerName)} ({asString(row.status)})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Playbook
+            <select value={playbookId} onChange={(e) => void onPlaybookChange(e.target.value)} required>
+              <option value="">Select playbook</option>
+              {asArray(playbooks).map((row, index) => (
+                <option key={asString(row.id, `playbook-${index}`)} value={asString(row.id, "")}>{asString(row.playbookName)}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Playbook version
+            <select value={playbookVersionId} onChange={(e) => setPlaybookVersionId(e.target.value)} required>
+              <option value="">Select version</option>
+              {asArray(versions).map((row, index) => (
+                <option key={asString(row.id, `version-${index}`)} value={asString(row.id, "")}>
+                  {asString(row.versionTag)} ({asString(row.status)})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Sequence preset
+            <select value={sequencePresetId} onChange={(e) => setSequencePresetId(e.target.value)} required>
+              <option value="">Select sequence preset</option>
+              {asArray(presets).map((row, index) => (
+                <option key={asString(row.id, `preset-${index}`)} value={asString(row.id, "")}>
+                  {asString(row.presetName)} ({asString(row.status)})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Campaign name
+            <input value={campaignName} onChange={(e) => setCampaignName(e.target.value)} required />
+          </label>
+          <label>
+            ICP summary
+            <textarea value={icpSummary} onChange={(e) => setIcpSummary(e.target.value)} required rows={3} />
+          </label>
+          <label>
+            Handoff type
+            <input value={handoffType} onChange={(e) => setHandoffType(e.target.value)} required />
+          </label>
+          <label>
+            Personalization mode
+            <select value={personalizationMode} onChange={(e) => setPersonalizationMode(e.target.value as (typeof PERSONALIZATION_MODES)[number])}>
+              {PERSONALIZATION_MODES.map((mode) => (
+                <option key={mode} value={mode}>{mode}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Launch hypothesis
+            <textarea value={launchHypothesis} onChange={(e) => setLaunchHypothesis(e.target.value)} rows={2} />
+          </label>
+          <label>
+            Success metric definition
+            <textarea value={successMetricDefinition} onChange={(e) => setSuccessMetricDefinition(e.target.value)} rows={2} />
+          </label>
+          <button type="submit" disabled={submitting}>{submitting ? "Creating…" : "Create campaign"}</button>
+        </form>
+      ) : null}
+    </section>
+  );
+}
+

@@ -1,19 +1,41 @@
 import { SurfaceGuard } from "@/components/auth/surface-guard";
-import { SurfaceHome } from "@/components/surfaces/surface-home";
+import Link from "next/link";
 
 export default function AdminSurfacePage() {
   return (
     <SurfaceGuard surface="admin">
-      <SurfaceHome
-        title="Admin Surface"
-        description="Admin and operator tokens are authorized here under practical ops access."
-        route="/admin"
-        examples={[
-          "Campaign governance and launch controls",
-          "Identity readiness and policy views",
-          "Cross-client administrative operations"
-        ]}
-      />
+      <section style={{ display: "grid", gap: 12 }}>
+        <h1 style={{ margin: 0 }}>Admin Control Panel</h1>
+        <p style={{ margin: 0 }}>
+          Configuration and lifecycle workflows for playbooks, offers, campaigns, and sending identities.
+        </p>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(260px,1fr))", gap: 12 }}>
+          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
+            <h2 style={{ marginTop: 0 }}>Playbooks / Templates / Presets</h2>
+            <p style={{ marginTop: 0 }}>Read-focused visibility for approved configuration artifacts.</p>
+            <Link href="/admin/playbooks">Open catalog</Link>
+          </article>
+
+          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
+            <h2 style={{ marginTop: 0 }}>Offers</h2>
+            <p style={{ marginTop: 0 }}>Create, edit, and review readiness with auditable outcomes.</p>
+            <Link href="/admin/offers">Open offers</Link>
+          </article>
+
+          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
+            <h2 style={{ marginTop: 0 }}>Campaigns</h2>
+            <p style={{ marginTop: 0 }}>Launch checks, approvals, activation, pause, and override controls.</p>
+            <Link href="/admin/campaigns">Open campaigns</Link>
+          </article>
+
+          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
+            <h2 style={{ marginTop: 0 }}>Sending identities</h2>
+            <p style={{ marginTop: 0 }}>Status evidence and lifecycle actions (activate, pause, fail).</p>
+            <Link href="/admin/sending-identities">Open sending identities</Link>
+          </article>
+        </div>
+      </section>
     </SurfaceGuard>
   );
 }

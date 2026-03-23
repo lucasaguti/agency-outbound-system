@@ -11,6 +11,7 @@
     "step18:frontend-smoke": "node scripts/step18-frontend-smoke.js",
     "step19:web-console-auth-smoke": "node scripts/step19-web-console-auth-smoke.js",
     "step20:operator-loop-smoke": "node scripts/step20-operator-loop-smoke.js",
+    "step21:admin-control-panel-smoke": "node scripts/step21-admin-control-panel-smoke.js",
     "typecheck": "turbo typecheck",
     "lint": "turbo lint",
     "clean": "turbo clean && rimraf node_modules",
