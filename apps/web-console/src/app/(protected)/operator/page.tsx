@@ -1,19 +1,19 @@
 import { SurfaceGuard } from "@/components/auth/surface-guard";
-import { SurfaceHome } from "@/components/surfaces/surface-home";
+import Link from "next/link";
 
 export default function OperatorSurfacePage() {
   return (
     <SurfaceGuard surface="operator">
-      <SurfaceHome
-        title="Operator Surface"
-        description="Operator tokens can run queue, takeover, and handoff workflows in one consolidated app."
-        route="/operator"
-        examples={[
-          "Reply queue and manual response actions",
-          "Thread takeover and lifecycle tracking",
-          "Handoff logging and operator evidence workflows"
-        ]}
-      />
+      <section style={{ display: "grid", gap: 12 }}>
+        <h1 style={{ marginBottom: 0 }}>Operator Control Panel</h1>
+        <p style={{ marginTop: 0 }}>
+          Workflow loop: reply queue → thread detail → takeover/manual reply/handoff/suppression.
+        </p>
+        <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 14, background: "#ffffff", display: "grid", gap: 8 }}>
+          <Link href="/operator/reply-sla/queue">Open reply SLA queue</Link>
+          <small>Start with active SLA items prioritized by urgency and due time.</small>
+        </div>
+      </section>
     </SurfaceGuard>
   );
 }

@@ -10,6 +10,7 @@
     "start:web": "pnpm --filter @repo/web-console start",
     "step18:frontend-smoke": "node scripts/step18-frontend-smoke.js",
     "step19:web-console-auth-smoke": "node scripts/step19-web-console-auth-smoke.js",
+    "step20:operator-loop-smoke": "node scripts/step20-operator-loop-smoke.js",
     "typecheck": "turbo typecheck",
     "lint": "turbo lint",
     "clean": "turbo clean && rimraf node_modules",
