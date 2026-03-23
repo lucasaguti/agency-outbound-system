@@ -13,6 +13,7 @@
     "step20:operator-loop-smoke": "node scripts/step20-operator-loop-smoke.js",
     "step21:admin-control-panel-smoke": "node scripts/step21-admin-control-panel-smoke.js",
     "step22:client-control-panel-smoke": "node scripts/step22-client-control-panel-smoke.js",
+    "step23:web-console-observability-smoke": "node scripts/step23-web-console-observability-smoke.js",
     "typecheck": "turbo typecheck",
     "lint": "turbo lint",
     "clean": "turbo clean && rimraf node_modules",

@@ -2,9 +2,12 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ActionTimeline } from "@/components/observability/action-timeline";
+import { getMutationEvidence, type MutationEvidence } from "@/components/observability/evidence-utils";
 import { MutationStatus } from "@/components/workflow/mutation-status";
 import { useApi } from "@/providers/api-provider";
 import { createHandoffsApi } from "@/features/handoffs/api/handoffs-api";
+import { createObservabilityApi, type TimelineEventRecord } from "@/features/observability/api/observability-api";
 import { createThreadsApi } from "@/features/threads/api/threads-api";
 import { ManualReplyForm } from "@/features/operator/manual-reply/manual-reply-form";
 import { CreateHandoffForm, UpdateHandoffForm } from "@/features/operator/handoffs/handoff-forms";
@@ -30,6 +33,7 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
   const api = useApi();
   const threadsApi = useMemo(() => createThreadsApi(api), [api]);
   const handoffsApi = useMemo(() => createHandoffsApi(api), [api]);
+  const observabilityApi = useMemo(() => createObservabilityApi(api), [api]);
 
   const [detail, setDetail] = useState<ThreadDetail | null>(null);
   const [handoffs, setHandoffs] = useState<HandoffRecord[]>([]);
@@ -37,6 +41,10 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [guidance, setGuidance] = useState<string | null>(null);
+  const [evidence, setEvidence] = useState<MutationEvidence | null>(null);
+  const [timeline, setTimeline] = useState<TimelineEventRecord[]>([]);
+  const [timelineError, setTimelineError] = useState<string | null>(null);
 
   const [takingOver, setTakingOver] = useState(false);
   const [sendingReply, setSendingReply] = useState(false);
@@ -59,12 +67,20 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
       if (!selectedHandoffId && handoffRows[0] && typeof handoffRows[0].id === "string") {
         setSelectedHandoffId(handoffRows[0].id);
       }
+      const timelineRows = await observabilityApi.timeline({
+        entityType: "thread",
+        entityId: threadId,
+        limit: 25
+      });
+      setTimeline(timelineRows);
+      setTimelineError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load thread detail");
+      setTimelineError(err instanceof Error ? err.message : "Failed to load action timeline");
     } finally {
       setLoading(false);
     }
-  }, [threadsApi, handoffsApi, threadId, selectedHandoffId]);
+  }, [threadsApi, handoffsApi, observabilityApi, threadId, selectedHandoffId]);
 
   useEffect(() => {
     void load();
@@ -80,13 +96,19 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
   async function runMutation<T>(action: () => Promise<T>, successMessage: string) {
     setNotice(null);
     setError(null);
+    setGuidance(null);
+    setEvidence(null);
     try {
       const result = await action();
       setNotice(successMessage);
+      setGuidance("Action accepted. Verify timeline and evidence IDs below if downstream state is still converging.");
+      setEvidence(getMutationEvidence(result));
       await load();
       return result;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Mutation failed");
+      setGuidance("Request failed or dependency is degraded. Retry after checking health status and request evidence.");
+      setEvidence(getMutationEvidence(undefined, err));
       return null;
     }
   }
@@ -190,7 +212,7 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
       </header>
 
       {loading ? <p>Loading thread…</p> : null}
-      <MutationStatus error={error} notice={notice} onRetry={() => void load()} />
+      <MutationStatus error={error} notice={notice} onRetry={() => void load()} guidance={guidance} evidence={evidence} />
 
       {!loading && detail ? (
         <>
@@ -245,6 +267,9 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
               })}
             </ul>
           </article>
+
+          {timelineError ? <p style={{ margin: 0, color: "#92400e" }}>Timeline note: {timelineError}</p> : null}
+          <ActionTimeline title="Action timeline" events={timeline} emptyMessage="No thread events recorded yet." />
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(260px,1fr))", gap: 12 }}>
             <article style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>

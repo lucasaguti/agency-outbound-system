@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { EvidenceReferenceList } from "@/components/observability/evidence-reference-list";
+import { getMutationEvidence, type MutationEvidence } from "@/components/observability/evidence-utils";
 import { MutationStatus } from "@/components/workflow/mutation-status";
 import { asObject, asString } from "@/features/client/shared/value-utils";
 import { createReportsApi, type ReportExportRecord } from "@/features/reports/api/reports-api";
@@ -30,8 +32,10 @@ export function ClientReportDetailScreen({ reportId }: { reportId: string }) {
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [guidance, setGuidance] = useState<string | null>(null);
   const [exportMeta, setExportMeta] = useState<ReportExportRecord | null>(null);
   const [artifactUnavailable, setArtifactUnavailable] = useState(false);
+  const [evidence, setEvidence] = useState<MutationEvidence | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -54,19 +58,26 @@ export function ClientReportDetailScreen({ reportId }: { reportId: string }) {
     setDownloading(true);
     setError(null);
     setNotice(null);
+    setGuidance(null);
+    setEvidence(null);
     setArtifactUnavailable(false);
     try {
       const payload = await reportsApi.exportCsv(reportId);
       if (!payload || typeof payload.content !== "string" || payload.content.length === 0) {
         setArtifactUnavailable(true);
+        setGuidance("Export is not ready yet. Retry shortly while report generation catches up.");
         return;
       }
       setExportMeta(payload);
       downloadCsv(payload);
       setNotice(`CSV download started: ${payload.filename}`);
+      setGuidance("Download is client-safe visibility only. If content appears stale, retry after report regeneration.");
+      setEvidence(getMutationEvidence(payload));
     } catch (err) {
       setArtifactUnavailable(true);
       setError(err instanceof Error ? err.message : "Failed to retrieve CSV export");
+      setGuidance("Export dependency may be degraded. Retry later or contact support with request evidence.");
+      setEvidence(getMutationEvidence(undefined, err));
     } finally {
       setDownloading(false);
     }
@@ -83,7 +94,7 @@ export function ClientReportDetailScreen({ reportId }: { reportId: string }) {
         </small>
       </header>
 
-      <MutationStatus error={error} notice={notice} onRetry={() => void load()} />
+      <MutationStatus error={error} notice={notice} onRetry={() => void load()} guidance={guidance} evidence={evidence} />
       {loading ? <p>Loading report…</p> : null}
 
       {!loading && report ? (
@@ -104,6 +115,11 @@ export function ClientReportDetailScreen({ reportId }: { reportId: string }) {
                 CSV artifact is currently unavailable. Try again later or contact support.
               </p>
             ) : null}
+            {artifactUnavailable ? (
+              <p style={{ margin: 0, color: "#7c2d12" }}>
+                Incident-aware state: request may have been accepted while export processing is still pending.
+              </p>
+            ) : null}
           </article>
 
           {exportMeta ? (
@@ -112,6 +128,7 @@ export function ClientReportDetailScreen({ reportId }: { reportId: string }) {
               <div>filename: {asString(exportMeta.filename)}</div>
               <div>contentType: {asString(exportMeta.contentType)}</div>
               <div>bytes: {String(exportMeta.content.length)}</div>
+              <EvidenceReferenceList evidence={evidence} />
             </article>
           ) : null}
 

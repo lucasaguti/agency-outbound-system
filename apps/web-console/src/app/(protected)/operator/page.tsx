@@ -1,4 +1,5 @@
 import { SurfaceGuard } from "@/components/auth/surface-guard";
+import { SurfaceHealthBanner } from "@/components/observability/surface-health-banner";
 import Link from "next/link";
 
 export default function OperatorSurfacePage() {
@@ -9,6 +10,7 @@ export default function OperatorSurfacePage() {
         <p style={{ marginTop: 0 }}>
           Workflow loop: reply queue → thread detail → takeover/manual reply/handoff/suppression.
         </p>
+        <SurfaceHealthBanner compact />
         <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 14, background: "#ffffff", display: "grid", gap: 8 }}>
           <Link href="/operator/reply-sla/queue">Open reply SLA queue</Link>
           <small>Start with active SLA items prioritized by urgency and due time.</small>

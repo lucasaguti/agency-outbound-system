@@ -1,4 +1,5 @@
 import { SurfaceGuard } from "@/components/auth/surface-guard";
+import { SurfaceHealthBanner } from "@/components/observability/surface-health-banner";
 import Link from "next/link";
 
 export default function AdminSurfacePage() {
@@ -9,6 +10,7 @@ export default function AdminSurfacePage() {
         <p style={{ margin: 0 }}>
           Configuration and lifecycle workflows for playbooks, offers, campaigns, and sending identities.
         </p>
+        <SurfaceHealthBanner compact />
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(260px,1fr))", gap: 12 }}>
           <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>

@@ -2,9 +2,12 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { ActionTimeline } from "@/components/observability/action-timeline";
+import { getMutationEvidence, type MutationEvidence } from "@/components/observability/evidence-utils";
 import { MutationStatus } from "@/components/workflow/mutation-status";
 import { asArray, asString } from "@/features/admin/shared/value-utils";
 import { createCampaignsApi } from "@/features/campaigns/api/campaigns-api";
+import { createObservabilityApi, type TimelineEventRecord } from "@/features/observability/api/observability-api";
 import { useApi } from "@/providers/api-provider";
 
 type CampaignRecord = Record<string, unknown>;
@@ -13,6 +16,7 @@ type LaunchCheckRecord = Record<string, unknown>;
 export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
   const api = useApi();
   const campaignsApi = useMemo(() => createCampaignsApi(api), [api]);
+  const observabilityApi = useMemo(() => createObservabilityApi(api), [api]);
 
   const [campaign, setCampaign] = useState<CampaignRecord | null>(null);
   const [evaluationWindow, setEvaluationWindow] = useState<CampaignRecord | null>(null);
@@ -32,6 +36,10 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
   const [mutating, setMutating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [guidance, setGuidance] = useState<string | null>(null);
+  const [evidence, setEvidence] = useState<MutationEvidence | null>(null);
+  const [timeline, setTimeline] = useState<TimelineEventRecord[]>([]);
+  const [timelineError, setTimelineError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -51,12 +59,21 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
       setHandoffType(asString(detail.handoffType, ""));
       setLaunchHypothesis(asString(detail.launchHypothesis, ""));
       setSuccessMetricDefinition(asString(detail.successMetricDefinition, ""));
+
+      const timelineRows = await observabilityApi.timeline({
+        entityType: "campaign",
+        entityId: campaignId,
+        limit: 30
+      });
+      setTimeline(timelineRows);
+      setTimelineError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load campaign detail");
+      setTimelineError(err instanceof Error ? err.message : "Failed to load action timeline");
     } finally {
       setLoading(false);
     }
-  }, [campaignId, campaignsApi]);
+  }, [campaignId, campaignsApi, observabilityApi]);
 
   useEffect(() => {
     void load();
@@ -67,12 +84,18 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
     setMutating(true);
     setError(null);
     setNotice(null);
+    setGuidance(null);
+    setEvidence(null);
     try {
-      await action();
+      const result = await action();
       setNotice(successMessage);
+      setGuidance("Action accepted. Use timeline + references to verify downstream transitions.");
+      setEvidence(getMutationEvidence(result));
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Mutation failed");
+      setGuidance("Action failed or dependency is degraded. Retry and use request/event references for troubleshooting.");
+      setEvidence(getMutationEvidence(undefined, err));
     } finally {
       setMutating(false);
     }
@@ -103,7 +126,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
         </small>
       </header>
 
-      <MutationStatus error={error} notice={notice} onRetry={() => void load()} />
+      <MutationStatus error={error} notice={notice} onRetry={() => void load()} guidance={guidance} evidence={evidence} />
       {loading ? <p>Loading campaign…</p> : null}
 
       {!loading && campaign ? (
@@ -241,6 +264,9 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
               ))}
             </ul>
           </article>
+
+          {timelineError ? <p style={{ margin: 0, color: "#92400e" }}>Timeline note: {timelineError}</p> : null}
+          <ActionTimeline title="Campaign action timeline" events={timeline} emptyMessage="No campaign events recorded yet." />
         </>
       ) : null}
     </section>
