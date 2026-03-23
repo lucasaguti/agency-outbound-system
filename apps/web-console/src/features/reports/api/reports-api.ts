@@ -1,6 +1,11 @@
 import type { ApiRequest } from "@/lib/api-client";
 
 export type ReportRecord = Record<string, unknown>;
+export type ReportExportRecord = {
+  filename: string;
+  contentType: string;
+  content: string;
+};
 
 export function createReportsApi(request: ApiRequest) {
   return {
@@ -13,6 +18,9 @@ export function createReportsApi(request: ApiRequest) {
     },
     get(reportId: string) {
       return request<ReportRecord>(`/reports/${reportId}`);
+    },
+    exportCsv(reportId: string) {
+      return request<ReportExportRecord>(`/reports/${reportId}/export.csv`);
     },
     getClientOverview(clientId: string) {
       return request<ReportRecord>(`/reports/client/${clientId}/overview`);
