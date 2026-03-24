@@ -1,0 +1,399 @@
+import { Injectable } from "@nestjs/common";
+import { loadAppEnv } from "@repo/config";
+import Redis from "ioredis";
+import { EventLedgerService } from "../event-ledger/event-ledger.service";
+import { PrismaService } from "../../infrastructure/prisma/prisma.service";
+import type { TenantRequestContext } from "../../common/types/request-context.type";
+
+type PreflightCheckStatus = "passed" | "warn" | "failed";
+type PreflightRunStatus = "passed" | "warn" | "failed";
+
+type PreflightCheckResult = {
+  checkKey: string;
+  label: string;
+  status: PreflightCheckStatus;
+  details?: string;
+  observedAt: string;
+};
+
+type RuntimeHealthRecord = {
+  service: "api" | "worker" | "scheduler";
+  status: "online" | "stale" | "unknown";
+  lastSeenAt: string | null;
+  staleAfterMs: number;
+};
+
+@Injectable()
+export class SystemOperationsService {
+  private readonly env = loadAppEnv();
+  private readonly runtimeStaleAfterMs = 15 * 60 * 1000;
+
+  constructor(
+    private readonly prismaService: PrismaService,
+    private readonly eventLedgerService: EventLedgerService
+  ) {}
+
+  async getHealthSnapshot() {
+    const dependencies = await this.collectDependencyChecks();
+    const runtimes = await this.collectRuntimeHealth();
+
+    const dependencyHealthy = dependencies.database.ok && dependencies.redis.ok && dependencies.objectStorage.ok;
+    const runtimeHealthy = Object.values(runtimes).every((record) => record.status === "online");
+
+    return {
+      status: dependencyHealthy && runtimeHealthy ? "ok" : "degraded",
+      service: "api",
+      dependencies,
+      runtimes,
+      timestamp: new Date().toISOString()
+    };
+  }
+
+  async runPreflight(context: TenantRequestContext) {
+    const runId = this.createRunId();
+    const startedAt = new Date().toISOString();
+
+    await this.writePreflightEvent(runId, "system.preflight.run_started", {
+      runId,
+      requestedBy: context.principalId ?? null,
+      principalType: context.principalType ?? null,
+      role: context.role ?? null,
+      requestId: context.requestId ?? null,
+      startedAt
+    });
+
+    const checks = await this.executePreflightChecks();
+    for (const check of checks) {
+      await this.writePreflightEvent(runId, "system.preflight.check_completed", {
+        runId,
+        check
+      });
+    }
+
+    const status = this.deriveRunStatus(checks);
+    const completedAt = new Date().toISOString();
+
+    await this.writePreflightEvent(runId, "system.preflight.run_completed", {
+      runId,
+      status,
+      startedAt,
+      completedAt,
+      requestId: context.requestId ?? null,
+      checks
+    });
+
+    return {
+      runId,
+      status,
+      startedAt,
+      completedAt,
+      checks
+    };
+  }
+
+  async getLatestPreflight() {
+    const history = await this.getPreflightHistory(1);
+    const latest = history[0];
+    if (!latest) {
+      return null;
+    }
+    return this.getPreflightDetail(latest.runId);
+  }
+
+  async getPreflightHistory(limit = 20) {
+    const boundedLimit = Math.min(Math.max(limit, 1), 100);
+    const runs = await this.prismaService.client.eventLedgerEntry.findMany({
+      where: {
+        entityType: "system_preflight_run",
+        eventType: "system.preflight.run_completed"
+      },
+      orderBy: [{ timestamp: "desc" }, { createdAt: "desc" }],
+      take: boundedLimit,
+      select: {
+        id: true,
+        entityId: true,
+        timestamp: true,
+        normalizedPayload: true
+      }
+    });
+
+    return runs.map((entry) => {
+      const payload = this.payloadObject(entry.normalizedPayload);
+      return {
+        eventId: entry.id,
+        runId: entry.entityId,
+        status: this.readString(payload.status) ?? "failed",
+        startedAt: this.readString(payload.startedAt) ?? entry.timestamp.toISOString(),
+        completedAt: this.readString(payload.completedAt) ?? entry.timestamp.toISOString(),
+        requestId: this.readString(payload.requestId) ?? null,
+        checksCount: Array.isArray(payload.checks) ? payload.checks.length : 0
+      };
+    });
+  }
+
+  async getPreflightDetail(runId: string) {
+    const events = await this.prismaService.client.eventLedgerEntry.findMany({
+      where: {
+        entityType: "system_preflight_run",
+        entityId: runId,
+        eventType: {
+          in: ["system.preflight.run_started", "system.preflight.check_completed", "system.preflight.run_completed"]
+        }
+      },
+      orderBy: [{ timestamp: "asc" }, { createdAt: "asc" }],
+      select: {
+        id: true,
+        eventType: true,
+        timestamp: true,
+        normalizedPayload: true
+      }
+    });
+
+    if (!events.length) {
+      return null;
+    }
+
+    const started = events.find((entry) => entry.eventType === "system.preflight.run_started");
+    const completed = [...events].reverse().find((entry) => entry.eventType === "system.preflight.run_completed");
+
+    const checks = events
+      .filter((entry) => entry.eventType === "system.preflight.check_completed")
+      .map((entry) => this.payloadObject(entry.normalizedPayload).check)
+      .filter((check): check is PreflightCheckResult => this.isCheckResult(check));
+
+    const completionPayload = this.payloadObject(completed?.normalizedPayload);
+
+    return {
+      runId,
+      status: (this.readString(completionPayload.status) ?? this.deriveRunStatus(checks)) as PreflightRunStatus,
+      startedAt: started?.timestamp.toISOString() ?? null,
+      completedAt: completed?.timestamp.toISOString() ?? null,
+      requestId: this.readString(completionPayload.requestId) ?? null,
+      checks,
+      evidence: events.map((entry) => ({
+        eventId: entry.id,
+        eventType: entry.eventType,
+        timestamp: entry.timestamp.toISOString(),
+        normalizedPayload: entry.normalizedPayload
+      }))
+    };
+  }
+
+  private async executePreflightChecks(): Promise<PreflightCheckResult[]> {
+    const dependencyChecks = await this.collectDependencyChecks();
+    const runtimeChecks = await this.collectRuntimeHealth();
+
+    const checks: PreflightCheckResult[] = [
+      {
+        checkKey: "database_connectivity",
+        label: "Database connectivity",
+        status: dependencyChecks.database.ok ? "passed" : "failed",
+        details: dependencyChecks.database.details,
+        observedAt: dependencyChecks.database.observedAt
+      },
+      {
+        checkKey: "redis_connectivity",
+        label: "Redis connectivity",
+        status: dependencyChecks.redis.ok ? "passed" : "failed",
+        details: dependencyChecks.redis.details,
+        observedAt: dependencyChecks.redis.observedAt
+      },
+      {
+        checkKey: "object_storage_reachability",
+        label: "Object storage reachability",
+        status: dependencyChecks.objectStorage.ok ? "passed" : "warn",
+        details: dependencyChecks.objectStorage.details,
+        observedAt: dependencyChecks.objectStorage.observedAt
+      },
+      {
+        checkKey: "runtime_api_last_seen",
+        label: "API runtime last seen",
+        status: "passed",
+        details: `api heartbeat observed at ${runtimeChecks.api.lastSeenAt ?? "now"}`,
+        observedAt: new Date().toISOString()
+      },
+      {
+        checkKey: "runtime_worker_last_seen",
+        label: "Worker runtime last seen",
+        status: runtimeChecks.worker.status === "online" ? "passed" : "warn",
+        details:
+          runtimeChecks.worker.lastSeenAt
+            ? `worker last heartbeat at ${runtimeChecks.worker.lastSeenAt}`
+            : "worker heartbeat not observed yet",
+        observedAt: new Date().toISOString()
+      },
+      {
+        checkKey: "runtime_scheduler_last_seen",
+        label: "Scheduler runtime last seen",
+        status: runtimeChecks.scheduler.status === "online" ? "passed" : "warn",
+        details:
+          runtimeChecks.scheduler.lastSeenAt
+            ? `scheduler last heartbeat at ${runtimeChecks.scheduler.lastSeenAt}`
+            : "scheduler heartbeat not observed yet",
+        observedAt: new Date().toISOString()
+      }
+    ];
+
+    return checks;
+  }
+
+  private deriveRunStatus(checks: PreflightCheckResult[]): PreflightRunStatus {
+    if (checks.some((check) => check.status === "failed")) {
+      return "failed";
+    }
+    if (checks.some((check) => check.status === "warn")) {
+      return "warn";
+    }
+    return "passed";
+  }
+
+  private async collectDependencyChecks() {
+    const observedAt = new Date().toISOString();
+    const checks = {
+      database: {
+        ok: false,
+        observedAt,
+        details: "not_checked"
+      },
+      redis: {
+        ok: false,
+        observedAt,
+        details: "not_checked"
+      },
+      objectStorage: {
+        ok: false,
+        observedAt,
+        details: "not_checked"
+      }
+    };
+
+    let redis: Redis | null = null;
+    try {
+      await this.prismaService.client.$queryRaw`SELECT 1`;
+      checks.database.ok = true;
+      checks.database.details = "query_ok";
+    } catch (error) {
+      checks.database.details = error instanceof Error ? error.message : "query_failed";
+    }
+
+    try {
+      redis = new Redis(this.env.REDIS_URL, {
+        lazyConnect: true,
+        maxRetriesPerRequest: 1
+      });
+      await redis.connect();
+      await redis.ping();
+      checks.redis.ok = true;
+      checks.redis.details = "ping_ok";
+    } catch (error) {
+      checks.redis.details = error instanceof Error ? error.message : "ping_failed";
+    } finally {
+      if (redis) {
+        await redis.quit().catch(() => undefined);
+      }
+    }
+
+    try {
+      const storageProbe = await fetch(this.env.S3_ENDPOINT, { method: "GET" });
+      checks.objectStorage.ok = storageProbe.ok || storageProbe.status < 500;
+      checks.objectStorage.details = `http_${storageProbe.status}`;
+    } catch (error) {
+      checks.objectStorage.details = error instanceof Error ? error.message : "probe_failed";
+    }
+
+    return checks;
+  }
+
+  private async collectRuntimeHealth(): Promise<Record<"api" | "worker" | "scheduler", RuntimeHealthRecord>> {
+    const [workerLastSeen, schedulerLastSeen] = await Promise.all([
+      this.findRuntimeHeartbeat("worker"),
+      this.findRuntimeHeartbeat("scheduler")
+    ]);
+
+    const nowIso = new Date().toISOString();
+
+    return {
+      api: {
+        service: "api",
+        status: "online",
+        lastSeenAt: nowIso,
+        staleAfterMs: this.runtimeStaleAfterMs
+      },
+      worker: this.toRuntimeRecord("worker", workerLastSeen),
+      scheduler: this.toRuntimeRecord("scheduler", schedulerLastSeen)
+    };
+  }
+
+  private async findRuntimeHeartbeat(service: "worker" | "scheduler"): Promise<string | null> {
+    const heartbeat = await this.prismaService.client.eventLedgerEntry.findFirst({
+      where: {
+        entityType: "runtime_service",
+        entityId: service,
+        eventType: {
+          in: ["runtime.heartbeat", "runtime.online"]
+        }
+      },
+      orderBy: [{ timestamp: "desc" }, { createdAt: "desc" }],
+      select: {
+        timestamp: true
+      }
+    });
+
+    return heartbeat?.timestamp.toISOString() ?? null;
+  }
+
+  private toRuntimeRecord(service: "worker" | "scheduler", lastSeenAt: string | null): RuntimeHealthRecord {
+    if (!lastSeenAt) {
+      return {
+        service,
+        status: "unknown",
+        lastSeenAt: null,
+        staleAfterMs: this.runtimeStaleAfterMs
+      };
+    }
+
+    const ageMs = Date.now() - new Date(lastSeenAt).getTime();
+    return {
+      service,
+      status: ageMs <= this.runtimeStaleAfterMs ? "online" : "stale",
+      lastSeenAt,
+      staleAfterMs: this.runtimeStaleAfterMs
+    };
+  }
+
+  private async writePreflightEvent(runId: string, eventType: string, payload: Record<string, unknown>) {
+    await this.eventLedgerService.writeNormalizedEvent({
+      entityType: "system_preflight_run",
+      entityId: runId,
+      eventType,
+      eventSource: "OPERATOR_ACTION",
+      normalizedPayload: payload
+    });
+  }
+
+  private payloadObject(value: unknown): Record<string, unknown> {
+    return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  }
+
+  private readString(value: unknown): string | null {
+    return typeof value === "string" ? value : null;
+  }
+
+  private isCheckResult(value: unknown): value is PreflightCheckResult {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      return false;
+    }
+    const record = value as Record<string, unknown>;
+    return (
+      typeof record.checkKey === "string" &&
+      typeof record.label === "string" &&
+      (record.status === "passed" || record.status === "warn" || record.status === "failed") &&
+      typeof record.observedAt === "string"
+    );
+  }
+
+  private createRunId() {
+    return `pfr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  }
+}
+

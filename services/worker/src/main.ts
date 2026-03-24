@@ -141,6 +141,33 @@ const workers = [
     )
 ];
 
+const heartbeatIntervalMs = 60_000;
+
+async function writeRuntimeHeartbeat(eventType: "runtime.online" | "runtime.heartbeat") {
+  await prisma.eventLedgerEntry.create({
+    data: {
+      entityType: "runtime_service",
+      entityId: "worker",
+      eventType,
+      eventSource: EventSource.SCHEDULED_JOB,
+      normalizedPayload: {
+        service: "worker",
+        pid: process.pid,
+        uptimeSeconds: Math.round(process.uptime())
+      } as Prisma.InputJsonValue
+    }
+  });
+}
+
+const heartbeatTimer = setInterval(() => {
+  void writeRuntimeHeartbeat("runtime.heartbeat").catch((error) => {
+    log("runtime_heartbeat_failed", {
+      error: error instanceof Error ? error.message : String(error)
+    });
+  });
+}, heartbeatIntervalMs);
+heartbeatTimer.unref();
+
 for (const worker of workers) {
   worker.on("completed", (job) => {
     log("job_completed", {
@@ -539,6 +566,7 @@ async function sendViaSendGrid(input: {
 
 async function shutdown() {
   log("shutdown_started", { workerCount: workers.length });
+  clearInterval(heartbeatTimer);
   await Promise.all(workers.map((worker) => worker.close()));
   await sendSequenceStepQueue.close();
   log("shutdown_complete");
@@ -547,5 +575,11 @@ async function shutdown() {
 
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
+
+void writeRuntimeHeartbeat("runtime.online").catch((error) => {
+  log("runtime_online_write_failed", {
+    error: error instanceof Error ? error.message : String(error)
+  });
+});
 
 log("online", { workerCount: workers.length });

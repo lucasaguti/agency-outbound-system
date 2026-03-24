@@ -15,6 +15,11 @@ export default function OperatorSurfacePage() {
           <Link href="/operator/reply-sla/queue">Open reply SLA queue</Link>
           <small>Start with active SLA items prioritized by urgency and due time.</small>
         </div>
+
+        <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 14, background: "#ffffff", display: "grid", gap: 8 }}>
+          <Link href="/operator/system">Open system operations</Link>
+          <small>Review runtime health, execute preflight, and inspect evidence history.</small>
+        </div>
       </section>
     </SurfaceGuard>
   );

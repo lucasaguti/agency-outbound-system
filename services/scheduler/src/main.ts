@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { loadAppEnv } from "@repo/config";
 import { assertCriticalEnv } from "@repo/config";
 import { JOB_NAMES, QUEUE_NAMES } from "@repo/contracts";
+import { EventSource, Prisma, prisma } from "@repo/db";
 import { Queue } from "bullmq";
 import cron from "node-cron";
 
@@ -79,8 +80,36 @@ const tasks = [
   })
 ];
 
+const heartbeatIntervalMs = 60_000;
+
+async function writeRuntimeHeartbeat(eventType: "runtime.online" | "runtime.heartbeat") {
+  await prisma.eventLedgerEntry.create({
+    data: {
+      entityType: "runtime_service",
+      entityId: "scheduler",
+      eventType,
+      eventSource: EventSource.SCHEDULED_JOB,
+      normalizedPayload: {
+        service: "scheduler",
+        pid: process.pid,
+        uptimeSeconds: Math.round(process.uptime())
+      } as Prisma.InputJsonValue
+    }
+  });
+}
+
+const heartbeatTimer = setInterval(() => {
+  void writeRuntimeHeartbeat("runtime.heartbeat").catch((error) => {
+    log("runtime_heartbeat_failed", {
+      error: error instanceof Error ? error.message : String(error)
+    });
+  });
+}, heartbeatIntervalMs);
+heartbeatTimer.unref();
+
 async function shutdown() {
   log("shutdown_started");
+  clearInterval(heartbeatTimer);
   for (const task of tasks) {
     task.stop();
   }
@@ -91,5 +120,11 @@ async function shutdown() {
 
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
+
+void writeRuntimeHeartbeat("runtime.online").catch((error) => {
+  log("runtime_online_write_failed", {
+    error: error instanceof Error ? error.message : String(error)
+  });
+});
 
 log("cron_jobs_registered", { taskCount: tasks.length });

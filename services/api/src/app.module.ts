@@ -32,6 +32,7 @@ import { SendingIdentitiesModule } from "./modules/sending-identities/sending-id
 import { SequenceEnrollmentsModule } from "./modules/sequence-enrollments/sequence-enrollments.module";
 import { SequencePresetsModule } from "./modules/sequence-presets/sequence-presets.module";
 import { SuppressionsModule } from "./modules/suppressions/suppressions.module";
+import { SystemOperationsModule } from "./modules/system-operations/system-operations.module";
 import { TemplatesModule } from "./modules/templates/templates.module";
 import { ThreadsModule } from "./modules/threads/threads.module";
 
@@ -71,7 +72,8 @@ import { ThreadsModule } from "./modules/threads/threads.module";
     ReplySlaModule,
     HandoffsModule,
     SuppressionsModule,
-    ReportsModule
+    ReportsModule,
+    SystemOperationsModule
   ],
   providers: [
     {

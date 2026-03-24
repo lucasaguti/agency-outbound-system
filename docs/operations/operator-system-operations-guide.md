@@ -182,3 +182,29 @@ Complete the operational cycle with reportable outcomes and retained artifacts.
 - Every critical transition has captured evidence (request IDs, record IDs, timestamps).
 - Cross-SOP compliance is demonstrable for onboarding, launch, replies, handoffs, and incidents.
 
+## Runtime operations surface (Step 25)
+
+Use the dedicated runtime panel for ongoing checks and incident triage:
+
+- Operator route: `/operator/system`
+- Admin route: `/admin/system`
+
+### What to verify in the panel
+1. **Dependency health cards** show database/redis/object-storage status with observed timestamps.
+2. **Runtime services table** shows API/worker/scheduler liveness and last-seen values.
+3. **Preflight run panel** can trigger a deterministic preflight execution.
+4. **Recent preflight history** lists completed runs with status, timestamps, request IDs, and check counts.
+5. **Checklist + evidence timeline** reveal per-check outcomes and event-ledger evidence IDs.
+
+### Expected event evidence
+Preflight runs should emit:
+
+- `system.preflight.run_started`
+- `system.preflight.check_completed`
+- `system.preflight.run_completed`
+
+Worker and scheduler should emit runtime heartbeats under entity type `runtime_service`.
+
+### CLI verification
+- Run `pnpm step25:system-preflight-smoke` to validate login, health, preflight execution, history, detail, and evidence assertions end-to-end.
+
