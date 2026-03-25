@@ -1,4 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post } from "@nestjs/common";
+import { IsOptional, IsString } from "class-validator";
+import { Query } from "@nestjs/common";
 import { PrincipalTypes } from "../../common/decorators/principal-types.decorator";
 import { RequestContext } from "../../common/decorators/request-context.decorator";
 import { TenantScoped } from "../../common/decorators/tenant-scoped.decorator";
@@ -9,6 +11,28 @@ import { UpdateContactDto } from "./dto/update-contact.dto";
 import { UpsertContactDto } from "./dto/upsert-contact.dto";
 import { ContactsService } from "./contacts.service";
 
+class ListContactsQueryDto {
+  @IsOptional()
+  @IsString()
+  clientId?: string;
+
+  @IsOptional()
+  @IsString()
+  accountId?: string;
+
+  @IsOptional()
+  @IsString()
+  buyerRole?: string;
+
+  @IsOptional()
+  @IsString()
+  q?: string;
+
+  @IsOptional()
+  @IsString()
+  limit?: string;
+}
+
 @TenantScoped()
 @PrincipalTypes("operator", "client")
 @Controller("contacts")
@@ -16,8 +40,15 @@ export class ContactsController {
   constructor(private readonly contactsService: ContactsService) {}
 
   @Get()
-  listContacts() {
-    return this.contactsService.listContacts();
+  listContacts(@Query() query: ListContactsQueryDto) {
+    const parsedLimit = query?.limit ? Number(query.limit) : undefined;
+    return this.contactsService.listContacts({
+      clientId: query?.clientId,
+      accountId: query?.accountId,
+      buyerRole: query?.buyerRole,
+      q: query?.q,
+      limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined
+    });
   }
 
   @Get(":contactId")

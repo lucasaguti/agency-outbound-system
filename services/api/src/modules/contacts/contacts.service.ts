@@ -16,14 +16,82 @@ export class ContactsService {
     private readonly dedupeService: DedupeService
   ) {}
 
-  async listContacts() {
+  async listContacts(input?: {
+    clientId?: string;
+    accountId?: string;
+    buyerRole?: string;
+    q?: string;
+    limit?: number;
+  }) {
+    const limit = typeof input?.limit === "number" ? Math.min(Math.max(input.limit, 1), 200) : 100;
     return prisma.contact.findMany({
+      where: {
+        ...(input?.clientId ? { clientId: input.clientId } : {}),
+        ...(input?.accountId ? { accountId: input.accountId } : {}),
+        ...(input?.buyerRole ? { buyerRoleClassification: input.buyerRole } : {}),
+        ...(input?.q
+          ? {
+              OR: [
+                { firstName: { contains: input.q, mode: "insensitive" } },
+                { lastName: { contains: input.q, mode: "insensitive" } },
+                { email: { contains: input.q, mode: "insensitive" } },
+                { buyerRoleClassification: { contains: input.q, mode: "insensitive" } },
+                { location: { contains: input.q, mode: "insensitive" } },
+                {
+                  account: {
+                    accountName: { contains: input.q, mode: "insensitive" }
+                  }
+                }
+              ]
+            }
+          : {})
+      },
+      include: {
+        account: true,
+        qualificationRecords: {
+          orderBy: [{ createdAt: "desc" }],
+          take: 3
+        },
+        suppressions: {
+          where: {
+            activeFlag: true
+          },
+          orderBy: [{ createdAt: "desc" }],
+          take: 3
+        },
+        threads: {
+          orderBy: [{ updatedAt: "desc" }],
+          take: 3
+        }
+      },
       orderBy: [{ createdAt: "desc" }]
+      ,
+      take: limit
     });
   }
 
   async getContact(contactId: string) {
-    const contact = await prisma.contact.findUnique({ where: { id: contactId } });
+    const contact = await prisma.contact.findUnique({
+      where: { id: contactId },
+      include: {
+        account: true,
+        qualificationRecords: {
+          orderBy: [{ createdAt: "desc" }]
+        },
+        suppressions: {
+          orderBy: [{ createdAt: "desc" }]
+        },
+        threads: {
+          orderBy: [{ updatedAt: "desc" }],
+          include: {
+            handoffs: {
+              orderBy: [{ createdAt: "desc" }],
+              take: 5
+            }
+          }
+        }
+      }
+    });
     if (!contact) {
       throw new NotFoundException("Contact not found");
     }

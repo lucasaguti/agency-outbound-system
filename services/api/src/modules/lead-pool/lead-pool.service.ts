@@ -9,6 +9,42 @@ import { CreateLeadPoolSnapshotDto } from "./dto/create-lead-pool-snapshot.dto";
 export class LeadPoolService {
   constructor(private readonly eventLedgerService: EventLedgerService) {}
 
+  async listSnapshots(input?: {
+    campaignId?: string;
+    clientId?: string;
+    warningStatus?: LeadPoolWarningStatus;
+    limit?: number;
+  }) {
+    const limit = typeof input?.limit === "number" ? Math.min(Math.max(input.limit, 1), 200) : 100;
+    return prisma.leadPoolSnapshot.findMany({
+      where: {
+        ...(input?.campaignId ? { campaignId: input.campaignId } : {}),
+        ...(input?.warningStatus ? { warningStatus: input.warningStatus } : {}),
+        ...(input?.clientId ? { campaign: { clientId: input.clientId } } : {})
+      },
+      include: {
+        campaign: true
+      },
+      orderBy: [{ capturedAt: "desc" }],
+      take: limit
+    });
+  }
+
+  async getSnapshot(snapshotId: string) {
+    const snapshot = await prisma.leadPoolSnapshot.findUnique({
+      where: { id: snapshotId },
+      include: {
+        campaign: true
+      }
+    });
+
+    if (!snapshot) {
+      throw new NotFoundException("Lead-pool snapshot not found");
+    }
+
+    return snapshot;
+  }
+
   async listByCampaign(campaignId: string, limit = 20) {
     return prisma.leadPoolSnapshot.findMany({
       where: { campaignId },

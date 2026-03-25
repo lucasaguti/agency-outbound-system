@@ -20,6 +20,26 @@ export default function OperatorSurfacePage() {
           <Link href="/operator/system">Open system operations</Link>
           <small>Review runtime health, execute preflight, and inspect evidence history.</small>
         </div>
+
+        <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 14, background: "#ffffff", display: "grid", gap: 8 }}>
+          <Link href="/operator/contacts">Open contacts</Link>
+          <small>Inspect sendability, suppression, and qualification context directly.</small>
+        </div>
+
+        <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 14, background: "#ffffff", display: "grid", gap: 8 }}>
+          <Link href="/operator/accounts">Open accounts</Link>
+          <small>Review fit status, linked contacts, and thread saturation signals.</small>
+        </div>
+
+        <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 14, background: "#ffffff", display: "grid", gap: 8 }}>
+          <Link href="/operator/qualification">Open qualification queue</Link>
+          <small>Prioritize review-required records and apply deterministic review actions.</small>
+        </div>
+
+        <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 14, background: "#ffffff", display: "grid", gap: 8 }}>
+          <Link href="/operator/lead-pool">Open lead-pool snapshots</Link>
+          <small>Track exhaustion warning states and remaining reachable population.</small>
+        </div>
       </section>
     </SurfaceGuard>
   );

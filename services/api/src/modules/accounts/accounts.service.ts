@@ -16,14 +16,66 @@ export class AccountsService {
     private readonly dedupeService: DedupeService
   ) {}
 
-  async listAccounts() {
+  async listAccounts(input?: {
+    clientId?: string;
+    q?: string;
+    geography?: string;
+    fitStatus?: string;
+    limit?: number;
+  }) {
+    const limit = typeof input?.limit === "number" ? Math.min(Math.max(input.limit, 1), 200) : 100;
     return prisma.account.findMany({
+      where: {
+        ...(input?.clientId ? { clientId: input.clientId } : {}),
+        ...(input?.geography ? { geography: input.geography } : {}),
+        ...(input?.fitStatus ? { fitStatus: input.fitStatus as FitStatus } : {}),
+        ...(input?.q
+          ? {
+              OR: [
+                { accountName: { contains: input.q, mode: "insensitive" } },
+                { websiteOrDomain: { contains: input.q, mode: "insensitive" } },
+                { geography: { contains: input.q, mode: "insensitive" } },
+                { accountType: { contains: input.q, mode: "insensitive" } },
+                { industrySegment: { contains: input.q, mode: "insensitive" } }
+              ]
+            }
+          : {})
+      },
+      include: {
+        contacts: {
+          take: 5,
+          orderBy: [{ updatedAt: "desc" }]
+        },
+        threads: {
+          take: 5,
+          orderBy: [{ updatedAt: "desc" }]
+        }
+      },
       orderBy: [{ createdAt: "desc" }]
+      ,
+      take: limit
     });
   }
 
   async getAccount(accountId: string) {
-    const account = await prisma.account.findUnique({ where: { id: accountId } });
+    const account = await prisma.account.findUnique({
+      where: { id: accountId },
+      include: {
+        contacts: {
+          orderBy: [{ updatedAt: "desc" }]
+        },
+        threads: {
+          orderBy: [{ updatedAt: "desc" }],
+          include: {
+            handoffs: {
+              orderBy: [{ createdAt: "desc" }],
+              take: 5
+            }
+          }
+        },
+        initialCampaign: true
+      }
+    });
     if (!account) {
       throw new NotFoundException("Account not found");
     }

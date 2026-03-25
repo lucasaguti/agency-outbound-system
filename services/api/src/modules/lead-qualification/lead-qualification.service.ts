@@ -10,9 +10,45 @@ import { ReviewLeadQualificationDto } from "./dto/review-lead-qualification.dto"
 export class LeadQualificationService {
   constructor(private readonly eventLedgerService: EventLedgerService) {}
 
-  async listQualificationRecords() {
+  async listQualificationRecords(input?: {
+    result?: QualificationResult;
+    campaignId?: string;
+    clientId?: string;
+    buyerRole?: string;
+    q?: string;
+    limit?: number;
+  }) {
+    const limit = typeof input?.limit === "number" ? Math.min(Math.max(input.limit, 1), 200) : 100;
     return prisma.leadQualificationRecord.findMany({
+      where: {
+        ...(input?.result ? { qualificationResult: input.result } : {}),
+        ...(input?.campaignId ? { campaignId: input.campaignId } : {}),
+        ...(input?.clientId ? { campaign: { clientId: input.clientId } } : {}),
+        ...(input?.buyerRole ? { contact: { buyerRoleClassification: input.buyerRole } } : {}),
+        ...(input?.q
+          ? {
+              OR: [
+                { reviewReason: { contains: input.q, mode: "insensitive" } },
+                { manualReviewReason: { contains: input.q, mode: "insensitive" } },
+                { autoApprovalReason: { contains: input.q, mode: "insensitive" } },
+                { contact: { firstName: { contains: input.q, mode: "insensitive" } } },
+                { contact: { lastName: { contains: input.q, mode: "insensitive" } } },
+                { contact: { email: { contains: input.q, mode: "insensitive" } } }
+              ]
+            }
+          : {})
+      },
+      include: {
+        contact: {
+          include: {
+            account: true
+          }
+        },
+        campaign: true
+      },
       orderBy: [{ createdAt: "desc" }]
+      ,
+      take: limit
     });
   }
 
@@ -94,11 +130,19 @@ export class LeadQualificationService {
     return record;
   }
 
-  async getReviewQueue() {
+  async getReviewQueue(input?: { campaignId?: string; clientId?: string }) {
     return prisma.leadQualificationRecord.findMany({
-      where: { qualificationResult: QualificationResult.REVIEW_REQUIRED },
+      where: {
+        qualificationResult: QualificationResult.REVIEW_REQUIRED,
+        ...(input?.campaignId ? { campaignId: input.campaignId } : {}),
+        ...(input?.clientId ? { campaign: { clientId: input.clientId } } : {})
+      },
       include: {
-        contact: true,
+        contact: {
+          include: {
+            account: true
+          }
+        },
         campaign: true
       },
       orderBy: [{ createdAt: "asc" }]

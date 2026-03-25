@@ -42,6 +42,24 @@ export default function AdminSurfacePage() {
             <p style={{ marginTop: 0 }}>Runtime health, preflight execution, recent history, and evidence.</p>
             <Link href="/admin/system">Open system operations</Link>
           </article>
+
+          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
+            <h2 style={{ marginTop: 0 }}>Contacts / Accounts</h2>
+            <p style={{ marginTop: 0 }}>Direct read surfaces for sendability, fit, provenance, and linked activity.</p>
+            <div style={{ display: "grid", gap: 6 }}>
+              <Link href="/admin/contacts">Open contacts</Link>
+              <Link href="/admin/accounts">Open accounts</Link>
+            </div>
+          </article>
+
+          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
+            <h2 style={{ marginTop: 0 }}>Qualification / Lead-pool</h2>
+            <p style={{ marginTop: 0 }}>Review queue controls and exhaustion monitoring for in-flight operations.</p>
+            <div style={{ display: "grid", gap: 6 }}>
+              <Link href="/admin/qualification">Open qualification queue</Link>
+              <Link href="/admin/lead-pool">Open lead-pool snapshots</Link>
+            </div>
+          </article>
         </div>
       </section>
     </SurfaceGuard>

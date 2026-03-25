@@ -1,4 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post } from "@nestjs/common";
+import { Query } from "@nestjs/common";
+import { IsOptional, IsString } from "class-validator";
 import { PrincipalTypes } from "../../common/decorators/principal-types.decorator";
 import { RequestContext } from "../../common/decorators/request-context.decorator";
 import { TenantScoped } from "../../common/decorators/tenant-scoped.decorator";
@@ -9,6 +11,28 @@ import { UpsertAccountDto } from "./dto/upsert-account.dto";
 import { UpdateAccountDto } from "./dto/update-account.dto";
 import { AccountsService } from "./accounts.service";
 
+class ListAccountsQueryDto {
+  @IsOptional()
+  @IsString()
+  clientId?: string;
+
+  @IsOptional()
+  @IsString()
+  q?: string;
+
+  @IsOptional()
+  @IsString()
+  geography?: string;
+
+  @IsOptional()
+  @IsString()
+  fitStatus?: string;
+
+  @IsOptional()
+  @IsString()
+  limit?: string;
+}
+
 @TenantScoped()
 @PrincipalTypes("operator", "client")
 @Controller("accounts")
@@ -16,8 +40,15 @@ export class AccountsController {
   constructor(private readonly accountsService: AccountsService) {}
 
   @Get()
-  listAccounts() {
-    return this.accountsService.listAccounts();
+  listAccounts(@Query() query: ListAccountsQueryDto) {
+    const parsedLimit = query?.limit ? Number(query.limit) : undefined;
+    return this.accountsService.listAccounts({
+      clientId: query?.clientId,
+      q: query?.q,
+      geography: query?.geography,
+      fitStatus: query?.fitStatus,
+      limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined
+    });
   }
 
   @Get(":accountId")

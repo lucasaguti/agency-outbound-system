@@ -21,6 +21,7 @@
     "step24:queue-scheduler-regression": "node scripts/step24-queue-scheduler-regression.js",
     "step24:rollout-gate": "node scripts/step24-rollout-gate.js",
     "step25:system-preflight-smoke": "node scripts/step25-system-preflight-smoke.js",
+    "step26:data-ops-control-surfaces-smoke": "node scripts/step26-data-ops-control-surfaces-smoke.js",
     "typecheck": "turbo typecheck",
     "lint": "turbo lint",
     "clean": "turbo clean && rimraf node_modules",
