@@ -24,6 +24,7 @@
     "step26:data-ops-control-surfaces-smoke": "node scripts/step26-data-ops-control-surfaces-smoke.js",
     "step27:account-source-adapters-and-canonical-account-ingestion-smoke": "node scripts/step27-account-source-adapters-and-canonical-account-ingestion-smoke.js",
     "step28:contact-enrichment-verification-and-sendability-pipeline-smoke": "node scripts/step28-contact-enrichment-verification-and-sendability-pipeline-smoke.js",
+    "step29:llm-assist-provenance-aware-scoring-and-exception-review-smoke": "node scripts/step29-llm-assist-provenance-aware-scoring-and-exception-review-smoke.js",
     "typecheck": "turbo typecheck",
     "lint": "turbo lint",
     "clean": "turbo clean && rimraf node_modules",

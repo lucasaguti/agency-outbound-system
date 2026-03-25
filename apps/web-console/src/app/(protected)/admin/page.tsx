@@ -58,6 +58,7 @@ export default function AdminSurfacePage() {
             <div style={{ display: "grid", gap: 6 }}>
               <Link href="/admin/qualification">Open qualification queue</Link>
               <Link href="/admin/lead-pool">Open lead-pool snapshots</Link>
+              <Link href="/admin/ingestion-exceptions">Open LLM exception queue</Link>
             </div>
           </article>
         </div>

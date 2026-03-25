@@ -40,6 +40,11 @@ export default function OperatorSurfacePage() {
           <Link href="/operator/lead-pool">Open lead-pool snapshots</Link>
           <small>Track exhaustion warning states and remaining reachable population.</small>
         </div>
+
+        <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 14, background: "#ffffff", display: "grid", gap: 8 }}>
+          <Link href="/operator/ingestion-exceptions">Open LLM exception queue</Link>
+          <small>Review LLM-assist review-required candidates with evidence-backed allow/deny controls.</small>
+        </div>
       </section>
     </SurfaceGuard>
   );

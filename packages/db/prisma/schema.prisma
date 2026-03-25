@@ -378,6 +378,13 @@ enum ContactVerificationStatus {
   UNCERTAIN
 }
 
+enum LlmAssistStatus {
+  NOT_RUN
+  COMPLETED
+  REVIEW_REQUIRED
+  FAILED
+}
+
 model IndustryPlaybook {
   id                   String                     @id @default(cuid())
   name                 String
@@ -880,6 +887,13 @@ model AccountCandidate {
   linkedAccountId    String?
   validationSummary  Json?
   fitSummary         Json?
+  llmFitScore        Float?
+  llmSummary         String?
+  llmPersonalizationNotes Json?
+  llmAssistStatus    LlmAssistStatus          @default(NOT_RUN)
+  llmEvidenceSummary Json?
+  llmModelName       String?
+  llmGeneratedAt     DateTime?
   createdAt          DateTime                 @default(now())
   updatedAt          DateTime                 @updatedAt
 
@@ -892,6 +906,7 @@ model AccountCandidate {
   @@index([ingestionRunId, status, createdAt])
   @@index([clientId, campaignId, status])
   @@index([canonicalizationKey])
+  @@index([llmAssistStatus, createdAt])
 }
 
 model ContactDiscoveryRun {
@@ -941,6 +956,16 @@ model ContactCandidate {
   emailVerificationStatus ContactVerificationStatus?
   roleFitSummary         Json?
   sendabilityRecommendation Json?
+  llmRoleClassificationSuggested String?
+  llmFitScore             Float?
+  llmSummary              String?
+  llmPersonalizationNotes Json?
+  llmAssistStatus         LlmAssistStatus          @default(NOT_RUN)
+  llmEvidenceSummary      Json?
+  llmModelName            String?
+  llmGeneratedAt          DateTime?
+  requiredFieldSupportStatus String?
+  requiredFieldSupportSummary Json?
   status                 ContactCandidateStatus     @default(DISCOVERED)
   linkedContactId        String?
   rejectionReason        String?
@@ -958,6 +983,7 @@ model ContactCandidate {
   @@index([clientId, campaignId, status])
   @@index([accountId, status])
   @@index([email])
+  @@index([llmAssistStatus, status, createdAt])
 }
 
 model Contact {
