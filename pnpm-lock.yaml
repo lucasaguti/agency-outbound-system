@@ -223,6 +223,9 @@ importers:
       '@repo/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@repo/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       bullmq:
         specifier: latest
         version: 5.71.0

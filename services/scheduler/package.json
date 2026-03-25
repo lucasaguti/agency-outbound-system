@@ -12,6 +12,7 @@
   "dependencies": {
     "@repo/config": "workspace:*",
     "@repo/contracts": "workspace:*",
+    "@repo/db": "workspace:*",
     "bullmq": "latest",
     "ioredis": "latest",
     "node-cron": "latest"
