@@ -23,6 +23,7 @@
     "step25:system-preflight-smoke": "node scripts/step25-system-preflight-smoke.js",
     "step26:data-ops-control-surfaces-smoke": "node scripts/step26-data-ops-control-surfaces-smoke.js",
     "step27:account-source-adapters-and-canonical-account-ingestion-smoke": "node scripts/step27-account-source-adapters-and-canonical-account-ingestion-smoke.js",
+    "step28:contact-enrichment-verification-and-sendability-pipeline-smoke": "node scripts/step28-contact-enrichment-verification-and-sendability-pipeline-smoke.js",
     "typecheck": "turbo typecheck",
     "lint": "turbo lint",
     "clean": "turbo clean && rimraf node_modules",

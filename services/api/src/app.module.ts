@@ -14,6 +14,7 @@ import { BenchmarksModule } from "./modules/benchmarks/benchmarks.module";
 import { ClientsModule } from "./modules/clients/clients.module";
 import { ClientProfilesModule } from "./modules/client-profiles/client-profiles.module";
 import { ContactsModule } from "./modules/contacts/contacts.module";
+import { ContactDiscoveryModule } from "./modules/contact-discovery/contact-discovery.module";
 import { DedupeModule } from "./modules/dedupe/dedupe.module";
 import { EventLedgerModule } from "./modules/event-ledger/event-ledger.module";
 import { HandoffsModule } from "./modules/handoffs/handoffs.module";
@@ -63,6 +64,7 @@ import { ThreadsModule } from "./modules/threads/threads.module";
     CampaignEconomicsModule,
     LeadPoolModule,
     IngestionModule,
+    ContactDiscoveryModule,
     AccountsModule,
     ContactsModule,
     LeadQualificationModule,
