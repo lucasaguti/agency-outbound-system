@@ -332,6 +332,28 @@ enum ClientUserStatus {
   INACTIVE
 }
 
+enum IngestionRunStatus {
+  CREATED
+  RUNNING
+  COMPLETED
+  FAILED
+  PARTIALLY_COMPLETED
+}
+
+enum IngestionSourceType {
+  PRIMARY_ACCOUNT_SOURCE
+  SECONDARY_ACCOUNT_VALIDATION
+}
+
+enum IngestionCandidateStatus {
+  DISCOVERED
+  VALIDATED
+  REJECTED
+  IMPORTED
+  DUPLICATE
+  ERROR
+}
+
 model IndustryPlaybook {
   id                   String                     @id @default(cuid())
   name                 String
@@ -526,6 +548,8 @@ model Client {
   suppressions                 SuppressionRecord[]
   weeklyReports                WeeklyReport[]
   clientUsers                  ClientUser[]
+  ingestionRuns                IngestionRun[]
+  accountCandidates            AccountCandidate[]
 
   @@index([status])
 }
@@ -642,6 +666,8 @@ model Campaign {
   handoffs                   Handoff[]
   seedAccounts               Account[]                @relation("CampaignInitialAccounts")
   suppressions               SuppressionRecord[]
+  ingestionRuns              IngestionRun[]
+  accountCandidates          AccountCandidate[]
 
   @@index([clientId, status])
   @@index([status])
@@ -754,8 +780,88 @@ model Account {
   contacts               Contact[]
   threads                Thread[]
   handoffs               Handoff[]
+  accountCandidates      AccountCandidate[]
 
   @@index([clientId, geography])
+}
+
+model IngestionRun {
+  id                String             @id @default(cuid())
+  clientId          String
+  campaignId        String?
+  runType           String
+  status            IngestionRunStatus @default(CREATED)
+  requestedBy       String?
+  querySpec         Json?
+  startedAt         DateTime?
+  completedAt       DateTime?
+  errorSummary      String?
+  countersSummary   Json?
+  dryRun            Boolean            @default(false)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  client            Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign          Campaign?          @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  sourceExecutions  IngestionSourceExecution[]
+  accountCandidates AccountCandidate[]
+
+  @@index([clientId, status, createdAt])
+  @@index([campaignId, createdAt])
+}
+
+model IngestionSourceExecution {
+  id              String             @id @default(cuid())
+  ingestionRunId  String
+  sourceType      IngestionSourceType
+  sourceName      String
+  status          IngestionRunStatus @default(CREATED)
+  requestPayload  Json?
+  responseSummary Json?
+  startedAt       DateTime?
+  completedAt     DateTime?
+  errorSummary    String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  ingestionRun    IngestionRun       @relation(fields: [ingestionRunId], references: [id], onDelete: Cascade)
+  accountCandidates AccountCandidate[]
+
+  @@index([ingestionRunId, sourceType, createdAt])
+}
+
+model AccountCandidate {
+  id                 String                   @id @default(cuid())
+  ingestionRunId     String
+  sourceExecutionId  String?
+  clientId           String
+  campaignId         String?
+  rawSourceId        String?
+  accountName        String
+  websiteOrDomain    String?
+  geography          String
+  accountType        String
+  industrySegment    String?
+  sourceProvenance   Json?
+  sourceConfidence   Float?
+  canonicalizationKey String
+  status             IngestionCandidateStatus @default(DISCOVERED)
+  rejectionReason    String?
+  linkedAccountId    String?
+  validationSummary  Json?
+  fitSummary         Json?
+  createdAt          DateTime                 @default(now())
+  updatedAt          DateTime                 @updatedAt
+
+  ingestionRun       IngestionRun             @relation(fields: [ingestionRunId], references: [id], onDelete: Cascade)
+  sourceExecution    IngestionSourceExecution? @relation(fields: [sourceExecutionId], references: [id], onDelete: SetNull)
+  client             Client                   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign           Campaign?                @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  linkedAccount      Account?                 @relation(fields: [linkedAccountId], references: [id], onDelete: SetNull)
+
+  @@index([ingestionRunId, status, createdAt])
+  @@index([clientId, campaignId, status])
+  @@index([canonicalizationKey])
 }
 
 model Contact {

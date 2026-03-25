@@ -20,6 +20,7 @@ import { HandoffsModule } from "./modules/handoffs/handoffs.module";
 import { HealthModule } from "./modules/health/health.module";
 import { LeadPoolModule } from "./modules/lead-pool/lead-pool.module";
 import { LeadQualificationModule } from "./modules/lead-qualification/lead-qualification.module";
+import { IngestionModule } from "./modules/ingestion/ingestion.module";
 import { MessagesModule } from "./modules/messages/messages.module";
 import { NotificationsModule } from "./modules/notifications/notifications.module";
 import { SendGridModule } from "./modules/integrations/sendgrid/sendgrid.module";
@@ -61,6 +62,7 @@ import { ThreadsModule } from "./modules/threads/threads.module";
     CampaignCopyReviewsModule,
     CampaignEconomicsModule,
     LeadPoolModule,
+    IngestionModule,
     AccountsModule,
     ContactsModule,
     LeadQualificationModule,
