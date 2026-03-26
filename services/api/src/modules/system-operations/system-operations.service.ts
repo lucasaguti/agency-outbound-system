@@ -1,6 +1,9 @@
 import { Injectable } from "@nestjs/common";
+import { QUEUE_NAMES } from "@repo/contracts";
 import { loadAppEnv } from "@repo/config";
+import { LlmAssistFailureClass, LlmAssistExecutionStatus } from "@repo/db";
 import Redis from "ioredis";
+import { Queue } from "bullmq";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
 import { PrismaService } from "../../infrastructure/prisma/prisma.service";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
@@ -23,18 +26,43 @@ type RuntimeHealthRecord = {
   staleAfterMs: number;
 };
 
+type LlmExecutionHealthSnapshot = {
+  status: "ok" | "degraded";
+  queueDepth: number;
+  waiting: number;
+  active: number;
+  delayed: number;
+  retryableBacklog: number;
+  terminalFailuresInWindow: number;
+  circuitState: "CLOSED" | "OPEN" | "HALF_OPEN";
+  circuitFailureCount: number;
+  details: string;
+  observedAt: string;
+};
+
 type LlmPreflightEnvShape = ReturnType<typeof loadAppEnv> & {
   LLM_MODE: "mock" | "live" | "disabled";
   LLM_ENABLED: boolean;
   LLM_OPENAI_MODEL: string;
   LLM_OPENAI_TIMEOUT_MS: number;
   LLM_OPENAI_API_KEY?: string;
+  LLM_EXECUTION_MAX_QUEUE_DEPTH: number;
+  LLM_EXECUTION_MAX_ATTEMPTS: number;
+  LLM_CIRCUIT_BREAKER_ENABLED: boolean;
+  LLM_CIRCUIT_BREAKER_FAILURE_THRESHOLD: number;
+  LLM_CIRCUIT_BREAKER_WINDOW_MS: number;
+  LLM_CIRCUIT_BREAKER_OPEN_MS: number;
 };
 
 @Injectable()
 export class SystemOperationsService {
   private readonly env = loadAppEnv() as LlmPreflightEnvShape;
   private readonly runtimeStaleAfterMs = 15 * 60 * 1000;
+  private readonly llmAssistQueue = new Queue(QUEUE_NAMES.INGESTION_LLM_ASSIST, {
+    connection: {
+      url: this.env.REDIS_URL
+    }
+  });
 
   constructor(
     private readonly prismaService: PrismaService,
@@ -44,15 +72,17 @@ export class SystemOperationsService {
   async getHealthSnapshot() {
     const dependencies = await this.collectDependencyChecks();
     const runtimes = await this.collectRuntimeHealth();
+    const llmExecution = await this.collectLlmExecutionHealth();
 
     const dependencyHealthy = dependencies.database.ok && dependencies.redis.ok && dependencies.objectStorage.ok;
     const runtimeHealthy = Object.values(runtimes).every((record) => record.status === "online");
 
     return {
-      status: dependencyHealthy && runtimeHealthy ? "ok" : "degraded",
+      status: dependencyHealthy && runtimeHealthy && llmExecution.status === "ok" ? "ok" : "degraded",
       service: "api",
       dependencies,
       runtimes,
+      llmExecution,
       timestamp: new Date().toISOString()
     };
   }
@@ -191,6 +221,7 @@ export class SystemOperationsService {
     const dependencyChecks = await this.collectDependencyChecks();
     const runtimeChecks = await this.collectRuntimeHealth();
     const llmProviderReadiness = this.collectLlmProviderReadiness();
+    const llmExecutionHealth = await this.collectLlmExecutionHealth();
 
     const checks: PreflightCheckResult[] = [
       {
@@ -247,6 +278,13 @@ export class SystemOperationsService {
         status: llmProviderReadiness.ok ? "passed" : "warn",
         details: llmProviderReadiness.details,
         observedAt: new Date().toISOString()
+      },
+      {
+        checkKey: "llm_execution_subsystem",
+        label: "LLM execution subsystem readiness",
+        status: llmExecutionHealth.status === "ok" ? "passed" : "warn",
+        details: llmExecutionHealth.details,
+        observedAt: llmExecutionHealth.observedAt
       }
     ];
 
@@ -378,6 +416,83 @@ export class SystemOperationsService {
       },
       worker: this.toRuntimeRecord("worker", workerLastSeen),
       scheduler: this.toRuntimeRecord("scheduler", schedulerLastSeen)
+    };
+  }
+
+  private async collectLlmExecutionHealth(): Promise<LlmExecutionHealthSnapshot> {
+    const observedAt = new Date().toISOString();
+    const queueCounts = await this.llmAssistQueue.getJobCounts("waiting", "active", "delayed");
+    const waiting = queueCounts.waiting ?? 0;
+    const active = queueCounts.active ?? 0;
+    const delayed = queueCounts.delayed ?? 0;
+    const queueDepth = waiting + active + delayed;
+
+    const windowStart = new Date(Date.now() - this.env.LLM_CIRCUIT_BREAKER_WINDOW_MS);
+
+    const [retryableBacklog, terminalFailuresInWindow, failureCandidates] = await Promise.all([
+      this.prismaService.client.llmAssistExecution.count({
+        where: {
+          status: LlmAssistExecutionStatus.FAILED_RETRYABLE,
+          retryEligible: true,
+          nextRetryAt: { lte: new Date() }
+        }
+      }),
+      this.prismaService.client.llmAssistExecution.count({
+        where: {
+          status: LlmAssistExecutionStatus.FAILED_TERMINAL,
+          createdAt: { gte: windowStart }
+        }
+      }),
+      this.prismaService.client.llmAssistExecution.findMany({
+        where: {
+          createdAt: { gte: windowStart },
+          failureClass: {
+            in: [
+              LlmAssistFailureClass.NETWORK,
+              LlmAssistFailureClass.RATE_LIMIT,
+              LlmAssistFailureClass.TIMEOUT,
+              LlmAssistFailureClass.PROVIDER_5XX
+            ]
+          }
+        },
+        select: { createdAt: true },
+        orderBy: [{ createdAt: "desc" }],
+        take: this.env.LLM_CIRCUIT_BREAKER_FAILURE_THRESHOLD + 5
+      })
+    ]);
+
+    const circuitFailureCount = failureCandidates.length;
+    let circuitState: "CLOSED" | "OPEN" | "HALF_OPEN" = "CLOSED";
+    if (this.env.LLM_CIRCUIT_BREAKER_ENABLED && circuitFailureCount >= this.env.LLM_CIRCUIT_BREAKER_FAILURE_THRESHOLD) {
+      const mostRecent = failureCandidates[0]?.createdAt;
+      const elapsed = mostRecent ? Date.now() - mostRecent.getTime() : Number.POSITIVE_INFINITY;
+      circuitState = elapsed < this.env.LLM_CIRCUIT_BREAKER_OPEN_MS ? "OPEN" : "HALF_OPEN";
+    }
+
+    const queuePressure = queueDepth / Math.max(1, this.env.LLM_EXECUTION_MAX_QUEUE_DEPTH);
+    const status: "ok" | "degraded" =
+      circuitState === "OPEN" || queuePressure >= 0.9 || retryableBacklog >= this.env.LLM_EXECUTION_MAX_ATTEMPTS * 20
+        ? "degraded"
+        : "ok";
+
+    return {
+      status,
+      queueDepth,
+      waiting,
+      active,
+      delayed,
+      retryableBacklog,
+      terminalFailuresInWindow,
+      circuitState,
+      circuitFailureCount,
+      details: [
+        `queueDepth=${queueDepth}/${this.env.LLM_EXECUTION_MAX_QUEUE_DEPTH}`,
+        `retryableBacklog=${retryableBacklog}`,
+        `terminalFailuresWindow=${terminalFailuresInWindow}`,
+        `circuitState=${circuitState}`,
+        `circuitFailuresWindow=${circuitFailureCount}`
+      ].join("; "),
+      observedAt
     };
   }
 

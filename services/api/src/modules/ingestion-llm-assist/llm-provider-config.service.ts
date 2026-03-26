@@ -25,6 +25,23 @@ type LlmEnvShape = ReturnType<typeof loadAppEnv> & {
   LLM_ASSIST_EVIDENCE_REQUIRED: boolean;
   LLM_ASSIST_MIN_EVIDENCE_COUNT: number;
   LLM_ASSIST_FORCE_REVIEW_ON_UNCERTAINTY: boolean;
+  LLM_EXECUTION_MAX_ATTEMPTS: number;
+  LLM_EXECUTION_RETRY_BASE_MS: number;
+  LLM_EXECUTION_RETRY_MAX_MS: number;
+  LLM_EXECUTION_RETRY_JITTER: boolean;
+  LLM_EXECUTION_MAX_IN_FLIGHT: number;
+  LLM_EXECUTION_MAX_QUEUE_DEPTH: number;
+  LLM_EXECUTION_WORKER_CONCURRENCY: number;
+  LLM_EXECUTION_SYNC_BUDGET_MS: number;
+  LLM_EXECUTION_INTERNAL_TOKEN: string;
+  LLM_FALLBACK_ENABLED: boolean;
+  LLM_FALLBACK_MODEL: string;
+  LLM_FALLBACK_ALLOWED_CAPABILITIES: string;
+  LLM_CIRCUIT_BREAKER_ENABLED: boolean;
+  LLM_CIRCUIT_BREAKER_FAILURE_THRESHOLD: number;
+  LLM_CIRCUIT_BREAKER_WINDOW_MS: number;
+  LLM_CIRCUIT_BREAKER_OPEN_MS: number;
+  LLM_CIRCUIT_BREAKER_HALF_OPEN_PROBES: number;
 };
 
 @Injectable()
@@ -101,6 +118,76 @@ export class LlmProviderConfigService {
 
   get forceReviewOnUncertainty(): boolean {
     return this.env.LLM_ASSIST_FORCE_REVIEW_ON_UNCERTAINTY;
+  }
+
+  get executionMaxAttempts(): number {
+    return this.env.LLM_EXECUTION_MAX_ATTEMPTS;
+  }
+
+  get executionRetryBaseMs(): number {
+    return this.env.LLM_EXECUTION_RETRY_BASE_MS;
+  }
+
+  get executionRetryMaxMs(): number {
+    return this.env.LLM_EXECUTION_RETRY_MAX_MS;
+  }
+
+  get executionRetryJitter(): boolean {
+    return this.env.LLM_EXECUTION_RETRY_JITTER;
+  }
+
+  get executionMaxInFlight(): number {
+    return this.env.LLM_EXECUTION_MAX_IN_FLIGHT;
+  }
+
+  get executionMaxQueueDepth(): number {
+    return this.env.LLM_EXECUTION_MAX_QUEUE_DEPTH;
+  }
+
+  get executionWorkerConcurrency(): number {
+    return this.env.LLM_EXECUTION_WORKER_CONCURRENCY;
+  }
+
+  get executionSyncBudgetMs(): number {
+    return this.env.LLM_EXECUTION_SYNC_BUDGET_MS;
+  }
+
+  get executionInternalToken(): string {
+    return this.env.LLM_EXECUTION_INTERNAL_TOKEN;
+  }
+
+  get fallbackEnabled(): boolean {
+    return this.env.LLM_FALLBACK_ENABLED;
+  }
+
+  get fallbackModel(): string {
+    return this.env.LLM_FALLBACK_MODEL;
+  }
+
+  get fallbackAllowedCapabilities(): string[] {
+    return this.env.LLM_FALLBACK_ALLOWED_CAPABILITIES.split(",")
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+  }
+
+  get circuitBreakerEnabled(): boolean {
+    return this.env.LLM_CIRCUIT_BREAKER_ENABLED;
+  }
+
+  get circuitBreakerFailureThreshold(): number {
+    return this.env.LLM_CIRCUIT_BREAKER_FAILURE_THRESHOLD;
+  }
+
+  get circuitBreakerWindowMs(): number {
+    return this.env.LLM_CIRCUIT_BREAKER_WINDOW_MS;
+  }
+
+  get circuitBreakerOpenMs(): number {
+    return this.env.LLM_CIRCUIT_BREAKER_OPEN_MS;
+  }
+
+  get circuitBreakerHalfOpenProbes(): number {
+    return this.env.LLM_CIRCUIT_BREAKER_HALF_OPEN_PROBES;
   }
 
   get modelAlias(): string {

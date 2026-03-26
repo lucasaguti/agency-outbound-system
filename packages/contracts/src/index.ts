@@ -1,5 +1,6 @@
 export const QUEUE_NAMES = {
   SEND_SEQUENCE_STEP: "send-sequence-step",
+  INGESTION_LLM_ASSIST: "ingestion-llm-assist",
   PROCESS_EVENT_WEBHOOK: "process-event-webhook",
   PROCESS_INBOUND_PARSE: "process-inbound-parse",
   CLASSIFY_REPLY: "classify-reply",
@@ -16,6 +17,7 @@ export const JOB_NAMES = {
   ENQUEUE_DAILY_SENDS: "enqueue-daily-sends",
   ENQUEUE_DUE_SEQUENCE_STEPS: "enqueue-due-sequence-steps",
   PROCESS_SEQUENCE_STEP: "process-sequence-step",
+  PROCESS_LLM_ASSIST_EXECUTION: "process-llm-assist-execution",
   ENQUEUE_WEEKLY_REPORTS: "enqueue-weekly-reports",
   REFRESH_CAMPAIGN_STATES: "refresh-campaign-states",
   REACTIVATION_CHECKS: "reactivation-checks"
@@ -28,6 +30,15 @@ export interface ProcessSequenceStepJobData {
   enqueuedAt: string;
   source: "scheduler" | "operator";
   correlationId?: string;
+}
+
+export interface ProcessLlmAssistExecutionJobData {
+  executionId: string;
+  candidateType: "ACCOUNT" | "CONTACT";
+  candidateId: string;
+  enqueuedAt: string;
+  correlationId: string;
+  useFallback?: boolean;
 }
 
 export * from "./sequence-engine";

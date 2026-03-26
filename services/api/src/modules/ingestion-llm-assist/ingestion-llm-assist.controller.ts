@@ -1,5 +1,7 @@
-import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, Headers, Param, Post, Query, UnauthorizedException } from "@nestjs/common";
+import { loadAppEnv } from "@repo/config";
 import { PrincipalTypes } from "../../common/decorators/principal-types.decorator";
+import { Public } from "../../common/decorators/public.decorator";
 import { RequestContext } from "../../common/decorators/request-context.decorator";
 import { TenantScoped } from "../../common/decorators/tenant-scoped.decorator";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
@@ -13,6 +15,8 @@ import { IngestionLlmAssistService } from "./ingestion-llm-assist.service";
 @PrincipalTypes("operator")
 @Controller("ingestion-llm-assist")
 export class IngestionLlmAssistController {
+  private readonly env = loadAppEnv();
+
   constructor(private readonly ingestionLlmAssistService: IngestionLlmAssistService) {}
 
   @Post("account-candidates/:candidateId/run")
@@ -55,6 +59,23 @@ export class IngestionLlmAssistController {
     @RequestContext() context: TenantRequestContext
   ) {
     return this.ingestionLlmAssistService.overrideContactCandidate(candidateId, dto, context);
+  }
+
+  @Get("executions/:executionId")
+  getExecution(@Param("executionId") executionId: string) {
+    return this.ingestionLlmAssistService.getExecution(executionId);
+  }
+
+  @Public()
+  @Post("executions/:executionId/process")
+  processExecution(
+    @Param("executionId") executionId: string,
+    @Headers("x-llm-execution-token") executionToken?: string
+  ) {
+    if (!executionToken || executionToken !== this.env.LLM_EXECUTION_INTERNAL_TOKEN) {
+      throw new UnauthorizedException("invalid_llm_execution_token");
+    }
+    return this.ingestionLlmAssistService.processExecution(executionId);
   }
 }
 

@@ -59,7 +59,27 @@ export const appEnvSchema = z.object({
     LLM_ASSIST_CONTACT_ENABLED: booleanFromString.default(true),
     LLM_ASSIST_EVIDENCE_REQUIRED: booleanFromString.default(true),
     LLM_ASSIST_MIN_EVIDENCE_COUNT: z.coerce.number().int().min(1).max(10).default(1),
-    LLM_ASSIST_FORCE_REVIEW_ON_UNCERTAINTY: booleanFromString.default(true)
+    LLM_ASSIST_FORCE_REVIEW_ON_UNCERTAINTY: booleanFromString.default(true),
+
+    LLM_EXECUTION_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(3),
+    LLM_EXECUTION_RETRY_BASE_MS: z.coerce.number().int().min(100).max(120000).default(2000),
+    LLM_EXECUTION_RETRY_MAX_MS: z.coerce.number().int().min(200).max(300000).default(20000),
+    LLM_EXECUTION_RETRY_JITTER: booleanFromString.default(true),
+    LLM_EXECUTION_MAX_IN_FLIGHT: z.coerce.number().int().min(1).max(100).default(10),
+    LLM_EXECUTION_MAX_QUEUE_DEPTH: z.coerce.number().int().min(1).max(20000).default(1000),
+    LLM_EXECUTION_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(50).default(5),
+    LLM_EXECUTION_SYNC_BUDGET_MS: z.coerce.number().int().min(1000).max(120000).default(5000),
+    LLM_EXECUTION_INTERNAL_TOKEN: z.string().min(1).default("dev-llm-worker-token"),
+
+    LLM_FALLBACK_ENABLED: booleanFromString.default(false),
+    LLM_FALLBACK_MODEL: z.string().min(1).default("gpt-5-mini"),
+    LLM_FALLBACK_ALLOWED_CAPABILITIES: z.string().default("summary,notes"),
+
+    LLM_CIRCUIT_BREAKER_ENABLED: booleanFromString.default(true),
+    LLM_CIRCUIT_BREAKER_FAILURE_THRESHOLD: z.coerce.number().int().min(1).max(100).default(5),
+    LLM_CIRCUIT_BREAKER_WINDOW_MS: z.coerce.number().int().min(1000).max(600000).default(120000),
+    LLM_CIRCUIT_BREAKER_OPEN_MS: z.coerce.number().int().min(1000).max(600000).default(60000),
+    LLM_CIRCUIT_BREAKER_HALF_OPEN_PROBES: z.coerce.number().int().min(1).max(20).default(2)
   });
 
 export type AppEnv = z.infer<typeof appEnvSchema>;

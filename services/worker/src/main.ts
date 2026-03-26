@@ -7,6 +7,7 @@ import {
   computeNextSendAt,
   parseStepDefinitions,
   resolveWaitDaysForStep,
+  type ProcessLlmAssistExecutionJobData,
   type ProcessSequenceStepJobData
 } from "@repo/contracts";
 import {
@@ -55,6 +56,15 @@ const sendSequenceStepQueue = new Queue(QUEUE_NAMES.SEND_SEQUENCE_STEP, {
     },
     removeOnComplete: 100,
     removeOnFail: 200
+  }
+});
+
+const ingestionLlmAssistQueue = new Queue<ProcessLlmAssistExecutionJobData>(QUEUE_NAMES.INGESTION_LLM_ASSIST, {
+  connection,
+  defaultJobOptions: {
+    attempts: 1,
+    removeOnComplete: 200,
+    removeOnFail: 500
   }
 });
 
@@ -123,8 +133,33 @@ const workers = [
     },
     { connection }
   ),
+  new Worker(
+    QUEUE_NAMES.INGESTION_LLM_ASSIST,
+    async (job) => {
+      if (job.name !== JOB_NAMES.PROCESS_LLM_ASSIST_EXECUTION) {
+        log("job_unhandled", {
+          queue: QUEUE_NAMES.INGESTION_LLM_ASSIST,
+          jobName: job.name,
+          jobId: job.id ?? null
+        });
+        return null;
+      }
+
+      const data = job.data as ProcessLlmAssistExecutionJobData;
+      await processLlmAssistExecution(data);
+      return {
+        executionId: data.executionId,
+        candidateType: data.candidateType,
+        candidateId: data.candidateId
+      };
+    },
+    {
+      connection,
+      concurrency: env.LLM_EXECUTION_WORKER_CONCURRENCY
+    }
+  ),
   ...Object.values(QUEUE_NAMES)
-    .filter((queueName) => queueName !== QUEUE_NAMES.SEND_SEQUENCE_STEP)
+    .filter((queueName) => queueName !== QUEUE_NAMES.SEND_SEQUENCE_STEP && queueName !== QUEUE_NAMES.INGESTION_LLM_ASSIST)
     .map(
       (queueName) =>
         new Worker(
@@ -410,6 +445,35 @@ async function processSequenceStep(enrollmentId: string, correlationId?: string)
   }
 }
 
+async function processLlmAssistExecution(data: ProcessLlmAssistExecutionJobData): Promise<void> {
+  const url = `${env.NEXT_PUBLIC_API_BASE_URL}/ingestion-llm-assist/executions/${encodeURIComponent(data.executionId)}/process`;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-llm-execution-token": env.LLM_EXECUTION_INTERNAL_TOKEN,
+      "x-client-request-id": data.correlationId
+    },
+    body: JSON.stringify({
+      candidateType: data.candidateType,
+      candidateId: data.candidateId,
+      enqueuedAt: data.enqueuedAt
+    })
+  });
+
+  if (!response.ok) {
+    const raw = await response.text().catch(() => "");
+    const summary = raw.slice(0, 400);
+    throw new Error(`llm_assist_execution_http_${response.status}:${summary || "empty"}`);
+  }
+
+  log("llm_assist_execution_processed", {
+    executionId: data.executionId,
+    candidateType: data.candidateType,
+    candidateId: data.candidateId
+  });
+}
+
 async function stopEnrollment(
   enrollmentId: string,
   status: SequenceEnrollmentStatus,
@@ -569,6 +633,7 @@ async function shutdown() {
   clearInterval(heartbeatTimer);
   await Promise.all(workers.map((worker) => worker.close()));
   await sendSequenceStepQueue.close();
+  await ingestionLlmAssistQueue.close();
   log("shutdown_complete");
   process.exit(0);
 }

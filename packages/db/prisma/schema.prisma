@@ -385,6 +385,35 @@ enum LlmAssistStatus {
   FAILED
 }
 
+enum LlmAssistExecutionStatus {
+  QUEUED
+  IN_PROGRESS
+  SUCCEEDED
+  REVIEW_REQUIRED
+  FAILED_RETRYABLE
+  FAILED_TERMINAL
+  CANCELLED
+}
+
+enum LlmAssistFailureClass {
+  NONE
+  NETWORK
+  RATE_LIMIT
+  TIMEOUT
+  PROVIDER_5XX
+  PROVIDER_4XX
+  AUTH
+  SCHEMA
+  BUSINESS
+  CIRCUIT_OPEN
+  INTERNAL
+}
+
+enum LlmAssistCandidateType {
+  ACCOUNT
+  CONTACT
+}
+
 model IndustryPlaybook {
   id                   String                     @id @default(cuid())
   name                 String
@@ -984,6 +1013,44 @@ model ContactCandidate {
   @@index([accountId, status])
   @@index([email])
   @@index([llmAssistStatus, status, createdAt])
+}
+
+model LlmAssistExecution {
+  id                   String                  @id @default(cuid())
+  executionId          String                  @unique
+  assistRunId          String
+  candidateType        LlmAssistCandidateType
+  candidateId          String
+  status               LlmAssistExecutionStatus @default(QUEUED)
+  attemptNumber        Int                     @default(0)
+  maxAttempts          Int                     @default(3)
+  provider             String                  @default("openai")
+  modelAlias           String?
+  modelResolved        String?
+  clientRequestId      String?
+  providerRequestId    String?
+  providerResponseId   String?
+  startedAt            DateTime?
+  completedAt          DateTime?
+  latencyMs            Int?
+  failureClass         LlmAssistFailureClass   @default(NONE)
+  failureCode          String?
+  retryEligible        Boolean                 @default(false)
+  nextRetryAt          DateTime?
+  fallbackUsed         Boolean                 @default(false)
+  inputTokens          Int?
+  cachedInputTokens    Int?
+  outputTokens         Int?
+  reasoningTokens      Int?
+  totalTokens          Int?
+  promptVersion        String?
+  reviewRequiredReason String?
+  errorMessageRedacted String?
+  createdAt            DateTime                @default(now())
+  updatedAt            DateTime                @updatedAt
+
+  @@index([candidateType, candidateId, status, createdAt])
+  @@index([status, nextRetryAt])
 }
 
 model Contact {
