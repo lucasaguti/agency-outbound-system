@@ -41,6 +41,9 @@ export default function AdminSurfacePage() {
             <h2 style={{ marginTop: 0 }}>System operations</h2>
             <p style={{ marginTop: 0 }}>Runtime health, preflight execution, recent history, and evidence.</p>
             <Link href="/admin/system">Open system operations</Link>
+            <div style={{ marginTop: 6 }}>
+              <Link href="/admin/llm">Open LLM control plane</Link>
+            </div>
           </article>
 
           <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>

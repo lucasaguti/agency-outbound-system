@@ -40,6 +40,16 @@ type LlmExecutionHealthSnapshot = {
   observedAt: string;
 };
 
+type LlmControlPlaneHealthSnapshot = {
+  status: "ok" | "degraded";
+  runtimeSettingsPresent: boolean;
+  enabled: boolean;
+  mode: string | null;
+  killSwitchEnabled: boolean;
+  details: string;
+  observedAt: string;
+};
+
 type LlmPreflightEnvShape = ReturnType<typeof loadAppEnv> & {
   LLM_MODE: "mock" | "live" | "disabled";
   LLM_ENABLED: boolean;
@@ -73,16 +83,18 @@ export class SystemOperationsService {
     const dependencies = await this.collectDependencyChecks();
     const runtimes = await this.collectRuntimeHealth();
     const llmExecution = await this.collectLlmExecutionHealth();
+    const llmControlPlane = await this.collectLlmControlPlaneHealth();
 
     const dependencyHealthy = dependencies.database.ok && dependencies.redis.ok && dependencies.objectStorage.ok;
     const runtimeHealthy = Object.values(runtimes).every((record) => record.status === "online");
 
     return {
-      status: dependencyHealthy && runtimeHealthy && llmExecution.status === "ok" ? "ok" : "degraded",
+      status: dependencyHealthy && runtimeHealthy && llmExecution.status === "ok" && llmControlPlane.status === "ok" ? "ok" : "degraded",
       service: "api",
       dependencies,
       runtimes,
       llmExecution,
+      llmControlPlane,
       timestamp: new Date().toISOString()
     };
   }
@@ -222,6 +234,7 @@ export class SystemOperationsService {
     const runtimeChecks = await this.collectRuntimeHealth();
     const llmProviderReadiness = this.collectLlmProviderReadiness();
     const llmExecutionHealth = await this.collectLlmExecutionHealth();
+    const llmControlPlaneHealth = await this.collectLlmControlPlaneHealth();
 
     const checks: PreflightCheckResult[] = [
       {
@@ -285,6 +298,13 @@ export class SystemOperationsService {
         status: llmExecutionHealth.status === "ok" ? "passed" : "warn",
         details: llmExecutionHealth.details,
         observedAt: llmExecutionHealth.observedAt
+      },
+      {
+        checkKey: "llm_control_plane_runtime",
+        label: "LLM control-plane runtime settings",
+        status: llmControlPlaneHealth.status === "ok" ? "passed" : "warn",
+        details: llmControlPlaneHealth.details,
+        observedAt: llmControlPlaneHealth.observedAt
       }
     ];
 
@@ -492,6 +512,41 @@ export class SystemOperationsService {
         `circuitState=${circuitState}`,
         `circuitFailuresWindow=${circuitFailureCount}`
       ].join("; "),
+      observedAt
+    };
+  }
+
+  private async collectLlmControlPlaneHealth(): Promise<LlmControlPlaneHealthSnapshot> {
+    const observedAt = new Date().toISOString();
+    const settings = await this.prismaService.client.llmAssistRuntimeSettings.findUnique({
+      where: { id: "default" },
+      select: {
+        enabled: true,
+        mode: true,
+        killSwitchEnabled: true
+      }
+    });
+
+    if (!settings) {
+      return {
+        status: "degraded",
+        runtimeSettingsPresent: false,
+        enabled: false,
+        mode: null,
+        killSwitchEnabled: false,
+        details: "runtime_settings_missing",
+        observedAt
+      };
+    }
+
+    const status: "ok" | "degraded" = settings.killSwitchEnabled ? "degraded" : "ok";
+    return {
+      status,
+      runtimeSettingsPresent: true,
+      enabled: settings.enabled,
+      mode: settings.mode,
+      killSwitchEnabled: settings.killSwitchEnabled,
+      details: `mode=${settings.mode}; enabled=${String(settings.enabled)}; killSwitch=${String(settings.killSwitchEnabled)}`,
       observedAt
     };
   }

@@ -414,6 +414,12 @@ enum LlmAssistCandidateType {
   CONTACT
 }
 
+enum LlmRuntimeMode {
+  disabled
+  mock
+  live
+}
+
 model IndustryPlaybook {
   id                   String                     @id @default(cuid())
   name                 String
@@ -1051,6 +1057,53 @@ model LlmAssistExecution {
 
   @@index([candidateType, candidateId, status, createdAt])
   @@index([status, nextRetryAt])
+}
+
+model LlmAssistRuntimeSettings {
+  id                       String         @id @default("default")
+  enabled                  Boolean        @default(true)
+  mode                     LlmRuntimeMode @default(mock)
+  provider                 String         @default("openai")
+  primaryModelAlias        String?
+  primaryModelResolved     String?
+  fallbackEnabled          Boolean        @default(false)
+  fallbackModel            String?
+  reasoningEffort          String?
+  maxOutputTokens          Int?
+  promptVersion            String?
+  approvedPromptVersions   Json?
+  accountAssistEnabled     Boolean        @default(true)
+  contactAssistEnabled     Boolean        @default(true)
+  forceReviewOnUncertainty Boolean        @default(true)
+  maxInFlight              Int?
+  maxAttempts              Int?
+  dailyBudgetUsd           Float?
+  dailyTokenBudget         Int?
+  perHourRunCap            Int?
+  canaryEnabled            Boolean        @default(false)
+  canaryPercent            Int?
+  allowlistClientIds       Json?
+  allowlistCampaignIds     Json?
+  freezeWrites             Boolean        @default(false)
+  killSwitchEnabled        Boolean        @default(false)
+  updatedBy                String?
+  createdAt                DateTime       @default(now())
+  updatedAt                DateTime       @updatedAt
+}
+
+model LlmAssistRuntimeAuditEvent {
+  id                 String   @id @default(cuid())
+  action             String
+  reason             String?
+  actorPrincipalId   String?
+  actorPrincipalType String?
+  actorRole          String?
+  requestId          String?
+  beforeState        Json?
+  afterState         Json?
+  createdAt          DateTime @default(now())
+
+  @@index([action, createdAt])
 }
 
 model Contact {

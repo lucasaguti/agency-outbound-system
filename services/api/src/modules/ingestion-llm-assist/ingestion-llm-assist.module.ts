@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common";
 import { EventLedgerModule } from "../event-ledger/event-ledger.module";
+import { LlmControlPlaneModule } from "../llm-control-plane/llm-control-plane.module";
 import { IngestionLlmAssistController } from "./ingestion-llm-assist.controller";
 import { IngestionLlmAssistService } from "./ingestion-llm-assist.service";
 import { DisabledLlmAssistAdapter } from "./adapters/disabled-llm-assist.adapter";
@@ -14,7 +15,7 @@ import { LlmAssistGuardrailPolicy } from "./policies/llm-assist-guardrail.policy
 import { RequiredFieldSupportPolicy } from "./policies/required-field-support.policy";
 
 @Module({
-  imports: [EventLedgerModule],
+  imports: [EventLedgerModule, LlmControlPlaneModule],
   controllers: [IngestionLlmAssistController],
   providers: [
     IngestionLlmAssistService,

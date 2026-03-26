@@ -4,7 +4,8 @@ import { SystemOperationsService } from "./system-operations.service";
 
 @Module({
   controllers: [SystemOperationsController],
-  providers: [SystemOperationsService]
+  providers: [SystemOperationsService],
+  exports: [SystemOperationsService]
 })
 export class SystemOperationsModule {}
 

@@ -18,6 +18,7 @@ import {
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { moduleScope } from "../../common/utils/module-scope.util";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
+import { LlmControlPlaneService } from "../llm-control-plane/llm-control-plane.service";
 import { LLM_ASSIST_ADAPTER_TOKEN, type LlmAssistAdapter, type LlmAssistOutput } from "./adapters/llm-assist.adapter";
 import { ListLlmReviewQueueDto } from "./dto/list-llm-review-queue.dto";
 import { ListSendableSummaryDto } from "./dto/list-sendable-summary.dto";
@@ -31,6 +32,7 @@ import { RequiredFieldSupportPolicy } from "./policies/required-field-support.po
 export class IngestionLlmAssistService {
   constructor(
     private readonly eventLedgerService: EventLedgerService,
+    private readonly llmControlPlaneService: LlmControlPlaneService,
     @Inject(LLM_ASSIST_ADAPTER_TOKEN)
     private readonly llmAssistAdapter: LlmAssistAdapter,
     private readonly llmProviderConfigService: LlmProviderConfigService,
@@ -340,6 +342,58 @@ export class IngestionLlmAssistService {
     dto: RunLlmAssistDto,
     context: TenantRequestContext
   ) {
+    const candidateScope =
+      candidateType === "ACCOUNT"
+        ? await prisma.accountCandidate.findUnique({ where: { id: candidateId }, select: { clientId: true, campaignId: true } })
+        : await prisma.contactCandidate.findUnique({ where: { id: candidateId }, select: { clientId: true, campaignId: true } });
+
+    const runtimeGate = await this.llmControlPlaneService.isExecutionAllowed({
+      candidateType,
+      clientId: candidateScope?.clientId,
+      campaignId: candidateScope?.campaignId
+    });
+
+    if (!runtimeGate.allowed) {
+      const blockedExecution = await prisma.llmAssistExecution.create({
+        data: {
+          executionId: randomUUID(),
+          assistRunId: randomUUID(),
+          candidateType: candidateType === "ACCOUNT" ? LlmAssistCandidateType.ACCOUNT : LlmAssistCandidateType.CONTACT,
+          candidateId,
+          status: LlmAssistExecutionStatus.REVIEW_REQUIRED,
+          provider: this.llmProviderConfigService.provider,
+          modelAlias: this.llmProviderConfigService.modelAlias,
+          modelResolved: this.llmProviderConfigService.resolveModel(),
+          clientRequestId: context.requestId ?? randomUUID(),
+          failureClass: LlmAssistFailureClass.BUSINESS,
+          failureCode: runtimeGate.reason ?? "llm_control_plane_gate",
+          reviewRequiredReason: `llm_control_plane_${runtimeGate.reason ?? "blocked"}`,
+          errorMessageRedacted: `llm_control_plane_${runtimeGate.reason ?? "blocked"}`,
+          promptVersion: runtimeGate.settings.promptVersion
+        }
+      });
+
+      await this.markCandidateCircuitBlocked(
+        blockedExecution.candidateType,
+        blockedExecution.candidateId,
+        `llm_control_plane_${runtimeGate.reason ?? "blocked"}`
+      );
+      await this.writeExecutionEvent(blockedExecution.executionId, "execution_control_plane_block", {
+        executionId: blockedExecution.executionId,
+        candidateType,
+        candidateId,
+        reason: runtimeGate.reason ?? "blocked"
+      });
+
+      return {
+        executionId: blockedExecution.executionId,
+        assistRunId: blockedExecution.assistRunId,
+        status: blockedExecution.status,
+        blocked: true,
+        reason: runtimeGate.reason ?? "blocked"
+      };
+    }
+
     const circuitState = await this.evaluateCircuitState();
 
     if (circuitState.state === "OPEN") {
@@ -437,7 +491,7 @@ export class IngestionLlmAssistService {
         modelAlias: this.llmProviderConfigService.modelAlias,
         modelResolved: this.llmProviderConfigService.resolveModel(),
         clientRequestId: context.requestId ?? randomUUID(),
-        promptVersion: this.llmProviderConfigService.promptCacheKey
+        promptVersion: runtimeGate.settings.promptVersion ?? this.llmProviderConfigService.promptCacheKey
       }
     });
 
@@ -814,14 +868,18 @@ export class IngestionLlmAssistService {
     });
   }
 
-  private async markCandidateCircuitBlocked(candidateType: LlmAssistCandidateType, candidateId: string): Promise<void> {
+  private async markCandidateCircuitBlocked(
+    candidateType: LlmAssistCandidateType,
+    candidateId: string,
+    reason = "llm_provider_circuit_open"
+  ): Promise<void> {
     if (candidateType === LlmAssistCandidateType.ACCOUNT) {
       await prisma.accountCandidate.update({
         where: { id: candidateId },
         data: {
           llmAssistStatus: LlmAssistStatus.REVIEW_REQUIRED,
           llmEvidenceSummary: this.toJsonInput({
-            reason: "llm_provider_circuit_open"
+            reason
           })
         }
       });
@@ -833,9 +891,9 @@ export class IngestionLlmAssistService {
       data: {
         llmAssistStatus: LlmAssistStatus.REVIEW_REQUIRED,
         status: ContactCandidateStatus.REVIEW_REQUIRED,
-        reviewReason: "llm_provider_circuit_open",
+        reviewReason: reason,
         llmEvidenceSummary: this.toJsonInput({
-          reason: "llm_provider_circuit_open"
+          reason
         })
       }
     });
