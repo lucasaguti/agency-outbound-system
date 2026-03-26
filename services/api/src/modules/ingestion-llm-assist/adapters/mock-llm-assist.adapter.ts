@@ -1,11 +1,16 @@
 import { Injectable } from "@nestjs/common";
-import { LlmAssistAdapter, type AccountLlmAssistInput, type ContactLlmAssistInput } from "./llm-assist.adapter";
+import {
+  LlmAssistAdapter,
+  type AccountLlmAssistInput,
+  type ContactLlmAssistInput,
+  type LlmAssistOutput
+} from "./llm-assist.adapter";
 
 @Injectable()
 export class MockLlmAssistAdapter extends LlmAssistAdapter {
   readonly adapterName = "mock_llm_assist";
 
-  async runAccountAssist(input: AccountLlmAssistInput) {
+  async runAccountAssist(input: AccountLlmAssistInput): Promise<LlmAssistOutput> {
     const fitScore = this.computeDeterministicScore(`${input.accountName}:${input.geography}:${input.accountType}`);
     return {
       modelName: "mock-llm-v1",
@@ -20,11 +25,19 @@ export class MockLlmAssistAdapter extends LlmAssistAdapter {
         usedFields: ["accountName", "websiteOrDomain", "geography", "accountType", "industrySegment"],
         boundedContext: true
       },
-      recommendationFlags: fitScore >= 0.7 ? ["fit_high"] : ["fit_uncertain"]
+      recommendationFlags: fitScore >= 0.7 ? ["fit_high"] : ["fit_uncertain"],
+      rawOutcome: "SUCCESS",
+      providerMetadata: {
+        provider: "openai",
+        mode: "mock",
+        modelAlias: "mock-llm-v1",
+        modelResolved: "mock-llm-v1",
+        promptVersion: "ingestion-llm-assist-v1"
+      }
     };
   }
 
-  async runContactAssist(input: ContactLlmAssistInput) {
+  async runContactAssist(input: ContactLlmAssistInput): Promise<LlmAssistOutput> {
     const roleBase = input.buyerRoleClassification?.toLowerCase() ?? "unknown";
     const suggestedRoleClassification = roleBase && roleBase !== "unknown" ? roleBase : "influencer";
     const fitScore = this.computeDeterministicScore(
@@ -46,7 +59,15 @@ export class MockLlmAssistAdapter extends LlmAssistAdapter {
         boundedContext: true,
         noFabricationPolicy: true
       },
-      recommendationFlags: fitScore >= 0.7 ? ["fit_high"] : ["fit_uncertain"]
+      recommendationFlags: fitScore >= 0.7 ? ["fit_high"] : ["fit_uncertain"],
+      rawOutcome: "SUCCESS",
+      providerMetadata: {
+        provider: "openai",
+        mode: "mock",
+        modelAlias: "mock-llm-v1",
+        modelResolved: "mock-llm-v1",
+        promptVersion: "ingestion-llm-assist-v1"
+      }
     };
   }
 

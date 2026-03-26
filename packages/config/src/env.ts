@@ -7,34 +7,60 @@ const booleanFromString = z
     return ["1", "true", "yes", "on"].includes(value.toLowerCase());
   });
 
+const llmModeSchema = z.enum(["mock", "live", "disabled"]);
+const llmReasoningEffortSchema = z.enum(["none", "low", "medium", "high", "xhigh"]);
+
 export const appEnvSchema = z.object({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-  APP_ENV: z.enum(["local", "staging", "production"]).default("local"),
+    NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+    APP_ENV: z.enum(["local", "staging", "production"]).default("local"),
 
-  API_PORT: z.coerce.number().int().positive().default(4000),
-  WEB_CONSOLE_PORT: z.coerce.number().int().positive().default(3000),
-  NEXT_PUBLIC_API_BASE_URL: z.string().min(1).default("http://localhost:4000/api"),
+    API_PORT: z.coerce.number().int().positive().default(4000),
+    WEB_CONSOLE_PORT: z.coerce.number().int().positive().default(3000),
+    NEXT_PUBLIC_API_BASE_URL: z.string().min(1).default("http://localhost:4000/api"),
 
-  DATABASE_URL: z.string().min(1),
-  REDIS_URL: z.string().min(1),
+    DATABASE_URL: z.string().min(1),
+    REDIS_URL: z.string().min(1),
 
-  S3_ENDPOINT: z.string().min(1),
-  S3_REGION: z.string().min(1).default("us-east-1"),
-  S3_ACCESS_KEY: z.string().min(1),
-  S3_SECRET_KEY: z.string().min(1),
-  S3_BUCKET: z.string().min(1),
-  S3_FORCE_PATH_STYLE: booleanFromString.default(true),
+    S3_ENDPOINT: z.string().min(1),
+    S3_REGION: z.string().min(1).default("us-east-1"),
+    S3_ACCESS_KEY: z.string().min(1),
+    S3_SECRET_KEY: z.string().min(1),
+    S3_BUCKET: z.string().min(1),
+    S3_FORCE_PATH_STYLE: booleanFromString.default(true),
 
-  SENDGRID_API_KEY: z.string().optional(),
-  SENDGRID_EVENT_WEBHOOK_SIGNING_PUBLIC_KEY: z.string().optional(),
-  SENDGRID_PARSE_WEBHOOK_TOKEN: z.string().optional(),
+    SENDGRID_API_KEY: z.string().optional(),
+    SENDGRID_EVENT_WEBHOOK_SIGNING_PUBLIC_KEY: z.string().optional(),
+    SENDGRID_PARSE_WEBHOOK_TOKEN: z.string().optional(),
 
-  TELEGRAM_BOT_TOKEN: z.string().optional(),
-  TELEGRAM_ALERT_CHAT_ID: z.string().optional(),
+    TELEGRAM_BOT_TOKEN: z.string().optional(),
+    TELEGRAM_ALERT_CHAT_ID: z.string().optional(),
 
-  JWT_SECRET: z.string().min(1).default("dev-jwt-secret-change-me"),
-  JWT_EXPIRES_IN: z.string().min(1).default("8h")
-});
+    JWT_SECRET: z.string().min(1).default("dev-jwt-secret-change-me"),
+    JWT_EXPIRES_IN: z.string().min(1).default("8h"),
+
+    LLM_PROVIDER: z.enum(["openai"]).default("openai"),
+    LLM_ENABLED: booleanFromString.default(true),
+    LLM_MODE: llmModeSchema.default("mock"),
+
+    LLM_OPENAI_API_KEY: z.string().optional(),
+    LLM_OPENAI_BASE_URL: z.string().url().default("https://api.openai.com/v1"),
+    LLM_OPENAI_ORGANIZATION_ID: z.string().optional(),
+    LLM_OPENAI_PROJECT_ID: z.string().optional(),
+    LLM_OPENAI_MODEL: z.string().min(1).default("gpt-5.2"),
+    LLM_OPENAI_MODEL_SNAPSHOT: z.string().optional(),
+    LLM_OPENAI_REASONING_EFFORT: llmReasoningEffortSchema.default("low"),
+    LLM_OPENAI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(64).max(8192).default(1200),
+    LLM_OPENAI_TIMEOUT_MS: z.coerce.number().int().min(5000).max(120000).default(30000),
+    LLM_OPENAI_STORE: booleanFromString.default(false),
+    LLM_OPENAI_USE_SNAPSHOT: booleanFromString.default(false),
+    LLM_OPENAI_PROMPT_CACHE_KEY: z.string().optional(),
+
+    LLM_ASSIST_ACCOUNT_ENABLED: booleanFromString.default(true),
+    LLM_ASSIST_CONTACT_ENABLED: booleanFromString.default(true),
+    LLM_ASSIST_EVIDENCE_REQUIRED: booleanFromString.default(true),
+    LLM_ASSIST_MIN_EVIDENCE_COUNT: z.coerce.number().int().min(1).max(10).default(1),
+    LLM_ASSIST_FORCE_REVIEW_ON_UNCERTAINTY: booleanFromString.default(true)
+  });
 
 export type AppEnv = z.infer<typeof appEnvSchema>;
 

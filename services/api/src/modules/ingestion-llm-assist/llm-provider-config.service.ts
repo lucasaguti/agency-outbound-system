@@ -1,0 +1,134 @@
+import { Injectable } from "@nestjs/common";
+import { loadAppEnv } from "@repo/config";
+
+export type LlmMode = "mock" | "live" | "disabled";
+type LlmReasoningEffort = "none" | "low" | "medium" | "high" | "xhigh";
+
+type LlmEnvShape = ReturnType<typeof loadAppEnv> & {
+  LLM_PROVIDER: "openai";
+  LLM_ENABLED: boolean;
+  LLM_MODE: LlmMode;
+  LLM_OPENAI_API_KEY?: string;
+  LLM_OPENAI_BASE_URL: string;
+  LLM_OPENAI_ORGANIZATION_ID?: string;
+  LLM_OPENAI_PROJECT_ID?: string;
+  LLM_OPENAI_MODEL: string;
+  LLM_OPENAI_MODEL_SNAPSHOT?: string;
+  LLM_OPENAI_REASONING_EFFORT: LlmReasoningEffort;
+  LLM_OPENAI_MAX_OUTPUT_TOKENS: number;
+  LLM_OPENAI_TIMEOUT_MS: number;
+  LLM_OPENAI_STORE: boolean;
+  LLM_OPENAI_USE_SNAPSHOT: boolean;
+  LLM_OPENAI_PROMPT_CACHE_KEY?: string;
+  LLM_ASSIST_ACCOUNT_ENABLED: boolean;
+  LLM_ASSIST_CONTACT_ENABLED: boolean;
+  LLM_ASSIST_EVIDENCE_REQUIRED: boolean;
+  LLM_ASSIST_MIN_EVIDENCE_COUNT: number;
+  LLM_ASSIST_FORCE_REVIEW_ON_UNCERTAINTY: boolean;
+};
+
+@Injectable()
+export class LlmProviderConfigService {
+  private readonly env = loadAppEnv() as LlmEnvShape;
+
+  get mode(): LlmMode {
+    return this.env.LLM_MODE;
+  }
+
+  get enabled(): boolean {
+    return this.env.LLM_ENABLED;
+  }
+
+  get provider(): "openai" {
+    return this.env.LLM_PROVIDER;
+  }
+
+  get openAiApiKey(): string | undefined {
+    const key = this.env.LLM_OPENAI_API_KEY?.trim();
+    return key && key.length > 0 ? key : undefined;
+  }
+
+  get openAiBaseUrl(): string {
+    return this.env.LLM_OPENAI_BASE_URL;
+  }
+
+  get openAiOrganizationId(): string | undefined {
+    const value = this.env.LLM_OPENAI_ORGANIZATION_ID?.trim();
+    return value && value.length > 0 ? value : undefined;
+  }
+
+  get openAiProjectId(): string | undefined {
+    const value = this.env.LLM_OPENAI_PROJECT_ID?.trim();
+    return value && value.length > 0 ? value : undefined;
+  }
+
+  get reasoningEffort(): LlmReasoningEffort {
+    return this.env.LLM_OPENAI_REASONING_EFFORT;
+  }
+
+  get maxOutputTokens(): number {
+    return this.env.LLM_OPENAI_MAX_OUTPUT_TOKENS;
+  }
+
+  get timeoutMs(): number {
+    return this.env.LLM_OPENAI_TIMEOUT_MS;
+  }
+
+  get storeResponses(): boolean {
+    return this.env.LLM_OPENAI_STORE;
+  }
+
+  get promptCacheKey(): string | undefined {
+    const value = this.env.LLM_OPENAI_PROMPT_CACHE_KEY?.trim();
+    return value && value.length > 0 ? value : undefined;
+  }
+
+  get accountAssistEnabled(): boolean {
+    return this.env.LLM_ASSIST_ACCOUNT_ENABLED;
+  }
+
+  get contactAssistEnabled(): boolean {
+    return this.env.LLM_ASSIST_CONTACT_ENABLED;
+  }
+
+  get evidenceRequired(): boolean {
+    return this.env.LLM_ASSIST_EVIDENCE_REQUIRED;
+  }
+
+  get minEvidenceCount(): number {
+    return this.env.LLM_ASSIST_MIN_EVIDENCE_COUNT;
+  }
+
+  get forceReviewOnUncertainty(): boolean {
+    return this.env.LLM_ASSIST_FORCE_REVIEW_ON_UNCERTAINTY;
+  }
+
+  get modelAlias(): string {
+    return this.env.LLM_OPENAI_MODEL;
+  }
+
+  resolveModel(): string {
+    if (this.env.LLM_OPENAI_USE_SNAPSHOT && this.env.LLM_OPENAI_MODEL_SNAPSHOT?.trim()) {
+      return this.env.LLM_OPENAI_MODEL_SNAPSHOT.trim();
+    }
+    return this.env.LLM_OPENAI_MODEL;
+  }
+
+  validateLiveConfiguration(): { ok: boolean; reasons: string[] } {
+    const reasons: string[] = [];
+    if (!this.enabled) {
+      reasons.push("llm_disabled");
+    }
+    if (this.mode !== "live") {
+      reasons.push("llm_mode_not_live");
+    }
+    if (!this.openAiApiKey) {
+      reasons.push("missing_openai_api_key");
+    }
+    if (!this.modelAlias.trim()) {
+      reasons.push("missing_openai_model_alias");
+    }
+    return { ok: reasons.length === 0, reasons };
+  }
+}
+

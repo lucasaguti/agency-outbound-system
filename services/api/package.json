@@ -23,6 +23,7 @@
     "class-validator": "latest",
     "ioredis": "latest",
     "jsonwebtoken": "latest",
+    "openai": "latest",
     "reflect-metadata": "latest",
     "rxjs": "latest"
   },

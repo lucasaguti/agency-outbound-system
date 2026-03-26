@@ -27,6 +27,7 @@
     "step29:llm-assist-provenance-aware-scoring-and-exception-review-smoke": "node scripts/step29-llm-assist-provenance-aware-scoring-and-exception-review-smoke.js",
     "step30:operator-led-candidate-ingestion-console-smoke": "node scripts/step30-operator-led-candidate-ingestion-console-smoke.js",
     "step30:operator-led-candidate-ingestion-console-ui-smoke": "node scripts/step30-operator-led-candidate-ingestion-console-ui-smoke.js",
+    "step31:openai-provider-wiring-and-runtime-configuration-smoke": "node scripts/step31-openai-provider-wiring-and-runtime-configuration-smoke.js",
     "typecheck": "turbo typecheck",
     "lint": "turbo lint",
     "clean": "turbo clean && rimraf node_modules",

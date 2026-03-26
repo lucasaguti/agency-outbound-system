@@ -1,9 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { ContactCandidateStatus, LlmAssistStatus, prisma, type Prisma } from "@repo/db";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { moduleScope } from "../../common/utils/module-scope.util";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
-import { MockLlmAssistAdapter } from "./adapters/mock-llm-assist.adapter";
+import { LLM_ASSIST_ADAPTER_TOKEN, type LlmAssistAdapter, type LlmAssistOutput } from "./adapters/llm-assist.adapter";
 import { ListLlmReviewQueueDto } from "./dto/list-llm-review-queue.dto";
 import { ListSendableSummaryDto } from "./dto/list-sendable-summary.dto";
 import { OverrideLlmAssistDto } from "./dto/override-llm-assist.dto";
@@ -15,7 +15,8 @@ import { RequiredFieldSupportPolicy } from "./policies/required-field-support.po
 export class IngestionLlmAssistService {
   constructor(
     private readonly eventLedgerService: EventLedgerService,
-    private readonly mockLlmAssistAdapter: MockLlmAssistAdapter,
+    @Inject(LLM_ASSIST_ADAPTER_TOKEN)
+    private readonly llmAssistAdapter: LlmAssistAdapter,
     private readonly requiredFieldSupportPolicy: RequiredFieldSupportPolicy,
     private readonly llmAssistGuardrailPolicy: LlmAssistGuardrailPolicy
   ) {}
@@ -32,7 +33,7 @@ export class IngestionLlmAssistService {
     });
 
     try {
-      const output = await this.mockLlmAssistAdapter.runAccountAssist({
+      const output = await this.llmAssistAdapter.runAccountAssist({
         candidateId: candidate.id,
         accountName: candidate.accountName,
         websiteOrDomain: candidate.websiteOrDomain,
@@ -55,7 +56,7 @@ export class IngestionLlmAssistService {
           llmSummary: output.summary,
           llmPersonalizationNotes: this.toJsonInput({ notes: output.personalizationNotes }),
           llmAssistStatus: guardrail.status === "COMPLETED" ? LlmAssistStatus.COMPLETED : LlmAssistStatus.REVIEW_REQUIRED,
-          llmEvidenceSummary: this.toJsonInput(output.evidenceSummary),
+          llmEvidenceSummary: this.toJsonInput(this.buildEvidenceSummary(output)),
           llmModelName: output.modelName,
           llmGeneratedAt: new Date()
         }
@@ -69,7 +70,9 @@ export class IngestionLlmAssistService {
         {
           candidateId,
           reason: guardrail.reason,
-          fitScore: output.fitScore
+          fitScore: output.fitScore,
+          rawOutcome: output.rawOutcome,
+          providerMetadata: output.providerMetadata
         }
       );
 
@@ -104,7 +107,7 @@ export class IngestionLlmAssistService {
     });
 
     try {
-      const output = await this.mockLlmAssistAdapter.runContactAssist({
+      const output = await this.llmAssistAdapter.runContactAssist({
         candidateId: candidate.id,
         firstName: candidate.firstName,
         lastName: candidate.lastName,
@@ -144,7 +147,7 @@ export class IngestionLlmAssistService {
           llmSummary: output.summary,
           llmPersonalizationNotes: this.toJsonInput({ notes: output.personalizationNotes }),
           llmAssistStatus,
-          llmEvidenceSummary: this.toJsonInput(output.evidenceSummary),
+          llmEvidenceSummary: this.toJsonInput(this.buildEvidenceSummary(output)),
           llmModelName: output.modelName,
           llmGeneratedAt: new Date(),
           requiredFieldSupportStatus: support.status,
@@ -172,7 +175,9 @@ export class IngestionLlmAssistService {
           supportStatus: support.status,
           guardrailStatus: guardrail.status,
           reason: support.reason ?? guardrail.reason,
-          fitScore: output.fitScore
+          fitScore: output.fitScore,
+          rawOutcome: output.rawOutcome,
+          providerMetadata: output.providerMetadata
         }
       );
 
@@ -387,6 +392,14 @@ export class IngestionLlmAssistService {
       return undefined;
     }
     return value as Prisma.InputJsonValue;
+  }
+
+  private buildEvidenceSummary(output: LlmAssistOutput): Record<string, unknown> {
+    return {
+      ...(output.evidenceSummary ?? {}),
+      rawOutcome: output.rawOutcome ?? null,
+      providerMetadata: output.providerMetadata ?? {}
+    };
   }
 }
 

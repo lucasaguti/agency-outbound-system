@@ -23,9 +23,17 @@ type RuntimeHealthRecord = {
   staleAfterMs: number;
 };
 
+type LlmPreflightEnvShape = ReturnType<typeof loadAppEnv> & {
+  LLM_MODE: "mock" | "live" | "disabled";
+  LLM_ENABLED: boolean;
+  LLM_OPENAI_MODEL: string;
+  LLM_OPENAI_TIMEOUT_MS: number;
+  LLM_OPENAI_API_KEY?: string;
+};
+
 @Injectable()
 export class SystemOperationsService {
-  private readonly env = loadAppEnv();
+  private readonly env = loadAppEnv() as LlmPreflightEnvShape;
   private readonly runtimeStaleAfterMs = 15 * 60 * 1000;
 
   constructor(
@@ -182,6 +190,7 @@ export class SystemOperationsService {
   private async executePreflightChecks(): Promise<PreflightCheckResult[]> {
     const dependencyChecks = await this.collectDependencyChecks();
     const runtimeChecks = await this.collectRuntimeHealth();
+    const llmProviderReadiness = this.collectLlmProviderReadiness();
 
     const checks: PreflightCheckResult[] = [
       {
@@ -231,10 +240,58 @@ export class SystemOperationsService {
             ? `scheduler last heartbeat at ${runtimeChecks.scheduler.lastSeenAt}`
             : "scheduler heartbeat not observed yet",
         observedAt: new Date().toISOString()
+      },
+      {
+        checkKey: "llm_provider_readiness",
+        label: "LLM provider readiness",
+        status: llmProviderReadiness.ok ? "passed" : "warn",
+        details: llmProviderReadiness.details,
+        observedAt: new Date().toISOString()
       }
     ];
 
     return checks;
+  }
+
+  private collectLlmProviderReadiness(): { ok: boolean; details: string } {
+    const mode = this.env.LLM_MODE;
+    const enabled = this.env.LLM_ENABLED;
+    const model = this.env.LLM_OPENAI_MODEL?.trim();
+    const timeoutMs = this.env.LLM_OPENAI_TIMEOUT_MS;
+
+    if (!enabled || mode === "disabled") {
+      return {
+        ok: true,
+        details: `llm disabled (mode=${mode}, enabled=${String(enabled)})`
+      };
+    }
+
+    if (mode === "mock") {
+      return {
+        ok: true,
+        details: `llm mock mode active (modelAlias=${model || "unset"})`
+      };
+    }
+
+    const reasons: string[] = [];
+    const apiKey = this.env.LLM_OPENAI_API_KEY?.trim();
+    if (!apiKey) {
+      reasons.push("missing_openai_api_key");
+    }
+    if (!model) {
+      reasons.push("missing_openai_model");
+    }
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      reasons.push("invalid_openai_timeout");
+    }
+
+    return {
+      ok: reasons.length === 0,
+      details:
+        reasons.length === 0
+          ? `live mode ready (modelAlias=${model}, timeoutMs=${timeoutMs})`
+          : `live mode degraded (${reasons.join(",")})`
+    };
   }
 
   private deriveRunStatus(checks: PreflightCheckResult[]): PreflightRunStatus {
