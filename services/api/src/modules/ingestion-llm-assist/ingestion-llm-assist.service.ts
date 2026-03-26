@@ -5,6 +5,7 @@ import { moduleScope } from "../../common/utils/module-scope.util";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
 import { MockLlmAssistAdapter } from "./adapters/mock-llm-assist.adapter";
 import { ListLlmReviewQueueDto } from "./dto/list-llm-review-queue.dto";
+import { ListSendableSummaryDto } from "./dto/list-sendable-summary.dto";
 import { OverrideLlmAssistDto } from "./dto/override-llm-assist.dto";
 import { RunLlmAssistDto } from "./dto/run-llm-assist.dto";
 import { LlmAssistGuardrailPolicy } from "./policies/llm-assist-guardrail.policy";
@@ -211,6 +212,48 @@ export class IngestionLlmAssistService {
       orderBy: [{ updatedAt: "desc" }],
       take: limit
     });
+  }
+
+  async listSendableSummary(input: ListSendableSummaryDto) {
+    const limit = typeof input.limit === "number" ? Math.min(Math.max(input.limit, 1), 300) : 150;
+    const contacts = await prisma.contact.findMany({
+      where: {
+        sendableStatus: "SENDABLE",
+        ...(input.clientId ? { clientId: input.clientId } : {}),
+        ...(input.campaignId
+          ? {
+              OR: [
+                { handoffs: { some: { campaignId: input.campaignId } } },
+                { sequenceEnrollments: { some: { campaignId: input.campaignId } } }
+              ]
+            }
+          : {})
+      },
+      include: {
+        account: true,
+        client: true,
+        _count: {
+          select: {
+            sequenceEnrollments: true,
+            handoffs: true,
+            threads: true
+          }
+        }
+      },
+      orderBy: [{ updatedAt: "desc" }],
+      take: limit
+    });
+
+    return {
+      summary: {
+        totalSendable: contacts.length,
+        byClient: contacts.reduce<Record<string, number>>((acc, contact) => {
+          acc[contact.clientId] = (acc[contact.clientId] ?? 0) + 1;
+          return acc;
+        }, {})
+      },
+      contacts
+    };
   }
 
   async getContactCandidateMergedView(candidateId: string) {

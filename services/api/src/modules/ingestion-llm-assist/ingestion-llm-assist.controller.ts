@@ -5,6 +5,7 @@ import { TenantScoped } from "../../common/decorators/tenant-scoped.decorator";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { OverrideLlmAssistDto } from "./dto/override-llm-assist.dto";
 import { ListLlmReviewQueueDto } from "./dto/list-llm-review-queue.dto";
+import { ListSendableSummaryDto } from "./dto/list-sendable-summary.dto";
 import { RunLlmAssistDto } from "./dto/run-llm-assist.dto";
 import { IngestionLlmAssistService } from "./ingestion-llm-assist.service";
 
@@ -40,6 +41,11 @@ export class IngestionLlmAssistController {
   @Get("contact-candidates/review-queue")
   listReviewQueue(@Query() query: ListLlmReviewQueueDto) {
     return this.ingestionLlmAssistService.listReviewQueue(query);
+  }
+
+  @Get("sendable-summary")
+  listSendableSummary(@Query() query: ListSendableSummaryDto) {
+    return this.ingestionLlmAssistService.listSendableSummary(query);
   }
 
   @Post("contact-candidates/:candidateId/override")

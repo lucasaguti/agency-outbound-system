@@ -61,6 +61,16 @@ export default function AdminSurfacePage() {
               <Link href="/admin/ingestion-exceptions">Open LLM exception queue</Link>
             </div>
           </article>
+
+          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
+            <h2 style={{ marginTop: 0 }}>Operator-led ingestion</h2>
+            <p style={{ marginTop: 0 }}>Start and review account/contact ingestion, then inspect final sendable summary.</p>
+            <div style={{ display: "grid", gap: 6 }}>
+              <Link href="/admin/ingestion/account-runs">Open account ingestion runs</Link>
+              <Link href="/admin/ingestion/contact-runs">Open contact discovery runs</Link>
+              <Link href="/admin/ingestion/sendable-summary">Open sendable summary</Link>
+            </div>
+          </article>
         </div>
       </section>
     </SurfaceGuard>

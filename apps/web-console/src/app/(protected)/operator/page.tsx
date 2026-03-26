@@ -42,6 +42,14 @@ export default function OperatorSurfacePage() {
         </div>
 
         <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 14, background: "#ffffff", display: "grid", gap: 8 }}>
+          <strong>Ingestion control plane</strong>
+          <Link href="/operator/ingestion/account-runs">Account ingestion runs</Link>
+          <Link href="/operator/ingestion/contact-runs">Contact discovery runs</Link>
+          <Link href="/operator/ingestion/sendable-summary">Sendable summary</Link>
+          <small>Run account/contact ingestion flow and inspect final sendable candidates.</small>
+        </div>
+
+        <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 14, background: "#ffffff", display: "grid", gap: 8 }}>
           <Link href="/operator/ingestion-exceptions">Open LLM exception queue</Link>
           <small>Review LLM-assist review-required candidates with evidence-backed allow/deny controls.</small>
         </div>

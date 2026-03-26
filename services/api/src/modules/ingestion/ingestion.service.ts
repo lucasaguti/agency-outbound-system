@@ -439,6 +439,22 @@ export class IngestionService {
     });
   }
 
+  async getCandidate(candidateId: string) {
+    const candidate = await prisma.accountCandidate.findUnique({
+      where: { id: candidateId },
+      include: {
+        ingestionRun: true,
+        sourceExecution: true,
+        linkedAccount: true,
+        campaign: true
+      }
+    });
+    if (!candidate) {
+      throw new NotFoundException("Account candidate not found");
+    }
+    return candidate;
+  }
+
   private resolvePrimaryAdapter(sourceName: string) {
     if (sourceName === this.mockPrimaryAccountSourceAdapter.sourceName) {
       return this.mockPrimaryAccountSourceAdapter;

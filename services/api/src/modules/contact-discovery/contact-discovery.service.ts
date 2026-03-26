@@ -442,6 +442,22 @@ export class ContactDiscoveryService {
     });
   }
 
+  async getCandidate(candidateId: string) {
+    const candidate = await prisma.contactCandidate.findUnique({
+      where: { id: candidateId },
+      include: {
+        contactDiscoveryRun: true,
+        account: true,
+        campaign: true,
+        linkedContact: true
+      }
+    });
+    if (!candidate) {
+      throw new NotFoundException("Contact candidate not found");
+    }
+    return candidate;
+  }
+
   async reviewCandidate(candidateId: string, dto: ReviewContactCandidateDto, context: TenantRequestContext) {
     const candidate = await prisma.contactCandidate.findUnique({
       where: { id: candidateId },

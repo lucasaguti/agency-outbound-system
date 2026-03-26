@@ -33,5 +33,10 @@ export class IngestionController {
   listCandidates(@Param("runId") runId: string, @Query() query: ListAccountCandidatesDto) {
     return this.ingestionService.listCandidates(runId, query);
   }
+
+  @Get("account-candidates/:candidateId")
+  getCandidate(@Param("candidateId") candidateId: string) {
+    return this.ingestionService.getCandidate(candidateId);
+  }
 }
 

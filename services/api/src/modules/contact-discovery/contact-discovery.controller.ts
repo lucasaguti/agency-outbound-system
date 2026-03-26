@@ -35,6 +35,11 @@ export class ContactDiscoveryController {
     return this.contactDiscoveryService.listCandidates(runId, query);
   }
 
+  @Get("candidates/:candidateId")
+  getCandidate(@Param("candidateId") candidateId: string) {
+    return this.contactDiscoveryService.getCandidate(candidateId);
+  }
+
   @Post("candidates/:candidateId/review")
   reviewCandidate(
     @Param("candidateId") candidateId: string,
