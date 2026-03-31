@@ -176,3 +176,9 @@ Close each operating cycle with shared visibility on outcomes and next actions.
 - Launch, reply handling, handoff, and incident pathways are acknowledged and documented.
 - Weekly closeout is completed with report artifacts and explicit next-step decisions.
 
+## Runtime access boundary (Step 35)
+
+Client principals do not have access to the system runtime operations endpoints (`/system/*`) or admin LLM control-plane mutation endpoints (`/admin/llm-assist/*`).
+
+Operational preflight execution and runtime health review are performed by operator/admin roles. Clients receive status and evidence through operator/admin communications and weekly reporting artifacts.
+

@@ -79,6 +79,7 @@ type LlmPreflightEnvShape = ReturnType<typeof loadAppEnv> & {
   LLM_CIRCUIT_BREAKER_WINDOW_MS: number;
   LLM_CIRCUIT_BREAKER_OPEN_MS: number;
   WEEKLY_REPORT_STALE_THRESHOLD_HOURS: number;
+  PREFLIGHT_STALE_THRESHOLD_HOURS: number;
 };
 
 @Injectable()
@@ -107,6 +108,7 @@ export class SystemOperationsService {
     const llmExecution = await this.collectLlmExecutionHealth();
     const llmControlPlane = await this.collectLlmControlPlaneHealth();
     const weeklyReports = await this.collectWeeklyReportHealth();
+    const preflightFreshness = await this.getPreflightFreshness();
 
     const dependencyHealthy = dependencies.database.ok && dependencies.redis.ok && dependencies.objectStorage.ok;
     const runtimeHealthy = Object.values(runtimes).every((record) => record.status === "online");
@@ -117,7 +119,8 @@ export class SystemOperationsService {
         runtimeHealthy &&
         llmExecution.status === "ok" &&
         llmControlPlane.status === "ok" &&
-        weeklyReports.status === "ok"
+        weeklyReports.status === "ok" &&
+        !preflightFreshness.stale
           ? "ok"
           : "degraded",
       service: "api",
@@ -126,6 +129,7 @@ export class SystemOperationsService {
       llmExecution,
       llmControlPlane,
       weeklyReports,
+      preflightFreshness,
       timestamp: new Date().toISOString()
     };
   }
@@ -136,9 +140,14 @@ export class SystemOperationsService {
 
     await this.writePreflightEvent(runId, "system.preflight.run_started", {
       runId,
-      requestedBy: context.principalId ?? null,
+      executedByUserId: context.principalId ?? null,
+      executedByEmail: context.principalEmail ?? null,
       principalType: context.principalType ?? null,
       role: context.role ?? null,
+      requestedFromSurface: context.requestedFromSurface ?? "unknown",
+      ipAddress: context.ipAddress ?? null,
+      userAgent: context.userAgent ?? null,
+      environment: this.env.APP_ENV,
       requestId: context.requestId ?? null,
       startedAt
     });
@@ -159,7 +168,17 @@ export class SystemOperationsService {
       status,
       startedAt,
       completedAt,
+      executedByUserId: context.principalId ?? null,
+      executedByEmail: context.principalEmail ?? null,
+      principalType: context.principalType ?? null,
+      role: context.role ?? null,
+      requestedFromSurface: context.requestedFromSurface ?? "unknown",
+      ipAddress: context.ipAddress ?? null,
+      userAgent: context.userAgent ?? null,
+      environment: this.env.APP_ENV,
       requestId: context.requestId ?? null,
+      warningCount: checks.filter((check) => check.status === "warn").length,
+      failureCount: checks.filter((check) => check.status === "failed").length,
       checks
     });
 
@@ -179,6 +198,25 @@ export class SystemOperationsService {
       return null;
     }
     return this.getPreflightDetail(latest.runId);
+  }
+
+  async getPreflightFreshness() {
+    const latest = await this.getLatestPreflight();
+    const thresholdHours = this.env.PREFLIGHT_STALE_THRESHOLD_HOURS;
+    const thresholdMs = thresholdHours * 60 * 60 * 1000;
+    const completedAt = latest?.completedAt ? new Date(latest.completedAt).getTime() : null;
+    const stale = !completedAt || Date.now() - completedAt > thresholdMs;
+
+    return {
+      status: stale ? "warn" : "ok",
+      stale,
+      thresholdHours,
+      latestCompletedAt: latest?.completedAt ?? null,
+      latestRunId: latest?.runId ?? null,
+      details: stale
+        ? `latest preflight is stale (thresholdHours=${thresholdHours})`
+        : `latest preflight within threshold (thresholdHours=${thresholdHours})`
+    };
   }
 
   async getPreflightHistory(limit = 20) {
@@ -206,7 +244,14 @@ export class SystemOperationsService {
         status: this.readString(payload.status) ?? "failed",
         startedAt: this.readString(payload.startedAt) ?? entry.timestamp.toISOString(),
         completedAt: this.readString(payload.completedAt) ?? entry.timestamp.toISOString(),
+        executedByUserId: this.readString(payload.executedByUserId) ?? null,
+        executedByEmail: this.readString(payload.executedByEmail) ?? null,
+        executedByRole: this.readString(payload.role) ?? null,
+        principalType: this.readString(payload.principalType) ?? null,
+        requestedFromSurface: this.readString(payload.requestedFromSurface) ?? "unknown",
         requestId: this.readString(payload.requestId) ?? null,
+        warningCount: Number(payload.warningCount ?? 0),
+        failureCount: Number(payload.failureCount ?? 0),
         checksCount: Array.isArray(payload.checks) ? payload.checks.length : 0
       };
     });
@@ -249,6 +294,13 @@ export class SystemOperationsService {
       status: (this.readString(completionPayload.status) ?? this.deriveRunStatus(checks)) as PreflightRunStatus,
       startedAt: started?.timestamp.toISOString() ?? null,
       completedAt: completed?.timestamp.toISOString() ?? null,
+      executedByUserId: this.readString(completionPayload.executedByUserId) ?? null,
+      executedByEmail: this.readString(completionPayload.executedByEmail) ?? null,
+      executedByRole: this.readString(completionPayload.role) ?? null,
+      principalType: this.readString(completionPayload.principalType) ?? null,
+      requestedFromSurface: this.readString(completionPayload.requestedFromSurface) ?? "unknown",
+      warningCount: Number(completionPayload.warningCount ?? checks.filter((check) => check.status === "warn").length),
+      failureCount: Number(completionPayload.failureCount ?? checks.filter((check) => check.status === "failed").length),
       requestId: this.readString(completionPayload.requestId) ?? null,
       checks,
       evidence: events.map((entry) => ({

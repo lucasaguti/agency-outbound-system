@@ -32,6 +32,8 @@
     "step33:llm-control-plane-runtime-admin-controls-and-production-verification-smoke": "node scripts/step33-llm-control-plane-runtime-admin-controls-and-production-verification-smoke.js",
     "step34:weekly-report-async-smoke": "node scripts/step34-weekly-report-async-smoke.js",
     "step34:weekly-report-replay-smoke": "node scripts/step34-weekly-report-replay-smoke.js",
+    "step35:preflight-rbac-test": "node scripts/step35-preflight-rbac-test.js",
+    "step35:system-ops-auth-regression": "node scripts/step35-system-ops-auth-regression.js",
     "typecheck": "turbo typecheck",
     "lint": "turbo lint",
     "clean": "turbo clean && rimraf node_modules",

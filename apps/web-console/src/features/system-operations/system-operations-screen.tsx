@@ -9,6 +9,7 @@ import { PreflightRunPanel } from "@/components/system-operations/preflight-run-
 import { RuntimeStatusGrid } from "@/components/system-operations/runtime-status-grid";
 import {
   createSystemOperationsApi,
+  type PreflightFreshness,
   type PreflightRunDetail,
   type PreflightRunHistoryRecord,
   type SystemHealthSnapshot
@@ -22,6 +23,7 @@ export function SystemOperationsScreen({ surface }: { surface: "admin" | "operat
   const [health, setHealth] = useState<SystemHealthSnapshot | null>(null);
   const [history, setHistory] = useState<PreflightRunHistoryRecord[]>([]);
   const [selectedRun, setSelectedRun] = useState<PreflightRunDetail | null>(null);
+  const [freshness, setFreshness] = useState<PreflightFreshness | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
@@ -37,9 +39,12 @@ export function SystemOperationsScreen({ surface }: { surface: "admin" | "operat
         systemApi.getLatestPreflight()
       ]);
 
+      const freshnessResult = await systemApi.getPreflightFreshness();
+
       setHealth(healthSnapshot);
       setHistory(preflightHistory);
       setSelectedRun(latest);
+      setFreshness(freshnessResult);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load system operations data");
     } finally {
@@ -102,6 +107,17 @@ export function SystemOperationsScreen({ surface }: { surface: "admin" | "operat
       <DependencyStatusCards health={health} />
       <RuntimeStatusGrid health={health} />
       <PreflightRunPanel latest={selectedRun} running={running} runError={runError} onRun={() => void runPreflight()} />
+      {freshness ? (
+        <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 6 }}>
+          <strong>Preflight freshness</strong>
+          <small>Status: {freshness.status}</small>
+          <small>Stale: {freshness.stale ? "yes" : "no"}</small>
+          <small>Threshold hours: {freshness.thresholdHours}</small>
+          <small>Latest completed: {freshness.latestCompletedAt ?? "none"}</small>
+          <small>Latest run: {freshness.latestRunId ?? "none"}</small>
+          <small>{freshness.details}</small>
+        </article>
+      ) : null}
       <PreflightHistoryTable rows={history} selectedRunId={selectedRun?.runId ?? null} onSelectRun={(runId) => void selectRun(runId)} />
       <PreflightChecklistResults run={selectedRun} />
       <PreflightEvidenceTimeline run={selectedRun} />

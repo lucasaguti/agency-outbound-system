@@ -73,6 +73,7 @@ export const appEnvSchema = z.object({
 
     WEEKLY_REPORT_INTERNAL_TOKEN: z.string().min(1).default("dev-weekly-report-worker-token"),
     WEEKLY_REPORT_STALE_THRESHOLD_HOURS: z.coerce.number().int().min(24).max(24 * 30).default(196),
+    PREFLIGHT_STALE_THRESHOLD_HOURS: z.coerce.number().int().min(1).max(24 * 30).default(24),
 
     LLM_FALLBACK_ENABLED: booleanFromString.default(false),
     LLM_FALLBACK_MODEL: z.string().min(1).default("gpt-5-mini"),

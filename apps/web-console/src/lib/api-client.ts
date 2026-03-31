@@ -34,11 +34,27 @@ export function createApiRequest(getToken?: () => string | null, onUnauthorized?
 
     let response: Response;
     try {
+      const routeSurface =
+        typeof window !== "undefined"
+          ? window.location.pathname.startsWith("/admin")
+            ? "admin"
+            : window.location.pathname.startsWith("/operator")
+              ? "operator"
+              : undefined
+          : undefined;
+
+      const inferredSurface =
+        path.startsWith("/admin/") || path.startsWith("/admin")
+          ? "admin"
+          : path.startsWith("/operator/") || path.startsWith("/operator")
+            ? "operator"
+            : routeSurface;
       response = await fetch(`${API_BASE_URL}${path}`, {
         method: options?.method ?? "GET",
         headers: {
           "Content-Type": "application/json",
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(inferredSurface ? { "x-console-surface": inferredSurface } : {}),
           ...(options?.headers ?? {})
         },
         body: options?.body ? JSON.stringify(options.body) : undefined,

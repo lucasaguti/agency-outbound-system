@@ -48,6 +48,13 @@ export type PreflightRunDetail = {
   status: PreflightRunStatus;
   startedAt: string | null;
   completedAt: string | null;
+  executedByUserId?: string | null;
+  executedByEmail?: string | null;
+  executedByRole?: string | null;
+  principalType?: string | null;
+  requestedFromSurface?: "admin" | "operator" | "unknown" | string;
+  warningCount?: number;
+  failureCount?: number;
   requestId: string | null;
   checks: PreflightCheckResult[];
   evidence: Array<{
@@ -64,8 +71,24 @@ export type PreflightRunHistoryRecord = {
   status: PreflightRunStatus;
   startedAt: string;
   completedAt: string;
+  executedByUserId?: string | null;
+  executedByEmail?: string | null;
+  executedByRole?: string | null;
+  principalType?: string | null;
+  requestedFromSurface?: "admin" | "operator" | "unknown" | string;
+  warningCount?: number;
+  failureCount?: number;
   requestId: string | null;
   checksCount: number;
+};
+
+export type PreflightFreshness = {
+  status: "ok" | "warn";
+  stale: boolean;
+  thresholdHours: number;
+  latestCompletedAt: string | null;
+  latestRunId: string | null;
+  details: string;
 };
 
 export function createSystemOperationsApi(request: ApiRequest) {
@@ -78,6 +101,9 @@ export function createSystemOperationsApi(request: ApiRequest) {
     },
     getLatestPreflight() {
       return request<PreflightRunDetail | null>("/system/preflight/latest");
+    },
+    getPreflightFreshness() {
+      return request<PreflightFreshness>("/system/preflight/freshness");
     },
     getPreflightHistory(limit = 20) {
       return request<PreflightRunHistoryRecord[]>(`/system/preflight/history?limit=${encodeURIComponent(String(limit))}`);

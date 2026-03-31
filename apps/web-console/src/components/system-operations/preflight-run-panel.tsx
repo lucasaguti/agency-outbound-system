@@ -71,6 +71,13 @@ export function PreflightRunPanel({
           <small>
             Started: {formatTime(latest.startedAt)} · Completed: {formatTime(latest.completedAt)} · Checks: {latest.checks.length}
           </small>
+          <small>
+            Executed by: {latest.executedByEmail ?? latest.executedByUserId ?? "unknown"} · role: {latest.executedByRole ?? "unknown"} ·
+            principal: {latest.principalType ?? "unknown"} · surface: {latest.requestedFromSurface ?? "unknown"}
+          </small>
+          <small>
+            Warnings: {latest.warningCount ?? 0} · Failures: {latest.failureCount ?? 0}
+          </small>
         </div>
       ) : null}
     </article>

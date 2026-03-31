@@ -189,12 +189,31 @@ Use the dedicated runtime panel for ongoing checks and incident triage:
 - Operator route: `/operator/system`
 - Admin route: `/admin/system`
 
+### Step 35 RBAC matrix (canonical)
+
+| Capability | Operator | Admin | Client |
+| --- | --- | --- | --- |
+| Read system health (`GET /system/health`) | ✅ Allowed | ✅ Allowed | ❌ Denied |
+| Run system preflight (`POST /system/preflight/run`) | ✅ Allowed | ✅ Allowed | ❌ Denied |
+| Read preflight latest/history/detail/freshness | ✅ Allowed | ✅ Allowed | ❌ Denied |
+| Mutate LLM control-plane runtime (`/admin/llm-assist/*`) | ❌ Denied | ✅ Allowed | ❌ Denied |
+
+Runtime execution policy: operators can execute deterministic preflight validation, but all Step 33 runtime mutation actions remain admin-only.
+
 ### What to verify in the panel
 1. **Dependency health cards** show database/redis/object-storage status with observed timestamps.
 2. **Runtime services table** shows API/worker/scheduler liveness and last-seen values.
 3. **Preflight run panel** can trigger a deterministic preflight execution.
 4. **Recent preflight history** lists completed runs with status, timestamps, request IDs, and check counts.
 5. **Checklist + evidence timeline** reveal per-check outcomes and event-ledger evidence IDs.
+6. **Preflight execution provenance** includes actor user/email, principal type, role, request ID, surface (`admin|operator`), warning count, and failure count.
+7. **Preflight freshness** indicates whether the latest completed run is stale using `PREFLIGHT_STALE_THRESHOLD_HOURS`.
+
+### Operator stale-preflight SOP
+1. If freshness is stale, run preflight before any operational changes for the shift.
+2. If preflight returns `warn`, continue only with documented risk acceptance and escalation note.
+3. If preflight returns `failed`, stop runtime operations and escalate to admin/on-call.
+4. Capture run ID, request ID, timestamp, and top failing checks in the incident note.
 
 ### Expected event evidence
 Preflight runs should emit:
