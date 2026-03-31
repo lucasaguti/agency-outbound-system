@@ -10,6 +10,16 @@ import type { TenantRequestContext } from "../../common/types/request-context.ty
 
 type PreflightCheckStatus = "passed" | "warn" | "failed";
 type PreflightRunStatus = "passed" | "warn" | "failed";
+type OperationalHealthStatus = "ok" | "warning" | "degraded" | "down";
+type OperationalHealthArea = "dependencies" | "runtime" | "queues" | "operational";
+
+type OperationalReason = {
+  code: string;
+  area: OperationalHealthArea;
+  severity: OperationalHealthStatus;
+  summary: string;
+  suggestedAction: string;
+};
 
 type PreflightCheckResult = {
   checkKey: string;
@@ -110,27 +120,211 @@ export class SystemOperationsService {
     const weeklyReports = await this.collectWeeklyReportHealth();
     const preflightFreshness = await this.getPreflightFreshness();
 
-    const dependencyHealthy = dependencies.database.ok && dependencies.redis.ok && dependencies.objectStorage.ok;
-    const runtimeHealthy = Object.values(runtimes).every((record) => record.status === "online");
+    const checkedAt = new Date().toISOString();
+    const latestTimelineEvent = await this.prismaService.client.eventLedgerEntry.findFirst({
+      orderBy: [{ timestamp: "desc" }, { createdAt: "desc" }],
+      select: { timestamp: true }
+    });
+
+    const reasonSet = new Map<string, OperationalReason>();
+    const addReason = (reason: OperationalReason) => {
+      reasonSet.set(reason.code, reason);
+    };
+
+    const dependencyStatus = this.aggregateStatus([
+      dependencies.database.ok ? "ok" : "down",
+      dependencies.redis.ok ? "ok" : "down",
+      dependencies.objectStorage.ok ? "ok" : "degraded"
+    ]);
+    if (!dependencies.database.ok) {
+      addReason({
+        code: "database_unreachable",
+        area: "dependencies",
+        severity: "down",
+        summary: "Database check failed.",
+        suggestedAction: "Verify DATABASE_URL and database availability before proceeding with operations."
+      });
+    }
+    if (!dependencies.redis.ok) {
+      addReason({
+        code: "redis_unreachable",
+        area: "dependencies",
+        severity: "down",
+        summary: "Redis check failed.",
+        suggestedAction: "Verify REDIS_URL and Redis runtime; pause enqueue-heavy operations until recovered."
+      });
+    }
+    if (!dependencies.objectStorage.ok) {
+      addReason({
+        code: "object_storage_unreachable",
+        area: "dependencies",
+        severity: "degraded",
+        summary: "Object storage endpoint is not reachable.",
+        suggestedAction: "Verify S3 endpoint/bucket/network path and delay export/report workflows if needed."
+      });
+    }
+
+    const workerStatus = runtimes.worker.status === "online" ? "ok" : runtimes.worker.status === "stale" ? "warning" : "degraded";
+    const schedulerStatus =
+      runtimes.scheduler.status === "online" ? "ok" : runtimes.scheduler.status === "stale" ? "warning" : "degraded";
+    const runtimeStatus = this.aggregateStatus(["ok", workerStatus, schedulerStatus]);
+    if (runtimes.worker.status !== "online") {
+      addReason({
+        code: "worker_heartbeat_stale",
+        area: "runtime",
+        severity: runtimes.worker.status === "stale" ? "warning" : "degraded",
+        summary:
+          runtimes.worker.status === "stale"
+            ? "Worker heartbeat is stale."
+            : "Worker heartbeat has not been observed.",
+        suggestedAction: "Check worker process health and resume worker runtime before trusting async execution."
+      });
+    }
+    if (runtimes.scheduler.status !== "online") {
+      addReason({
+        code: "scheduler_heartbeat_stale",
+        area: "runtime",
+        severity: runtimes.scheduler.status === "stale" ? "warning" : "degraded",
+        summary:
+          runtimes.scheduler.status === "stale"
+            ? "Scheduler heartbeat is stale."
+            : "Scheduler heartbeat has not been observed.",
+        suggestedAction: "Check scheduler process and cron execution loop before relying on scheduled automation."
+      });
+    }
+
+    const queueWarnings: string[] = [];
+    if (llmExecution.queueDepth >= Math.floor(this.env.LLM_EXECUTION_MAX_QUEUE_DEPTH * 0.9)) {
+      queueWarnings.push("llm_queue_pressure_high");
+      addReason({
+        code: "llm_queue_pressure_high",
+        area: "queues",
+        severity: "degraded",
+        summary: "LLM queue depth is near configured maximum.",
+        suggestedAction: "Reduce intake or increase worker throughput before queue saturation."
+      });
+    }
+    if ((weeklyReports.oldestUnprocessedAgeMs ?? 0) > 6 * 60 * 60 * 1000 || weeklyReports.queueDepth > 200) {
+      queueWarnings.push("weekly_report_backlog_high");
+      addReason({
+        code: "weekly_report_backlog_high",
+        area: "queues",
+        severity: "degraded",
+        summary: "Weekly report backlog is elevated.",
+        suggestedAction: "Check weekly-report worker health and backlog drain behavior before closeout operations."
+      });
+    }
+    const queueStatus = this.aggregateStatus([
+      llmExecution.status === "ok" ? "ok" : "degraded",
+      weeklyReports.status === "ok" ? "ok" : "degraded",
+      queueWarnings.length > 0 ? "degraded" : "ok"
+    ]);
+
+    const sendgridConfigured = Boolean(this.env.SENDGRID_API_KEY && this.env.SENDGRID_API_KEY.trim().length > 0);
+    const timelineRecentEventsAvailable = Boolean(latestTimelineEvent?.timestamp);
+    const timelineRecentEventAt = latestTimelineEvent?.timestamp.toISOString() ?? null;
+    const operationalStatus = this.aggregateStatus([
+      preflightFreshness.stale ? "warning" : "ok",
+      timelineRecentEventsAvailable ? "ok" : "warning",
+      sendgridConfigured ? "ok" : "warning"
+    ]);
+    if (preflightFreshness.stale) {
+      addReason({
+        code: "preflight_stale",
+        area: "operational",
+        severity: "warning",
+        summary: "Latest preflight run is stale.",
+        suggestedAction: "Run preflight and capture evidence before operational changes this shift."
+      });
+    }
+    if (!timelineRecentEventsAvailable) {
+      addReason({
+        code: "timeline_recent_events_missing",
+        area: "operational",
+        severity: "warning",
+        summary: "No recent timeline events are available.",
+        suggestedAction: "Verify event ledger writes from API/worker/scheduler and escalate if event flow is interrupted."
+      });
+    }
+    if (!sendgridConfigured) {
+      addReason({
+        code: "sendgrid_config_missing",
+        area: "operational",
+        severity: "warning",
+        summary: "SendGrid API key is not configured.",
+        suggestedAction: "Configure SENDGRID_API_KEY before enabling outbound mail-dependent workflows."
+      });
+    }
+
+    const summary = {
+      dependencies: dependencyStatus,
+      runtime: runtimeStatus,
+      queues: queueStatus,
+      operational: operationalStatus
+    } as const;
+    const status = this.aggregateStatus(Object.values(summary));
+    const reasons = [...reasonSet.values()];
 
     return {
-      status:
-        dependencyHealthy &&
-        runtimeHealthy &&
-        llmExecution.status === "ok" &&
-        llmControlPlane.status === "ok" &&
-        weeklyReports.status === "ok" &&
-        !preflightFreshness.stale
-          ? "ok"
-          : "degraded",
+      status,
+      checkedAt,
       service: "api",
+      summary,
+      reasonCodes: reasons.map((reason) => reason.code),
+      reasons,
       dependencies,
+      runtime: {
+        api: {
+          status: "ok",
+          alive: true,
+          lastHeartbeatAt: runtimes.api.lastSeenAt,
+          heartbeatAgeMs: 0,
+          staleAfterMs: runtimes.api.staleAfterMs
+        },
+        worker: {
+          status: workerStatus,
+          alive: runtimes.worker.status === "online",
+          lastHeartbeatAt: runtimes.worker.lastSeenAt,
+          heartbeatAgeMs: runtimes.worker.lastSeenAt ? Math.max(0, Date.now() - new Date(runtimes.worker.lastSeenAt).getTime()) : null,
+          staleAfterMs: runtimes.worker.staleAfterMs
+        },
+        scheduler: {
+          status: schedulerStatus,
+          alive: runtimes.scheduler.status === "online",
+          lastHeartbeatAt: runtimes.scheduler.lastSeenAt,
+          heartbeatAgeMs: runtimes.scheduler.lastSeenAt
+            ? Math.max(0, Date.now() - new Date(runtimes.scheduler.lastSeenAt).getTime())
+            : null,
+          staleAfterMs: runtimes.scheduler.staleAfterMs
+        }
+      },
+      queues: {
+        status: queueStatus,
+        llmAssistQueueDepth: llmExecution.queueDepth,
+        llmRetryableBacklog: llmExecution.retryableBacklog,
+        weeklyReportQueueDepth: weeklyReports.queueDepth,
+        oldestWeeklyReportJobAgeMs: weeklyReports.oldestUnprocessedAgeMs,
+        stuckQueueWarnings: queueWarnings
+      },
+      operational: {
+        status: operationalStatus,
+        preflightFreshness,
+        timelineRecentEventAt,
+        timelineRecentEventsAvailable,
+        sendgridConfigured,
+        lastSuccessfulWeeklyReportAt: weeklyReports.lastScheduledSuccessAt
+      },
       runtimes,
       llmExecution,
       llmControlPlane,
       weeklyReports,
       preflightFreshness,
-      timestamp: new Date().toISOString()
+      checks: {
+        database: dependencies.database,
+        redis: dependencies.redis,
+        objectStorage: dependencies.objectStorage
+      },
+      timestamp: checkedAt
     };
   }
 
@@ -799,6 +993,16 @@ export class SystemOperationsService {
 
   private createRunId() {
     return `pfr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  }
+
+  private aggregateStatus(statuses: OperationalHealthStatus[]): OperationalHealthStatus {
+    const rank: Record<OperationalHealthStatus, number> = {
+      ok: 0,
+      warning: 1,
+      degraded: 2,
+      down: 3
+    };
+    return statuses.reduce<OperationalHealthStatus>((worst, current) => (rank[current] > rank[worst] ? current : worst), "ok");
   }
 }
 

@@ -1,9 +1,29 @@
 import type { ApiRequest } from "@/lib/api-client";
 
 export type HealthRecord = {
-  status?: string;
+  status?: "ok" | "warning" | "degraded" | "down" | string;
   service?: string;
+  checkedAt?: string;
+  summary?: {
+    dependencies?: string;
+    runtime?: string;
+    queues?: string;
+    operational?: string;
+  };
+  reasonCodes?: string[];
+  reasons?: Array<{
+    code: string;
+    area: "dependencies" | "runtime" | "queues" | "operational" | string;
+    severity: "ok" | "warning" | "degraded" | "down" | string;
+    summary: string;
+    suggestedAction: string;
+  }>;
   checks?: Record<string, unknown>;
+  runtime?: {
+    api?: { status?: string; alive?: boolean };
+    worker?: { status?: string; alive?: boolean; lastHeartbeatAt?: string | null; heartbeatAgeMs?: number | null };
+    scheduler?: { status?: string; alive?: boolean; lastHeartbeatAt?: string | null; heartbeatAgeMs?: number | null };
+  };
   timestamp?: string;
 };
 

@@ -34,6 +34,8 @@
     "step34:weekly-report-replay-smoke": "node scripts/step34-weekly-report-replay-smoke.js",
     "step35:preflight-rbac-test": "node scripts/step35-preflight-rbac-test.js",
     "step35:system-ops-auth-regression": "node scripts/step35-system-ops-auth-regression.js",
+    "step36:health-contract-test": "node scripts/step36-health-contract-test.js",
+    "step36:runtime-liveness-regression": "node scripts/step36-runtime-liveness-regression.js",
     "typecheck": "turbo typecheck",
     "lint": "turbo lint",
     "clean": "turbo clean && rimraf node_modules",

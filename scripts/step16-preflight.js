@@ -35,7 +35,7 @@ async function main() {
     throw new Error(`Unable to confirm API reachability via health endpoints (last status: ${lastStatus ?? "no response"})`);
   }
 
-  console.log("Step16 preflight: API health reachable.");
+  console.log("Step16 preflight: unified operational health endpoint reachable.");
   console.log("Step16 preflight: enforcing runtime isolation policy.");
   console.log("Policy: use one API base URL and one worker context per run to avoid multi-instance drift.");
 

@@ -13,8 +13,16 @@ export type RuntimeHealthRecord = {
 };
 
 export type SystemHealthSnapshot = {
-  status: "ok" | "degraded";
+  status: "ok" | "warning" | "degraded" | "down";
   service: string;
+  checkedAt?: string;
+  summary?: {
+    dependencies: "ok" | "warning" | "degraded" | "down";
+    runtime: "ok" | "warning" | "degraded" | "down";
+    queues: "ok" | "warning" | "degraded" | "down";
+    operational: "ok" | "warning" | "degraded" | "down";
+  };
+  reasonCodes?: string[];
   dependencies: Record<string, { ok: boolean; observedAt: string; details?: string }>;
   runtimes: Record<RuntimeService, RuntimeHealthRecord>;
   weeklyReports?: {

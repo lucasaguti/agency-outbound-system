@@ -40,6 +40,14 @@ export function SurfaceHealthBanner({ compact = false }: { compact?: boolean }) 
     );
   }
 
-  return <HealthStatusBadge status={health?.status} checks={health?.checks} compact={compact} />;
+  return (
+    <HealthStatusBadge
+      status={health?.status}
+      summary={health?.summary}
+      checks={health?.checks}
+      reasonCodes={health?.reasonCodes}
+      compact={compact}
+    />
+  );
 }
 

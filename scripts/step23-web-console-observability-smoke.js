@@ -61,6 +61,11 @@ async function main() {
   const health = await req("/health", { token: operatorToken });
   const healthData = unwrap(health, "health");
   assert(typeof health.requestId === "string", "health response missing x-request-id");
+  assert(healthData && typeof healthData === "object", "health payload missing");
+  assert(healthData.summary && typeof healthData.summary === "object", "health summary missing");
+  for (const key of ["dependencies", "runtime", "queues", "operational"]) {
+    assert(typeof healthData.summary?.[key] === "string", `health summary missing ${key}`);
+  }
 
   const queue = unwrap(await req("/threads/queue", { token: operatorToken }), "threads queue");
   assert(Array.isArray(queue) && queue.length > 0, "Expected at least one thread for operator flow");
@@ -118,6 +123,7 @@ async function main() {
 
   console.log("step23-web-console-observability:ok", {
     healthStatus: healthData?.status ?? "unknown",
+    healthSummary: healthData?.summary ?? null,
     healthRequestId: health.requestId,
     operatorRequestId: takeover.requestId,
     adminRequestId: launchChecks.requestId,

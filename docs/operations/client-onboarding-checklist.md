@@ -5,7 +5,8 @@ Provide a deterministic onboarding sequence for pilot clients.
 
 ## Pre-checks
 - [ ] Confirm `DATABASE_URL`, `REDIS_URL`, and `API_BASE` are set in the shell used for the pilot run.
-- [ ] Confirm local/staging API health is reachable at `GET /health`.
+- [ ] Confirm local/staging unified operational health is reachable at `GET /health`.
+- [ ] Confirm health summary includes `dependencies`, `runtime`, `queues`, and `operational` dimensions.
 - [ ] Confirm seed data has been applied with `pnpm db:seed`.
 
 ## Onboarding Steps
