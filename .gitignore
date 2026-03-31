@@ -10,3 +10,4 @@ coverage
 packages/db/src/generated
 packages/db/prisma/dev.db
 .DS_Store
+artifacts/runtime-validation
