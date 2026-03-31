@@ -17,6 +17,21 @@ export type SystemHealthSnapshot = {
   service: string;
   dependencies: Record<string, { ok: boolean; observedAt: string; details?: string }>;
   runtimes: Record<RuntimeService, RuntimeHealthRecord>;
+  weeklyReports?: {
+    status: "ok" | "degraded";
+    queueDepth: number;
+    waiting: number;
+    active: number;
+    delayed: number;
+    oldestUnprocessedAgeMs: number | null;
+    lastScheduledSuccessAt: string | null;
+    lastScheduledFailureAt: string | null;
+    mostRecentFailureSummary: string | null;
+    staleWindowDetected: boolean;
+    staleThresholdHours: number;
+    details: string;
+    observedAt: string;
+  };
   timestamp: string;
 };
 

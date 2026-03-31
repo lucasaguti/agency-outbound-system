@@ -6,6 +6,11 @@ import { EventSource, Prisma, prisma } from "@repo/db";
 import { Queue } from "bullmq";
 import cron from "node-cron";
 
+type EnqueueWeeklyReportsJobData = {
+  triggeredAt: string;
+  correlationId: string;
+};
+
 const env = loadAppEnv();
 assertCriticalEnv("scheduler", env);
 
@@ -58,10 +63,12 @@ const tasks = [
   }),
   cron.schedule("0 8 * * 1", async () => {
     const correlationId = randomUUID();
-    await queues.generateWeeklyReport.add(JOB_NAMES.ENQUEUE_WEEKLY_REPORTS, {
+    const payload: EnqueueWeeklyReportsJobData = {
       triggeredAt: new Date().toISOString(),
       correlationId
-    });
+    };
+
+    await queues.generateWeeklyReport.add(JOB_NAMES.ENQUEUE_WEEKLY_REPORTS, payload);
     log("enqueue_weekly_reports", { correlationId });
   }),
   cron.schedule("0 */6 * * *", async () => {

@@ -71,6 +71,9 @@ export const appEnvSchema = z.object({
     LLM_EXECUTION_SYNC_BUDGET_MS: z.coerce.number().int().min(1000).max(120000).default(5000),
     LLM_EXECUTION_INTERNAL_TOKEN: z.string().min(1).default("dev-llm-worker-token"),
 
+    WEEKLY_REPORT_INTERNAL_TOKEN: z.string().min(1).default("dev-weekly-report-worker-token"),
+    WEEKLY_REPORT_STALE_THRESHOLD_HOURS: z.coerce.number().int().min(24).max(24 * 30).default(196),
+
     LLM_FALLBACK_ENABLED: booleanFromString.default(false),
     LLM_FALLBACK_MODEL: z.string().min(1).default("gpt-5-mini"),
     LLM_FALLBACK_ALLOWED_CAPABILITIES: z.string().default("summary,notes"),

@@ -3,7 +3,9 @@ import {
   EventSource,
   Prisma,
   ReplyClassification,
+  WeeklyReportGenerationLock,
   WeeklyReportDeliveryStatus,
+  WeeklyReportGenerationSource,
   WeeklyReportScope,
   prisma
 } from "@repo/db";
@@ -17,6 +19,20 @@ interface GenerateWeeklyReportInput {
   scope?: WeeklyReportScope;
   anchorDate?: string;
   timezone?: string;
+  generationSource?: "scheduler" | "manual" | "replay";
+  correlationId?: string;
+  retryAttempt?: number;
+}
+
+interface ProcessWeeklyReportGenerationJobData {
+  clientId: string;
+  scope: "CLIENT" | "INTERNAL";
+  anchorDate: string;
+  timezone?: string;
+  generationSource: "scheduler" | "manual" | "replay";
+  correlationId: string;
+  retryAttempt: number;
+  enqueuedAt: string;
 }
 
 interface WeeklyRange {
@@ -134,6 +150,60 @@ export class ReportsService {
       resolvedClientId = clientId;
       const timezone = input.timezone?.trim() || (await this.resolveClientTimezone(clientId));
       const range = this.computeMondaySundayRange(input.anchorDate, timezone);
+      const generationSource = this.toDbGenerationSource(input.generationSource);
+      const correlationId = input.correlationId?.trim() || null;
+      const retryAttempt = Math.max(0, input.retryAttempt ?? 0);
+
+      const existing = await this.findExistingReport(clientId, range.start, range.end, generationSource);
+
+      if (existing) {
+        if (correlationId) {
+          await this.eventLedgerService.writeNormalizedEvent({
+            entityType: "weekly_report_runtime",
+            entityId: correlationId,
+            eventType: "reports.weekly_report.duplicate_skipped",
+            eventSource: EventSource.SCHEDULED_JOB,
+            normalizedPayload: {
+              reportId: existing.id,
+              clientId,
+              reportingPeriodStart: range.start.toISOString(),
+              reportingPeriodEnd: range.end.toISOString(),
+              generationSource: input.generationSource ?? "manual"
+            }
+          });
+        }
+        return existing;
+      }
+
+      const lock = await this.acquireGenerationLock({
+        clientId,
+        reportingPeriodStart: range.start,
+        reportingPeriodEnd: range.end,
+        generationSource,
+        correlationId
+      });
+
+      if (!lock.acquired) {
+        const locked = await this.findExistingReport(clientId, range.start, range.end, generationSource);
+        if (locked) {
+          if (correlationId) {
+            await this.eventLedgerService.writeNormalizedEvent({
+              entityType: "weekly_report_runtime",
+              entityId: correlationId,
+              eventType: "reports.weekly_report.duplicate_skipped",
+              eventSource: EventSource.SCHEDULED_JOB,
+              normalizedPayload: {
+                reportId: locked.id,
+                clientId,
+                reportingPeriodStart: range.start.toISOString(),
+                reportingPeriodEnd: range.end.toISOString(),
+                generationSource: input.generationSource ?? "manual"
+              }
+            });
+          }
+          return locked;
+        }
+      }
 
       const client = await prisma.client.findUnique({
         where: { id: clientId },
@@ -204,6 +274,8 @@ export class ReportsService {
       const summarySnapshot = {
         timezone: range.timezone,
         generatedAt: new Date().toISOString(),
+        generationSource: input.generationSource ?? "manual",
+        correlationId,
         campaigns,
         totals: this.sumTotals(campaigns)
       } satisfies Record<string, unknown>;
@@ -213,6 +285,17 @@ export class ReportsService {
           clientId,
           reportingPeriodStart: range.start,
           reportingPeriodEnd: range.end,
+          generationSource,
+          correlationId,
+          scheduledWindowStart: range.start,
+          scheduledWindowEnd: range.end,
+          retryAttempt,
+          generationMetadata: this.toInputJson({
+            generationSource: input.generationSource ?? "manual",
+            correlationId,
+            retryAttempt,
+            enqueuedAt: new Date().toISOString()
+          }),
           deliveryStatus: WeeklyReportDeliveryStatus.PENDING,
           scope: input.scope ?? WeeklyReportScope.CLIENT,
           artifactUrl: null,
@@ -220,31 +303,111 @@ export class ReportsService {
         }
       });
 
+      if (lock.lockRecord) {
+        await prisma.weeklyReportGenerationLock.update({
+          where: { id: lock.lockRecord.id },
+          data: {
+            reportId: report.id,
+            correlationId: correlationId ?? lock.lockRecord.correlationId
+          }
+        });
+      }
+
       await this.eventLedgerService.writeNormalizedEvent({
         entityType: "weekly_report",
         entityId: report.id,
         eventType: "reports.weekly_report_generated",
-        eventSource: EventSource.SCHEDULED_JOB,
+        eventSource: generationSource === WeeklyReportGenerationSource.MANUAL ? EventSource.OPERATOR_ACTION : EventSource.SCHEDULED_JOB,
         normalizedPayload: {
           clientId,
           reportingPeriodStart: range.start.toISOString(),
           reportingPeriodEnd: range.end.toISOString(),
           scope: report.scope,
-          timezone: range.timezone
+          timezone: range.timezone,
+          generationSource: input.generationSource ?? "manual",
+          correlationId,
+          retryAttempt
         }
       });
 
+      if (correlationId) {
+        await this.eventLedgerService.writeNormalizedEvent({
+          entityType: "weekly_report_runtime",
+          entityId: correlationId,
+          eventType: "reports.weekly_report.completed",
+          eventSource: EventSource.SCHEDULED_JOB,
+          normalizedPayload: {
+            reportId: report.id,
+            clientId,
+            generationSource: input.generationSource ?? "manual",
+            retryAttempt
+          }
+        });
+      }
+
       return report;
     } catch (error) {
+      if (input.correlationId) {
+        await this.eventLedgerService.writeNormalizedEvent({
+          entityType: "weekly_report_runtime",
+          entityId: input.correlationId,
+          eventType: "reports.weekly_report.failed",
+          eventSource: EventSource.SCHEDULED_JOB,
+          normalizedPayload: {
+            clientId: resolvedClientId ?? input.clientId,
+            generationSource: input.generationSource ?? "manual",
+            retryAttempt: Math.max(0, input.retryAttempt ?? 0),
+            error: error instanceof Error ? error.message : String(error)
+          }
+        });
+      }
       await this.notificationsService.notifyWeeklyReportFailure({
         clientId: resolvedClientId ?? input.clientId,
         scope: input.scope ?? WeeklyReportScope.CLIENT,
         anchorDate: input.anchorDate ?? null,
         timezone: input.timezone ?? null,
+        generationSource: input.generationSource ?? "manual",
+        correlationId: input.correlationId ?? null,
+        retryAttempt: Math.max(0, input.retryAttempt ?? 0),
         error: error instanceof Error ? error.message : String(error)
       });
       throw error;
     }
+  }
+
+  async processQueuedWeeklyReport(data: ProcessWeeklyReportGenerationJobData) {
+    const context: TenantRequestContext = {
+      principalId: "system:weekly-report-worker",
+      principalType: "operator",
+      role: "ADMIN",
+      requestId: data.correlationId
+    };
+
+    await this.eventLedgerService.writeNormalizedEvent({
+      entityType: "weekly_report_runtime",
+      entityId: data.correlationId,
+      eventType: "reports.weekly_report.started",
+      eventSource: EventSource.SCHEDULED_JOB,
+      normalizedPayload: {
+        clientId: data.clientId,
+        generationSource: data.generationSource,
+        retryAttempt: data.retryAttempt,
+        enqueuedAt: data.enqueuedAt
+      }
+    });
+
+    return this.generateWeeklyReport(
+      {
+        clientId: data.clientId,
+        scope: data.scope as WeeklyReportScope,
+        anchorDate: data.anchorDate,
+        timezone: data.timezone,
+        generationSource: data.generationSource,
+        correlationId: data.correlationId,
+        retryAttempt: data.retryAttempt
+      },
+      context
+    );
   }
 
   async getClientOverview(clientId: string, context: TenantRequestContext) {
@@ -726,5 +889,69 @@ export class ReportsService {
     const asLocal = new Date(utcGuess.toLocaleString("en-US", { timeZone: timezone }));
     const diffMs = utcGuess.getTime() - asLocal.getTime();
     return new Date(utcGuess.getTime() + diffMs);
+  }
+
+  private toDbGenerationSource(
+    source: GenerateWeeklyReportInput["generationSource"]
+  ): WeeklyReportGenerationSource {
+    if (source === "scheduler") {
+      return WeeklyReportGenerationSource.SCHEDULER;
+    }
+    if (source === "replay") {
+      return WeeklyReportGenerationSource.REPLAY;
+    }
+    return WeeklyReportGenerationSource.MANUAL;
+  }
+
+  private async findExistingReport(
+    clientId: string,
+    start: Date,
+    end: Date,
+    source: WeeklyReportGenerationSource
+  ) {
+    return prisma.weeklyReport.findFirst({
+      where: {
+        clientId,
+        reportingPeriodStart: start,
+        reportingPeriodEnd: end,
+        generationSource: source
+      },
+      orderBy: [{ createdAt: "desc" }]
+    });
+  }
+
+  private async acquireGenerationLock(input: {
+    clientId: string;
+    reportingPeriodStart: Date;
+    reportingPeriodEnd: Date;
+    generationSource: WeeklyReportGenerationSource;
+    correlationId: string | null;
+  }): Promise<{ acquired: boolean; lockRecord: WeeklyReportGenerationLock | null }> {
+    try {
+      const lockRecord = await prisma.weeklyReportGenerationLock.create({
+        data: {
+          clientId: input.clientId,
+          reportingPeriodStart: input.reportingPeriodStart,
+          reportingPeriodEnd: input.reportingPeriodEnd,
+          generationSource: input.generationSource,
+          correlationId: input.correlationId
+        }
+      });
+      return { acquired: true, lockRecord };
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        const lockRecord = await prisma.weeklyReportGenerationLock.findFirst({
+          where: {
+            clientId: input.clientId,
+            reportingPeriodStart: input.reportingPeriodStart,
+            reportingPeriodEnd: input.reportingPeriodEnd,
+            generationSource: input.generationSource
+          },
+          orderBy: [{ createdAt: "desc" }]
+        });
+        return { acquired: false, lockRecord };
+      }
+      throw error;
+    }
   }
 }

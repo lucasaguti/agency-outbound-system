@@ -50,6 +50,22 @@ type LlmControlPlaneHealthSnapshot = {
   observedAt: string;
 };
 
+type WeeklyReportHealthSnapshot = {
+  status: "ok" | "degraded";
+  queueDepth: number;
+  waiting: number;
+  active: number;
+  delayed: number;
+  oldestUnprocessedAgeMs: number | null;
+  lastScheduledSuccessAt: string | null;
+  lastScheduledFailureAt: string | null;
+  mostRecentFailureSummary: string | null;
+  staleWindowDetected: boolean;
+  staleThresholdHours: number;
+  details: string;
+  observedAt: string;
+};
+
 type LlmPreflightEnvShape = ReturnType<typeof loadAppEnv> & {
   LLM_MODE: "mock" | "live" | "disabled";
   LLM_ENABLED: boolean;
@@ -62,6 +78,7 @@ type LlmPreflightEnvShape = ReturnType<typeof loadAppEnv> & {
   LLM_CIRCUIT_BREAKER_FAILURE_THRESHOLD: number;
   LLM_CIRCUIT_BREAKER_WINDOW_MS: number;
   LLM_CIRCUIT_BREAKER_OPEN_MS: number;
+  WEEKLY_REPORT_STALE_THRESHOLD_HOURS: number;
 };
 
 @Injectable()
@@ -69,6 +86,11 @@ export class SystemOperationsService {
   private readonly env = loadAppEnv() as LlmPreflightEnvShape;
   private readonly runtimeStaleAfterMs = 15 * 60 * 1000;
   private readonly llmAssistQueue = new Queue(QUEUE_NAMES.INGESTION_LLM_ASSIST, {
+    connection: {
+      url: this.env.REDIS_URL
+    }
+  });
+  private readonly weeklyReportQueue = new Queue(QUEUE_NAMES.GENERATE_WEEKLY_REPORT, {
     connection: {
       url: this.env.REDIS_URL
     }
@@ -84,17 +106,26 @@ export class SystemOperationsService {
     const runtimes = await this.collectRuntimeHealth();
     const llmExecution = await this.collectLlmExecutionHealth();
     const llmControlPlane = await this.collectLlmControlPlaneHealth();
+    const weeklyReports = await this.collectWeeklyReportHealth();
 
     const dependencyHealthy = dependencies.database.ok && dependencies.redis.ok && dependencies.objectStorage.ok;
     const runtimeHealthy = Object.values(runtimes).every((record) => record.status === "online");
 
     return {
-      status: dependencyHealthy && runtimeHealthy && llmExecution.status === "ok" && llmControlPlane.status === "ok" ? "ok" : "degraded",
+      status:
+        dependencyHealthy &&
+        runtimeHealthy &&
+        llmExecution.status === "ok" &&
+        llmControlPlane.status === "ok" &&
+        weeklyReports.status === "ok"
+          ? "ok"
+          : "degraded",
       service: "api",
       dependencies,
       runtimes,
       llmExecution,
       llmControlPlane,
+      weeklyReports,
       timestamp: new Date().toISOString()
     };
   }
@@ -235,6 +266,7 @@ export class SystemOperationsService {
     const llmProviderReadiness = this.collectLlmProviderReadiness();
     const llmExecutionHealth = await this.collectLlmExecutionHealth();
     const llmControlPlaneHealth = await this.collectLlmControlPlaneHealth();
+    const weeklyReportHealth = await this.collectWeeklyReportHealth();
 
     const checks: PreflightCheckResult[] = [
       {
@@ -305,6 +337,13 @@ export class SystemOperationsService {
         status: llmControlPlaneHealth.status === "ok" ? "passed" : "warn",
         details: llmControlPlaneHealth.details,
         observedAt: llmControlPlaneHealth.observedAt
+      },
+      {
+        checkKey: "weekly_report_async_path",
+        label: "Weekly report async worker path",
+        status: weeklyReportHealth.status === "ok" ? "passed" : "warn",
+        details: weeklyReportHealth.details,
+        observedAt: weeklyReportHealth.observedAt
       }
     ];
 
@@ -549,6 +588,93 @@ export class SystemOperationsService {
       details: `mode=${settings.mode}; enabled=${String(settings.enabled)}; killSwitch=${String(settings.killSwitchEnabled)}`,
       observedAt
     };
+  }
+
+  private async collectWeeklyReportHealth(): Promise<WeeklyReportHealthSnapshot> {
+    const observedAt = new Date().toISOString();
+    const staleThresholdHours = this.env.WEEKLY_REPORT_STALE_THRESHOLD_HOURS;
+    const staleThresholdMs = staleThresholdHours * 60 * 60 * 1000;
+
+    const queueCounts = await this.weeklyReportQueue.getJobCounts("waiting", "active", "delayed");
+    const waiting = queueCounts.waiting ?? 0;
+    const active = queueCounts.active ?? 0;
+    const delayed = queueCounts.delayed ?? 0;
+    const queueDepth = waiting + active + delayed;
+
+    const [oldestJob, lastSuccess, lastFailure] = await Promise.all([
+      this.findOldestWeeklyReportJob(),
+      this.prismaService.client.eventLedgerEntry.findFirst({
+        where: {
+          entityType: "weekly_report_runtime",
+          eventType: {
+            in: ["reports.weekly_report.completed", "reports.weekly_report.worker_completed"]
+          }
+        },
+        orderBy: [{ timestamp: "desc" }, { createdAt: "desc" }],
+        select: { timestamp: true }
+      }),
+      this.prismaService.client.eventLedgerEntry.findFirst({
+        where: {
+          entityType: "weekly_report_runtime",
+          eventType: "reports.weekly_report.failed"
+        },
+        orderBy: [{ timestamp: "desc" }, { createdAt: "desc" }],
+        select: {
+          timestamp: true,
+          normalizedPayload: true
+        }
+      })
+    ]);
+
+    const oldestUnprocessedAgeMs = oldestJob?.timestamp
+      ? Math.max(0, Date.now() - oldestJob.timestamp.getTime())
+      : null;
+    const lastScheduledSuccessAt = lastSuccess?.timestamp.toISOString() ?? null;
+    const lastScheduledFailureAt = lastFailure?.timestamp.toISOString() ?? null;
+
+    const failurePayload = this.payloadObject(lastFailure?.normalizedPayload);
+    const mostRecentFailureSummary = this.readString(failurePayload.error);
+
+    const staleWindowDetected = !lastScheduledSuccessAt || Date.now() - new Date(lastScheduledSuccessAt).getTime() > staleThresholdMs;
+
+    const status: "ok" | "degraded" = staleWindowDetected || queueDepth > 200 ? "degraded" : "ok";
+
+    return {
+      status,
+      queueDepth,
+      waiting,
+      active,
+      delayed,
+      oldestUnprocessedAgeMs,
+      lastScheduledSuccessAt,
+      lastScheduledFailureAt,
+      mostRecentFailureSummary,
+      staleWindowDetected,
+      staleThresholdHours,
+      details: [
+        `queueDepth=${queueDepth}`,
+        `oldestUnprocessedAgeMs=${oldestUnprocessedAgeMs ?? "null"}`,
+        `lastScheduledSuccessAt=${lastScheduledSuccessAt ?? "none"}`,
+        `lastScheduledFailureAt=${lastScheduledFailureAt ?? "none"}`,
+        `staleWindowDetected=${String(staleWindowDetected)}`
+      ].join("; "),
+      observedAt
+    };
+  }
+
+  private async findOldestWeeklyReportJob() {
+    return this.prismaService.client.eventLedgerEntry.findFirst({
+      where: {
+        entityType: "weekly_report_runtime",
+        eventType: {
+          in: ["reports.weekly_report.enqueued", "reports.weekly_report.claimed", "reports.weekly_report.retry_scheduled"]
+        }
+      },
+      orderBy: [{ timestamp: "asc" }, { createdAt: "asc" }],
+      select: {
+        timestamp: true
+      }
+    });
   }
 
   private async findRuntimeHeartbeat(service: "worker" | "scheduler"): Promise<string | null> {

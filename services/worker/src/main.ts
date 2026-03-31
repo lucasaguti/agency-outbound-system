@@ -11,6 +11,7 @@ import {
   type ProcessSequenceStepJobData
 } from "@repo/contracts";
 import {
+  ClientStatus,
   CampaignStatus,
   EventSource,
   MessageDirection,
@@ -29,6 +30,9 @@ import { Queue, Worker } from "bullmq";
 
 const env = loadAppEnv();
 assertCriticalEnv("worker", env);
+const weeklyReportInternalToken =
+  process.env.WEEKLY_REPORT_INTERNAL_TOKEN?.trim() || "dev-weekly-report-worker-token";
+const WEEKLY_REPORT_PROCESS_JOB_NAME = "process-weekly-report-generation";
 
 function log(event: string, payload: Record<string, unknown> = {}) {
   // eslint-disable-next-line no-console
@@ -67,6 +71,38 @@ const ingestionLlmAssistQueue = new Queue<ProcessLlmAssistExecutionJobData>(QUEU
     removeOnFail: 500
   }
 });
+
+type EnqueueWeeklyReportsJobData = {
+  triggeredAt: string;
+  correlationId: string;
+};
+
+type ProcessWeeklyReportGenerationJobData = {
+  clientId: string;
+  scope: "CLIENT" | "INTERNAL";
+  anchorDate: string;
+  timezone?: string;
+  generationSource: "scheduler" | "manual" | "replay";
+  correlationId: string;
+  retryAttempt: number;
+  enqueuedAt: string;
+};
+
+const weeklyReportQueue = new Queue<EnqueueWeeklyReportsJobData | ProcessWeeklyReportGenerationJobData>(
+  QUEUE_NAMES.GENERATE_WEEKLY_REPORT,
+  {
+    connection,
+    defaultJobOptions: {
+      attempts: 3,
+      backoff: {
+        type: "exponential",
+        delay: 10_000
+      },
+      removeOnComplete: 200,
+      removeOnFail: 500
+    }
+  }
+);
 
 const workers = [
   new Worker(
@@ -158,8 +194,82 @@ const workers = [
       concurrency: env.LLM_EXECUTION_WORKER_CONCURRENCY
     }
   ),
+  new Worker(
+    QUEUE_NAMES.GENERATE_WEEKLY_REPORT,
+    async (job) => {
+      if (job.name === JOB_NAMES.ENQUEUE_WEEKLY_REPORTS) {
+        const data = job.data as EnqueueWeeklyReportsJobData;
+        const correlationId =
+          typeof data?.correlationId === "string" && data.correlationId.trim().length > 0
+            ? data.correlationId
+            : randomUUID();
+
+        const clients = await prisma.client.findMany({
+          where: {
+            status: ClientStatus.ACTIVE
+          },
+          select: { id: true },
+          orderBy: [{ createdAt: "asc" }]
+        });
+
+        for (const client of clients) {
+          const payload: ProcessWeeklyReportGenerationJobData = {
+            clientId: client.id,
+            scope: "CLIENT",
+            anchorDate: new Date().toISOString(),
+            generationSource: "scheduler",
+            correlationId: `${correlationId}:${client.id}`,
+            retryAttempt: 0,
+            enqueuedAt: new Date().toISOString()
+          };
+
+          await weeklyReportQueue.add(WEEKLY_REPORT_PROCESS_JOB_NAME, payload);
+
+          await prisma.eventLedgerEntry.create({
+            data: {
+              entityType: "weekly_report_runtime",
+              entityId: payload.correlationId,
+              eventType: "reports.weekly_report.enqueued",
+              eventSource: EventSource.SCHEDULED_JOB,
+              normalizedPayload: {
+                clientId: payload.clientId,
+                sourceJob: JOB_NAMES.ENQUEUE_WEEKLY_REPORTS,
+                generationSource: payload.generationSource,
+                enqueuedAt: payload.enqueuedAt
+              } as Prisma.InputJsonValue
+            }
+          });
+        }
+
+        return { enqueuedCount: clients.length, correlationId };
+      }
+
+      if (job.name === WEEKLY_REPORT_PROCESS_JOB_NAME) {
+        const data = job.data as ProcessWeeklyReportGenerationJobData;
+        await processWeeklyReportGeneration(data);
+        return {
+          clientId: data.clientId,
+          correlationId: data.correlationId,
+          retryAttempt: data.retryAttempt
+        };
+      }
+
+      log("job_unhandled", {
+        queue: QUEUE_NAMES.GENERATE_WEEKLY_REPORT,
+        jobName: job.name,
+        jobId: job.id ?? null
+      });
+      return null;
+    },
+    { connection }
+  ),
   ...Object.values(QUEUE_NAMES)
-    .filter((queueName) => queueName !== QUEUE_NAMES.SEND_SEQUENCE_STEP && queueName !== QUEUE_NAMES.INGESTION_LLM_ASSIST)
+    .filter(
+      (queueName) =>
+        queueName !== QUEUE_NAMES.SEND_SEQUENCE_STEP &&
+        queueName !== QUEUE_NAMES.INGESTION_LLM_ASSIST &&
+        queueName !== QUEUE_NAMES.GENERATE_WEEKLY_REPORT
+    )
     .map(
       (queueName) =>
         new Worker(
@@ -474,6 +584,106 @@ async function processLlmAssistExecution(data: ProcessLlmAssistExecutionJobData)
   });
 }
 
+function isWeeklyRetryableError(message: string): boolean {
+  const normalized = message.toLowerCase();
+  return (
+    normalized.includes("timeout") ||
+    normalized.includes("network") ||
+    normalized.includes("redis") ||
+    normalized.includes("object storage") ||
+    normalized.includes("database") ||
+    normalized.includes("http_5")
+  );
+}
+
+async function processWeeklyReportGeneration(data: ProcessWeeklyReportGenerationJobData): Promise<void> {
+  await prisma.eventLedgerEntry.create({
+    data: {
+      entityType: "weekly_report_runtime",
+      entityId: data.correlationId,
+      eventType: "reports.weekly_report.claimed",
+      eventSource: EventSource.SCHEDULED_JOB,
+      normalizedPayload: {
+        clientId: data.clientId,
+        generationSource: data.generationSource,
+        retryAttempt: data.retryAttempt,
+        claimedAt: new Date().toISOString()
+      } as Prisma.InputJsonValue
+    }
+  });
+
+  const url = `${env.NEXT_PUBLIC_API_BASE_URL}/reports/internal/weekly/process`;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-weekly-report-token": weeklyReportInternalToken,
+      "x-client-request-id": data.correlationId
+    },
+    body: JSON.stringify(data)
+  });
+
+  if (!response.ok) {
+    const raw = await response.text().catch(() => "");
+    const summary = raw.slice(0, 400);
+    const message = `weekly_report_http_${response.status}:${summary || "empty"}`;
+
+    if (isWeeklyRetryableError(message) && data.retryAttempt < 2) {
+      const nextAttempt = data.retryAttempt + 1;
+      const jitterMs = Math.floor(Math.random() * 5000);
+      const delay = Math.min(60_000, 10_000 * 2 ** data.retryAttempt + jitterMs);
+      const retryPayload: ProcessWeeklyReportGenerationJobData = {
+        ...data,
+        retryAttempt: nextAttempt,
+        generationSource: "replay",
+        enqueuedAt: new Date().toISOString()
+      };
+
+      await prisma.eventLedgerEntry.create({
+        data: {
+          entityType: "weekly_report_runtime",
+          entityId: data.correlationId,
+          eventType: "reports.weekly_report.retry_scheduled",
+          eventSource: EventSource.SCHEDULED_JOB,
+          normalizedPayload: {
+            clientId: data.clientId,
+            fromAttempt: data.retryAttempt,
+            toAttempt: nextAttempt,
+            delayMs: delay,
+            error: message
+          } as Prisma.InputJsonValue
+        }
+      });
+
+      await weeklyReportQueue.add(WEEKLY_REPORT_PROCESS_JOB_NAME, retryPayload, { delay });
+      return;
+    }
+
+    throw new Error(message);
+  }
+
+  await prisma.eventLedgerEntry.create({
+    data: {
+      entityType: "weekly_report_runtime",
+      entityId: data.correlationId,
+      eventType: "reports.weekly_report.worker_completed",
+      eventSource: EventSource.SCHEDULED_JOB,
+      normalizedPayload: {
+        clientId: data.clientId,
+        generationSource: data.generationSource,
+        retryAttempt: data.retryAttempt,
+        completedAt: new Date().toISOString()
+      } as Prisma.InputJsonValue
+    }
+  });
+
+  log("weekly_report_processed", {
+    clientId: data.clientId,
+    correlationId: data.correlationId,
+    retryAttempt: data.retryAttempt
+  });
+}
+
 async function stopEnrollment(
   enrollmentId: string,
   status: SequenceEnrollmentStatus,
@@ -634,6 +844,7 @@ async function shutdown() {
   await Promise.all(workers.map((worker) => worker.close()));
   await sendSequenceStepQueue.close();
   await ingestionLlmAssistQueue.close();
+  await weeklyReportQueue.close();
   log("shutdown_complete");
   process.exit(0);
 }

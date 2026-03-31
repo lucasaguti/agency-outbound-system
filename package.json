@@ -30,6 +30,8 @@
     "step31:openai-provider-wiring-and-runtime-configuration-smoke": "node scripts/step31-openai-provider-wiring-and-runtime-configuration-smoke.js",
     "step32:production-llm-execution-controls-retries-fallbacks-and-observability-smoke": "node scripts/step32-production-llm-execution-controls-retries-fallbacks-and-observability-smoke.js",
     "step33:llm-control-plane-runtime-admin-controls-and-production-verification-smoke": "node scripts/step33-llm-control-plane-runtime-admin-controls-and-production-verification-smoke.js",
+    "step34:weekly-report-async-smoke": "node scripts/step34-weekly-report-async-smoke.js",
+    "step34:weekly-report-replay-smoke": "node scripts/step34-weekly-report-replay-smoke.js",
     "typecheck": "turbo typecheck",
     "lint": "turbo lint",
     "clean": "turbo clean && rimraf node_modules",

@@ -19,6 +19,7 @@ export const JOB_NAMES = {
   PROCESS_SEQUENCE_STEP: "process-sequence-step",
   PROCESS_LLM_ASSIST_EXECUTION: "process-llm-assist-execution",
   ENQUEUE_WEEKLY_REPORTS: "enqueue-weekly-reports",
+  PROCESS_WEEKLY_REPORT_GENERATION: "process-weekly-report-generation",
   REFRESH_CAMPAIGN_STATES: "refresh-campaign-states",
   REACTIVATION_CHECKS: "reactivation-checks"
 } as const;
@@ -39,6 +40,24 @@ export interface ProcessLlmAssistExecutionJobData {
   enqueuedAt: string;
   correlationId: string;
   useFallback?: boolean;
+}
+
+export type WeeklyReportGenerationSource = "scheduler" | "manual" | "replay";
+
+export interface EnqueueWeeklyReportsJobData {
+  triggeredAt: string;
+  correlationId: string;
+}
+
+export interface ProcessWeeklyReportGenerationJobData {
+  clientId: string;
+  scope: "CLIENT" | "INTERNAL";
+  anchorDate: string;
+  timezone?: string;
+  generationSource: WeeklyReportGenerationSource;
+  correlationId: string;
+  retryAttempt: number;
+  enqueuedAt: string;
 }
 
 export * from "./sequence-engine";

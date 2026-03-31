@@ -310,6 +310,12 @@ enum WeeklyReportScope {
   INTERNAL
 }
 
+enum WeeklyReportGenerationSource {
+  SCHEDULER
+  MANUAL
+  REPLAY
+}
+
 enum OperatorRole {
   ADMIN
   OPERATOR
@@ -1373,6 +1379,12 @@ model WeeklyReport {
   reportingPeriodStart DateTime
   reportingPeriodEnd DateTime
   generatedAt       DateTime                   @default(now())
+  generationSource  WeeklyReportGenerationSource @default(MANUAL)
+  correlationId     String?
+  scheduledWindowStart DateTime?
+  scheduledWindowEnd DateTime?
+  retryAttempt      Int                        @default(0)
+  generationMetadata Json?
   deliveryStatus    WeeklyReportDeliveryStatus
   scope             WeeklyReportScope
   artifactUrl       String?
@@ -1383,6 +1395,21 @@ model WeeklyReport {
   client            Client                     @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
   @@index([clientId, reportingPeriodStart, reportingPeriodEnd])
+  @@index([generationSource, generatedAt])
+}
+
+model WeeklyReportGenerationLock {
+  id                 String                     @id @default(cuid())
+  clientId           String
+  reportingPeriodStart DateTime
+  reportingPeriodEnd DateTime
+  generationSource   WeeklyReportGenerationSource
+  correlationId      String?
+  reportId           String?
+  createdAt          DateTime                   @default(now())
+
+  @@unique([clientId, reportingPeriodStart, reportingPeriodEnd, generationSource])
+  @@index([createdAt])
 }
 
 model OperatorUser {

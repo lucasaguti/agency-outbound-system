@@ -1,7 +1,8 @@
-import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, Headers, Param, Post, Query, UnauthorizedException } from "@nestjs/common";
 import { WeeklyReportScope } from "@repo/db";
-import { IsDateString, IsEnum, IsOptional, IsString } from "class-validator";
+import { IsDateString, IsEnum, IsInt, IsOptional, IsString, Min } from "class-validator";
 import { PrincipalTypes } from "../../common/decorators/principal-types.decorator";
+import { Public } from "../../common/decorators/public.decorator";
 import { RequestContext } from "../../common/decorators/request-context.decorator";
 import { TenantScoped } from "../../common/decorators/tenant-scoped.decorator";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
@@ -24,10 +25,41 @@ class GenerateWeeklyReportDto {
   timezone?: string;
 }
 
+class ProcessQueuedWeeklyReportDto {
+  @IsString()
+  clientId!: string;
+
+  @IsEnum(WeeklyReportScope)
+  scope!: WeeklyReportScope;
+
+  @IsDateString()
+  anchorDate!: string;
+
+  @IsOptional()
+  @IsString()
+  timezone?: string;
+
+  @IsEnum({ scheduler: "scheduler", manual: "manual", replay: "replay" })
+  generationSource!: "scheduler" | "manual" | "replay";
+
+  @IsString()
+  correlationId!: string;
+
+  @IsInt()
+  @Min(0)
+  retryAttempt!: number;
+
+  @IsDateString()
+  enqueuedAt!: string;
+}
+
 @TenantScoped()
 @PrincipalTypes("operator", "client")
 @Controller("reports")
 export class ReportsController {
+  private readonly weeklyReportInternalToken =
+    process.env.WEEKLY_REPORT_INTERNAL_TOKEN?.trim() || "dev-weekly-report-worker-token";
+
   constructor(private readonly reportsService: ReportsService) {}
 
   @Get()
@@ -72,5 +104,17 @@ export class ReportsController {
   @Post("generate")
   generateWeeklyReport(@Body() dto: GenerateWeeklyReportDto, @RequestContext() context: TenantRequestContext) {
     return this.reportsService.generateWeeklyReport(dto, context);
+  }
+
+  @Public()
+  @Post("internal/weekly/process")
+  processQueuedWeeklyReport(
+    @Body() dto: ProcessQueuedWeeklyReportDto,
+    @Headers("x-weekly-report-token") executionToken?: string
+  ) {
+    if (!executionToken || executionToken !== this.weeklyReportInternalToken) {
+      throw new UnauthorizedException("invalid_weekly_report_execution_token");
+    }
+    return this.reportsService.processQueuedWeeklyReport(dto);
   }
 }

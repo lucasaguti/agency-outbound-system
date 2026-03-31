@@ -33,6 +33,7 @@ function badge(status: string) {
 export function DependencyStatusCards({ health }: { health: SystemHealthSnapshot | null }) {
   const dependencies = health?.dependencies ?? {};
   const names = Object.keys(dependencies);
+  const weeklyReports = health?.weeklyReports;
 
   return (
     <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 10 }}>
@@ -59,6 +60,23 @@ export function DependencyStatusCards({ health }: { health: SystemHealthSnapshot
             );
           })}
         </div>
+      ) : null}
+
+      {weeklyReports ? (
+        <section style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10, display: "grid", gap: 6 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <strong>weekly reports</strong>
+            {badge(weeklyReports.status === "ok" ? "ok" : "warn")}
+          </div>
+          <small>Queue depth: {weeklyReports.queueDepth}</small>
+          <small>
+            Last scheduled success: {weeklyReports.lastScheduledSuccessAt ? formatTime(weeklyReports.lastScheduledSuccessAt) : "none"}
+          </small>
+          <small>
+            Last scheduled failure: {weeklyReports.lastScheduledFailureAt ? formatTime(weeklyReports.lastScheduledFailureAt) : "none"}
+          </small>
+          <small>Stale window: {weeklyReports.staleWindowDetected ? "detected" : "clear"}</small>
+        </section>
       ) : null}
     </article>
   );
