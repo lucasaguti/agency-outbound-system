@@ -1,5 +1,6 @@
-import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, Headers, Param, Post, Query } from "@nestjs/common";
 import { PrincipalTypes } from "../../common/decorators/principal-types.decorator";
+import { Public } from "../../common/decorators/public.decorator";
 import { RequestContext } from "../../common/decorators/request-context.decorator";
 import { TenantScoped } from "../../common/decorators/tenant-scoped.decorator";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
@@ -7,8 +8,10 @@ import { CandidateResearchOrchestrationService } from "./candidate-research-orch
 import { CreateResearchDiscoveryRunDto } from "./dto/create-research-discovery-run.dto";
 import { CreateSeedGuidedResearchRunDto } from "./dto/create-seed-guided-research-run.dto";
 import { CreateSeedResearchProfileDto } from "./dto/create-seed-research-profile.dto";
+import { CreateSeedResearchProfilesBulkDto } from "./dto/create-seed-research-profiles-bulk.dto";
 import { ListResearchRunsDto } from "./dto/list-research-runs.dto";
 import { ListSeedResearchProfilesDto } from "./dto/list-seed-research-profiles.dto";
+import { RerunResearchRunDto } from "./dto/rerun-research-run.dto";
 
 @TenantScoped()
 @PrincipalTypes("operator")
@@ -26,9 +29,23 @@ export class IngestionResearchController {
     return this.candidateResearchOrchestrationService.createSeedProfile(dto, context);
   }
 
+  @Post("seed-profiles/bulk")
+  createSeedProfilesBulk(@Body() dto: CreateSeedResearchProfilesBulkDto, @RequestContext() context: TenantRequestContext) {
+    return this.candidateResearchOrchestrationService.createSeedProfilesBulk(dto, context);
+  }
+
   @Post("seed-runs")
   createSeedRun(@Body() dto: CreateSeedGuidedResearchRunDto, @RequestContext() context: TenantRequestContext) {
     return this.candidateResearchOrchestrationService.createSeedRun(dto, context);
+  }
+
+  @Post("seed-profiles/:profileId/run")
+  createSeedRunFromProfile(
+    @Param("profileId") profileId: string,
+    @Body() dto: Omit<CreateSeedGuidedResearchRunDto, "seedResearchProfileId">,
+    @RequestContext() context: TenantRequestContext
+  ) {
+    return this.candidateResearchOrchestrationService.createSeedRunFromProfile(profileId, dto, context);
   }
 
   @Get("runs")
@@ -39,6 +56,32 @@ export class IngestionResearchController {
   @Get("runs/:runId")
   getRun(@Param("runId") runId: string) {
     return this.candidateResearchOrchestrationService.getRun(runId);
+  }
+
+  @Post("runs/:runId/rerun")
+  rerun(@Param("runId") runId: string, @Body() dto: RerunResearchRunDto, @RequestContext() context: TenantRequestContext) {
+    return this.candidateResearchOrchestrationService.rerun(runId, dto, context);
+  }
+
+  @Get("runs/:runId/evidence")
+  getRunEvidence(@Param("runId") runId: string) {
+    return this.candidateResearchOrchestrationService.getRunEvidence(runId);
+  }
+
+  @Get("runs/:runId/hypotheses")
+  getRunHypotheses(@Param("runId") runId: string) {
+    return this.candidateResearchOrchestrationService.getRunHypotheses(runId);
+  }
+
+  @Get("runs/:runId/geography")
+  getRunGeography(@Param("runId") runId: string) {
+    return this.candidateResearchOrchestrationService.getRunGeography(runId);
+  }
+
+  @Post("runs/:runId/process")
+  @Public()
+  processRun(@Param("runId") runId: string, @Headers("x-candidate-research-token") token?: string) {
+    return this.candidateResearchOrchestrationService.processRun(runId, token);
   }
 
   @Get("seed-profiles")

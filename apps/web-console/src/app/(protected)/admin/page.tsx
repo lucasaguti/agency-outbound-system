@@ -71,6 +71,7 @@ export default function AdminSurfacePage() {
             <div style={{ display: "grid", gap: 6 }}>
               <Link href="/admin/ingestion/account-runs">Open account ingestion runs</Link>
               <Link href="/admin/ingestion/contact-runs">Open contact discovery runs</Link>
+              <Link href="/admin/ingestion/research/seed-profiles">Open research seed profiles</Link>
               <Link href="/admin/ingestion/sendable-summary">Open sendable summary</Link>
             </div>
           </article>

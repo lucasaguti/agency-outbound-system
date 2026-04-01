@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { IsArray, IsNotEmpty, IsNumber, IsObject, IsOptional, IsString, Max, Min, ValidateNested } from "class-validator";
+import { IsArray, IsBoolean, IsNotEmpty, IsNumber, IsObject, IsOptional, IsString, Max, Min, ValidateNested } from "class-validator";
 
 class SeedRunAccountHypothesisInputDto {
   @IsString()
@@ -109,6 +109,27 @@ export class CreateSeedGuidedResearchRunDto {
   @IsString()
   @IsNotEmpty()
   seedResearchProfileId!: string;
+
+  @IsOptional()
+  @IsString()
+  rerunReason?: string;
+
+  @IsOptional()
+  @IsString()
+  rerunKind?: string;
+
+  @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  forceRerun?: boolean;
+
+  @IsOptional()
+  @IsString()
+  promptVersion?: string;
+
+  @IsOptional()
+  @IsString()
+  toolPolicyVersion?: string;
 
   @IsOptional()
   @IsObject()

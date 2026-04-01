@@ -392,6 +392,12 @@ enum SeedResearchProfileStatus {
   BLOCKED
 }
 
+enum SeedResearchSourceType {
+  MOCK
+  MANUAL
+  IMPORT
+}
+
 enum ResearchRunStatus {
   QUEUED
   RUNNING
@@ -1081,11 +1087,14 @@ model SeedResearchProfile {
   clientId         String
   campaignId       String?
   status           SeedResearchProfileStatus @default(CREATED)
+  sourceType       SeedResearchSourceType    @default(MOCK)
   requestedBy      String?
   sourceLabel      String?
   sourceRef        String?
   seedPayload      Json?
   normalizedSeed   Json?
+  usageRestrictionClass String?
+  autoLaunchResearch Boolean                 @default(false)
   notes            String?
   blockedReason    String?
   errorSummary     String?
@@ -1107,10 +1116,25 @@ model ResearchRun {
   seedResearchProfileId String?
   laneType            ResearchLaneType
   status              ResearchRunStatus @default(QUEUED)
+  idempotencyFingerprint String?
+  rerunKind           String?
+  rerunReason         String?
+  forceRerun          Boolean           @default(false)
+  inFlightGroupKey    String?
   requestedBy         String?
   querySpec           Json?
   countersSummary     Json?
   evidenceSummary     Json?
+  provider            String?
+  modelName           String?
+  requestId           String?
+  workerJobId         String?
+  promptVersion       String?
+  toolPolicyVersion   String?
+  durationMs          Int?
+  attemptCount        Int               @default(0)
+  lastError           String?
+  reviewRecommendation String?
   startedAt           DateTime?
   completedAt         DateTime?
   errorSummary        String?
@@ -1127,6 +1151,8 @@ model ResearchRun {
   @@index([clientId, status, createdAt])
   @@index([campaignId, createdAt])
   @@index([seedResearchProfileId, createdAt])
+  @@index([idempotencyFingerprint, status])
+  @@index([inFlightGroupKey, status])
 }
 
 model AccountHypothesis {

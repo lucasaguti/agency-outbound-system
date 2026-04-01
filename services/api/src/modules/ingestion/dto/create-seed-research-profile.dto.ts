@@ -1,4 +1,5 @@
-import { IsNotEmpty, IsObject, IsOptional, IsString } from "class-validator";
+import { Type } from "class-transformer";
+import { IsBoolean, IsIn, IsNotEmpty, IsObject, IsOptional, IsString } from "class-validator";
 
 export class CreateSeedResearchProfileDto {
   @IsString()
@@ -10,12 +11,20 @@ export class CreateSeedResearchProfileDto {
   campaignId?: string;
 
   @IsOptional()
+  @IsIn(["MOCK", "MANUAL", "IMPORT"])
+  sourceType?: "MOCK" | "MANUAL" | "IMPORT";
+
+  @IsOptional()
   @IsString()
   sourceLabel?: string;
 
   @IsOptional()
   @IsString()
   sourceRef?: string;
+
+  @IsOptional()
+  @IsString()
+  usageRestrictionClass?: string;
 
   @IsOptional()
   @IsObject()
@@ -28,5 +37,18 @@ export class CreateSeedResearchProfileDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  autoLaunchResearch?: boolean;
+
+  @IsOptional()
+  @IsString()
+  promptVersion?: string;
+
+  @IsOptional()
+  @IsString()
+  toolPolicyVersion?: string;
 }
 

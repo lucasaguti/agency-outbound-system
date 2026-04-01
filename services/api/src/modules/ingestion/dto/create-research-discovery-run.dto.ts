@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { IsArray, IsNotEmpty, IsNumber, IsObject, IsOptional, IsString, Max, Min, ValidateNested } from "class-validator";
+import { IsArray, IsBoolean, IsNotEmpty, IsNumber, IsObject, IsOptional, IsString, Max, Min, ValidateNested } from "class-validator";
 
 class AccountHypothesisInputDto {
   @IsString()
@@ -105,6 +105,63 @@ export class CreateResearchDiscoveryRunDto {
   @IsOptional()
   @IsString()
   campaignId?: string;
+
+  @IsOptional()
+  @IsString()
+  businessName?: string;
+
+  @IsOptional()
+  @IsString()
+  websiteUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  domain?: string;
+
+  @IsOptional()
+  @IsString()
+  personName?: string;
+
+  @IsOptional()
+  @IsString()
+  personProfileUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  city?: string;
+
+  @IsOptional()
+  @IsString()
+  county?: string;
+
+  @IsOptional()
+  @IsString()
+  state?: string;
+
+  @IsOptional()
+  @IsString()
+  industryHint?: string;
+
+  @IsOptional()
+  @IsString()
+  rerunReason?: string;
+
+  @IsOptional()
+  @IsString()
+  rerunKind?: string;
+
+  @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  forceRerun?: boolean;
+
+  @IsOptional()
+  @IsString()
+  promptVersion?: string;
+
+  @IsOptional()
+  @IsString()
+  toolPolicyVersion?: string;
 
   @IsOptional()
   @IsObject()

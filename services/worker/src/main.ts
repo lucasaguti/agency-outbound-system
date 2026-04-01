@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { loadAppEnv } from "@repo/config";
 import { assertCriticalEnv } from "@repo/config";
 import {
+  CandidateResearchJobData,
   JOB_NAMES,
   QUEUE_NAMES,
   computeNextSendAt,
@@ -67,6 +68,19 @@ const ingestionLlmAssistQueue = new Queue<ProcessLlmAssistExecutionJobData>(QUEU
   connection,
   defaultJobOptions: {
     attempts: 1,
+    removeOnComplete: 200,
+    removeOnFail: 500
+  }
+});
+
+const candidateResearchQueue = new Queue<CandidateResearchJobData>(QUEUE_NAMES.CANDIDATE_RESEARCH, {
+  connection,
+  defaultJobOptions: {
+    attempts: 2,
+    backoff: {
+      type: "exponential",
+      delay: 5_000
+    },
     removeOnComplete: 200,
     removeOnFail: 500
   }
@@ -195,6 +209,28 @@ const workers = [
     }
   ),
   new Worker(
+    QUEUE_NAMES.CANDIDATE_RESEARCH,
+    async (job) => {
+      if (job.name !== JOB_NAMES.RUN_DISCOVERY_RESEARCH && job.name !== JOB_NAMES.RUN_SEED_GUIDED_RESEARCH) {
+        log("job_unhandled", {
+          queue: QUEUE_NAMES.CANDIDATE_RESEARCH,
+          jobName: job.name,
+          jobId: job.id ?? null
+        });
+        return null;
+      }
+
+      const data = job.data as CandidateResearchJobData;
+      await processCandidateResearchJob(data);
+      return {
+        runId: data.runId,
+        mode: data.mode,
+        correlationId: data.correlationId
+      };
+    },
+    { connection, concurrency: 2 }
+  ),
+  new Worker(
     QUEUE_NAMES.GENERATE_WEEKLY_REPORT,
     async (job) => {
       if (job.name === JOB_NAMES.ENQUEUE_WEEKLY_REPORTS) {
@@ -268,6 +304,7 @@ const workers = [
       (queueName) =>
         queueName !== QUEUE_NAMES.SEND_SEQUENCE_STEP &&
         queueName !== QUEUE_NAMES.INGESTION_LLM_ASSIST &&
+        queueName !== QUEUE_NAMES.CANDIDATE_RESEARCH &&
         queueName !== QUEUE_NAMES.GENERATE_WEEKLY_REPORT
     )
     .map(
@@ -584,6 +621,38 @@ async function processLlmAssistExecution(data: ProcessLlmAssistExecutionJobData)
   });
 }
 
+async function processCandidateResearchJob(data: CandidateResearchJobData): Promise<void> {
+  const url = `${env.NEXT_PUBLIC_API_BASE_URL}/ingestion/research/runs/${encodeURIComponent(data.runId)}/process`;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-candidate-research-token": env.LLM_EXECUTION_INTERNAL_TOKEN,
+      "x-client-request-id": data.correlationId
+    },
+    body: JSON.stringify({
+      mode: data.mode,
+      runId: data.runId,
+      attemptNumber: data.attemptNumber,
+      enqueuedAt: data.enqueuedAt,
+      promptVersion: data.promptVersion,
+      toolPolicyVersion: data.toolPolicyVersion
+    })
+  });
+
+  if (!response.ok) {
+    const raw = await response.text().catch(() => "");
+    const summary = raw.slice(0, 400);
+    throw new Error(`candidate_research_http_${response.status}:${summary || "empty"}`);
+  }
+
+  log("candidate_research_processed", {
+    runId: data.runId,
+    mode: data.mode,
+    correlationId: data.correlationId
+  });
+}
+
 function isWeeklyRetryableError(message: string): boolean {
   const normalized = message.toLowerCase();
   return (
@@ -844,6 +913,7 @@ async function shutdown() {
   await Promise.all(workers.map((worker) => worker.close()));
   await sendSequenceStepQueue.close();
   await ingestionLlmAssistQueue.close();
+  await candidateResearchQueue.close();
   await weeklyReportQueue.close();
   log("shutdown_complete");
   process.exit(0);
