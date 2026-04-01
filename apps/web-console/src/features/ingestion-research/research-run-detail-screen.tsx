@@ -159,7 +159,13 @@ export function ResearchRunDetailScreen({ runId }: { runId: string }) {
             <small>Request ID: {asString(evidence?.requestId)}</small>
             <small>Job ID: {asString(evidence?.workerJobId)}</small>
             <small>Prompt version: {asString(evidence?.promptVersion)}</small>
+            <small>Geo verification prompt version: {asString(evidence?.geoVerificationPromptVersion)}</small>
             <small>Tool policy version: {asString(evidence?.toolPolicyVersion)}</small>
+            <small>Output schema version: {asString(evidence?.outputSchemaVersion)}</small>
+            <small>Confidence schema version: {asString(evidence?.confidenceSchemaVersion)}</small>
+            <small>Contract validation status: {asString(evidence?.contractValidationStatus)}</small>
+            <small>Contract failure reason: {asString(evidence?.contractFailureReason)}</small>
+            <small>Structured output status: {asString(evidence?.structuredOutputStatus)}</small>
             <small>Duration ms: {asString(evidence?.durationMs)}</small>
             <small>Attempt count: {asString(evidence?.attemptCount)}</small>
             <small>Review recommendation: {asString(evidence?.reviewRecommendation)}</small>

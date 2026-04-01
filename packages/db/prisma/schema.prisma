@@ -1181,7 +1181,13 @@ model ResearchRun {
   requestId           String?
   workerJobId         String?
   promptVersion       String?
+  geoVerificationPromptVersion String?
   toolPolicyVersion   String?
+  outputSchemaVersion String?
+  confidenceSchemaVersion String?
+  structuredOutputStatus String?
+  contractValidationStatus String?
+  contractFailureReason String?
   durationMs          Int?
   attemptCount        Int               @default(0)
   lastError           String?

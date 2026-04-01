@@ -9,6 +9,8 @@ import { CandidateSendabilityGateService } from "./candidate-sendability-gate.se
 import { IngestionController } from "./ingestion.controller";
 import { IngestionResearchController } from "./ingestion-research.controller";
 import { IngestionService } from "./ingestion.service";
+import { ResearchPromptContractBuilderService } from "./research-prompt-contract-builder.service";
+import { ResearchStructuredOutputValidatorService } from "./research-structured-output-validator.service";
 import { ResearchEvidenceNormalizationService } from "./research-evidence-normalization.service";
 import { ResearchRunDeduplicationService } from "./research-run-deduplication.service";
 import { MockPrimaryAccountSourceAdapter } from "./adapters/mock-primary-account-source.adapter";
@@ -27,6 +29,8 @@ import { AccountIngestionGuardrailsPolicy } from "./policies/account-ingestion-g
     CandidateGeographyVerificationService,
     CandidateSendabilityGateService,
     CandidateOutboundHandoffService,
+    ResearchPromptContractBuilderService,
+    ResearchStructuredOutputValidatorService,
     ResearchEvidenceNormalizationService,
     ResearchRunDeduplicationService,
     MockPrimaryAccountSourceAdapter,

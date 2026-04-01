@@ -24,6 +24,8 @@ import { ListResearchRunsDto } from "./dto/list-research-runs.dto";
 import { ListResearchDuplicatesDto } from "./dto/list-research-duplicates.dto";
 import { ListSeedResearchProfilesDto } from "./dto/list-seed-research-profiles.dto";
 import { RerunCandidateGeographyDto } from "./dto/rerun-candidate-geography.dto";
+import { ResearchPromptContractBuilderService } from "./research-prompt-contract-builder.service";
+import { ResearchStructuredOutputValidatorService } from "./research-structured-output-validator.service";
 
 @Injectable()
 export class CandidateResearchOrchestrationService {
@@ -34,6 +36,8 @@ export class CandidateResearchOrchestrationService {
     private readonly candidateGeographyVerificationService: CandidateGeographyVerificationService,
     private readonly candidateSendabilityGateService: CandidateSendabilityGateService,
     private readonly candidateOutboundHandoffService: CandidateOutboundHandoffService,
+    private readonly researchPromptContractBuilderService: ResearchPromptContractBuilderService,
+    private readonly researchStructuredOutputValidatorService: ResearchStructuredOutputValidatorService,
     private readonly canonicalAccountIdentityService: CanonicalAccountIdentityService,
     private readonly canonicalContactIdentityService: CanonicalContactIdentityService,
     private readonly researchEvidenceNormalizationService: ResearchEvidenceNormalizationService,
@@ -145,7 +149,12 @@ export class CandidateResearchOrchestrationService {
         inFlightGroupKey: fingerprint,
         requestedBy: this.resolveRequestedBy(context),
         promptVersion: dto.promptVersion,
+        geoVerificationPromptVersion: "v1",
         toolPolicyVersion: dto.toolPolicyVersion,
+        outputSchemaVersion: "v1",
+        confidenceSchemaVersion: "v1",
+        contractValidationStatus: "PENDING",
+        structuredOutputStatus: "PENDING",
         requestId: context.requestId,
         querySpec: this.toJsonInput({
           ...(dto.querySpec ?? {}),
@@ -154,7 +163,7 @@ export class CandidateResearchOrchestrationService {
           contactHypotheses: dto.contactHypotheses,
           geographyAssessments: dto.geographyAssessments
         })
-      }
+      } as any
     });
 
     const jobData = this.buildJobData(run, context);
@@ -228,7 +237,12 @@ export class CandidateResearchOrchestrationService {
         inFlightGroupKey: fingerprint,
         requestedBy: this.resolveRequestedBy(context),
         promptVersion: dto.promptVersion,
+        geoVerificationPromptVersion: "v1",
         toolPolicyVersion: dto.toolPolicyVersion,
+        outputSchemaVersion: "v1",
+        confidenceSchemaVersion: "v1",
+        contractValidationStatus: "PENDING",
+        structuredOutputStatus: "PENDING",
         requestId: context.requestId,
         querySpec: this.toJsonInput({
           ...(dto.querySpec ?? {}),
@@ -236,7 +250,7 @@ export class CandidateResearchOrchestrationService {
           contactHypotheses: dto.contactHypotheses,
           geographyAssessments: dto.geographyAssessments
         })
-      }
+      } as any
     });
 
     const jobData = this.buildJobData(run, context);
@@ -368,7 +382,13 @@ export class CandidateResearchOrchestrationService {
       requestId: run.requestId,
       workerJobId: run.workerJobId,
       promptVersion: run.promptVersion,
+      geoVerificationPromptVersion: (run as unknown as Record<string, unknown>).geoVerificationPromptVersion,
       toolPolicyVersion: run.toolPolicyVersion,
+      outputSchemaVersion: (run as unknown as Record<string, unknown>).outputSchemaVersion,
+      confidenceSchemaVersion: (run as unknown as Record<string, unknown>).confidenceSchemaVersion,
+      contractValidationStatus: (run as unknown as Record<string, unknown>).contractValidationStatus,
+      contractFailureReason: (run as unknown as Record<string, unknown>).contractFailureReason,
+      structuredOutputStatus: (run as unknown as Record<string, unknown>).structuredOutputStatus,
       durationMs: run.durationMs,
       attemptCount: run.attemptCount,
       lastError: run.lastError,
@@ -667,6 +687,38 @@ export class CandidateResearchOrchestrationService {
     });
 
     const querySpec = this.readObject(run.querySpec) ?? {};
+
+    try {
+      await this.researchPromptContractBuilderService.build(run.id);
+      await prisma.researchRun.update({
+        where: { id: run.id },
+        data: {
+          contractValidationStatus: "PASSED",
+          contractFailureReason: null
+        } as any
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "prompt_contract_validation_failed";
+      await prisma.researchRun.update({
+        where: { id: run.id },
+        data: {
+          status: "REVIEW_REQUIRED",
+          contractValidationStatus: "FAILED",
+          contractFailureReason: reason,
+          reviewRecommendation: "REVIEW_REQUIRED",
+          lastError: reason
+        } as any
+      });
+      await this.eventLedgerService.writeNormalizedEvent({
+        entityType: "research_run",
+        entityId: run.id,
+        eventType: moduleScope("ingestion", "prompt_contract_validation_failed"),
+        eventSource: "SYSTEM_RULE",
+        normalizedPayload: { reason }
+      });
+      return this.getRun(run.id);
+    }
+
     const rawAccountHypotheses = this.readArrayOfObjects(querySpec.accountHypotheses);
     const rawContactHypotheses = this.readArrayOfObjects(querySpec.contactHypotheses);
     const rawGeographyAssessments = this.readArrayOfObjects(querySpec.geographyAssessments);
@@ -677,6 +729,37 @@ export class CandidateResearchOrchestrationService {
     const accountInputs = rawAccountHypotheses.length > 0 ? rawAccountHypotheses : fallbackAccount;
     const contactInputs = rawContactHypotheses.length > 0 ? rawContactHypotheses : [{ firstName: "Research", lastName: "Contact" }];
     const geoInputs = rawGeographyAssessments.length > 0 ? rawGeographyAssessments : [{ targetType: "RUN", geographyInput: "unknown" }];
+
+    const structuredValidation = this.researchStructuredOutputValidatorService.validate({
+      accountHypothesis: accountInputs[0] ?? {},
+      contactHypotheses: contactInputs,
+      geographyAssessment: geoInputs[0] ?? {},
+      evidence: [{ type: "source_capture", supports: ["account", "contact", "geography"] }],
+      gaps: [],
+      conflicts: [],
+      reviewRecommendation: "AUTO_CONTINUE"
+    });
+
+    if (!structuredValidation.ok) {
+      const reason = `structured_output_invalid:${structuredValidation.reason}`;
+      await prisma.researchRun.update({
+        where: { id: run.id },
+        data: {
+          status: "REVIEW_REQUIRED",
+          structuredOutputStatus: "FAILED",
+          reviewRecommendation: "REVIEW_REQUIRED",
+          lastError: reason
+        } as any
+      });
+      await this.eventLedgerService.writeNormalizedEvent({
+        entityType: "research_run",
+        entityId: run.id,
+        eventType: moduleScope("ingestion", "structured_output_validation_failed"),
+        eventSource: "SYSTEM_RULE",
+        normalizedPayload: { reason, fallbackToReviewRequired: true }
+      });
+      return this.getRun(run.id);
+    }
 
     const accountHypotheses = await this.persistAccountHypotheses(
       run.id,
@@ -766,10 +849,14 @@ export class CandidateResearchOrchestrationService {
         completedAt: finishedAt,
         durationMs,
         reviewRecommendation: "CANONICALIZATION_PENDING",
+        structuredOutputStatus: "PASSED",
         evidenceSummary: this.toJsonInput({
           retrievalTargets: this.readArray(querySpec.retrievalTargets),
           promptVersion: run.promptVersion,
+          geoVerificationPromptVersion: (run as unknown as Record<string, unknown>).geoVerificationPromptVersion,
           toolPolicyVersion: run.toolPolicyVersion,
+          outputSchemaVersion: (run as unknown as Record<string, unknown>).outputSchemaVersion,
+          confidenceSchemaVersion: (run as unknown as Record<string, unknown>).confidenceSchemaVersion,
           workerJobId: jobId
         }),
         countersSummary: this.toJsonInput({
@@ -777,7 +864,7 @@ export class CandidateResearchOrchestrationService {
           contactHypotheses: contactInputs.length,
           geographyAssessments: geoInputs.length
         })
-      }
+      } as any
     });
 
     if (run.seedResearchProfileId) {
@@ -1249,6 +1336,11 @@ export class CandidateResearchOrchestrationService {
     }
     if (campaign.clientId !== clientId) {
       throw new BadRequestException("campaign/client mismatch");
+    }
+    const icp = this.readObject(campaign.icpDefinition);
+    const geo = this.readObject(campaign.geographyScope);
+    if (!icp || !geo || !campaign.personalizationMode) {
+      throw new BadRequestException("missing_required_campaign_or_safety_context");
     }
   }
 
