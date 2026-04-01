@@ -69,6 +69,14 @@ export function ClientOnboardingScreen({ clientId }: { clientId: string }) {
   const overallStatus = asString(readiness.overallStatus, inferOnboardingState(client));
   const primaryNextAction = asString(readiness.primaryNextAction, "Continue onboarding");
   const recentEvidence = asArray(snapshot?.recentEvidence);
+  const dependencySummaries = asObject(snapshot?.dependencySummaries);
+  const profileSummary = asObject(dependencySummaries.profile);
+  const identitySummary = asObject(dependencySummaries.identities);
+  const mappingSummary = asObject(dependencySummaries.mapping);
+  const campaignUsage = asObject(dependencySummaries.campaignUsage);
+  const activeProfile = asObject(profileSummary.activeProfile);
+  const identityRows = asArray(identitySummary.identities);
+  const mostRecentCampaign = asObject(campaignUsage.mostRecentCampaign);
 
   async function onRefresh() {
     if (refreshing) return;
@@ -180,6 +188,70 @@ export function ClientOnboardingScreen({ clientId }: { clientId: string }) {
                 </>
               ))}
             </div>
+          </article>
+
+          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 10 }}>
+            <h2 style={{ marginTop: 0, marginBottom: 0 }}>Dependency linkage cards</h2>
+
+            <article style={{ border: "1px solid #f3f4f6", borderRadius: 8, padding: 10, display: "grid", gap: 6 }}>
+              <strong>Client profile</strong>
+              <div>Total profiles: {asString(profileSummary.totalProfiles, "0")}</div>
+              <div>Active profile: {activeProfile.id ? asString(activeProfile.id) : "none"}</div>
+              <div>Readiness: {asString(activeProfile.readiness, "NOT_CONFIGURED")}</div>
+              <div>Updated: {asString(activeProfile.updatedAt, "n/a")}</div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <Link href="/admin/campaigns/new">Create profile via campaign setup</Link>
+                <Link href={`/admin/clients/${encodeURIComponent(clientId)}`}>View client detail</Link>
+                <Link href={`/admin/clients/${encodeURIComponent(clientId)}/edit`}>Edit client metadata</Link>
+              </div>
+            </article>
+
+            <article style={{ border: "1px solid #f3f4f6", borderRadius: 8, padding: 10, display: "grid", gap: 6 }}>
+              <strong>Sending identities</strong>
+              <div>Total linked: {asString(identitySummary.totalIdentities, "0")}</div>
+              <div>Launch ready: {asString(identitySummary.launchReadyCount, "0")}</div>
+              <div>Warnings: {asString(identitySummary.warningCount, "0")}</div>
+              {identityRows.length > 0 ? (
+                <small>
+                  Top identity: {asString(identityRows[0]?.fromEmail, "n/a")} · {asString(identityRows[0]?.warmupState, "n/a")} ·{" "}
+                  {asString(identityRows[0]?.reputationStatus, "n/a")}
+                </small>
+              ) : null}
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <Link href="/admin/sending-identities">Manage identities</Link>
+                <Link href="/admin/sending-identities">Inspect readiness detail</Link>
+              </div>
+            </article>
+
+            <article style={{ border: "1px solid #f3f4f6", borderRadius: 8, padding: 10, display: "grid", gap: 6 }}>
+              <strong>Qualification / import mapping</strong>
+              <div>Configured: {String(Boolean(mappingSummary.mappingConfigured))}</div>
+              <div>Latest update: {asString(mappingSummary.latestMappingUpdateAt, "n/a")}</div>
+              <div>Default path: {asString(mappingSummary.defaultQualificationPath, "NOT_CONFIGURED")}</div>
+              <div>Validation warnings: {asString(mappingSummary.validationWarningsCount, "0")}</div>
+              {asString(mappingSummary.blockerHint) ? <small>{asString(mappingSummary.blockerHint)}</small> : null}
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <Link href="/admin/qualification">Configure mapping path</Link>
+                <Link href="/admin/qualification">Inspect validation warnings</Link>
+              </div>
+            </article>
+
+            <article style={{ border: "1px solid #f3f4f6", borderRadius: 8, padding: 10, display: "grid", gap: 6 }}>
+              <strong>Campaign usage</strong>
+              <div>Total campaigns: {asString(campaignUsage.totalCampaigns, "0")}</div>
+              <div>Active campaigns: {asString(campaignUsage.activeCampaignCount, "0")}</div>
+              <div>Draft campaigns: {asString(campaignUsage.draftCampaignCount, "0")}</div>
+              <div>Last activity: {asString(campaignUsage.lastActivityAt, "n/a")}</div>
+              {mostRecentCampaign.id ? (
+                <small>
+                  Most recent: {asString(mostRecentCampaign.campaignName, "n/a")} · {asString(mostRecentCampaign.status, "n/a")}
+                </small>
+              ) : null}
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <Link href="/admin/campaigns/new">Create campaign</Link>
+                <Link href="/admin/campaigns">View campaigns</Link>
+              </div>
+            </article>
           </article>
 
           <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>

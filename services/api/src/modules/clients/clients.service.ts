@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
-import { ClientStatus, OfferStatus, prisma, type Prisma } from "@repo/db";
+import { CampaignStatus, ClientStatus, OfferStatus, QualificationResult, prisma, type Prisma } from "@repo/db";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { moduleScope } from "../../common/utils/module-scope.util";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
@@ -172,7 +172,23 @@ export class ClientsService {
 
     const activeProfile = client.profiles[0] ?? null;
     const launchReadyIdentities = client.sendingIdentities.filter((identity) => this.isLaunchReadyIdentity(identity));
-    const qualificationSignals = await this.readQualificationSignals(client.id);
+    const [qualificationSignals, recentProfiles, campaignUsageSignals] = await Promise.all([
+      this.readQualificationSignals(client.id),
+      prisma.clientProfile.findMany({
+        where: { clientId: client.id },
+        orderBy: [{ updatedAt: "desc" }],
+        take: 5,
+        select: {
+          id: true,
+          activeFlag: true,
+          updatedAt: true,
+          offerSummary: true,
+          buyerRoleTargets: true,
+          serviceGeographies: true
+        }
+      }),
+      this.readCampaignUsageSignals(client.id)
+    ]);
     const steps = this.computeOnboardingSteps({
       client: {
         id: client.id,
@@ -217,6 +233,76 @@ export class ClientsService {
       primaryNextAction
     };
 
+    const profileSummary = {
+      totalProfiles: client._count.profiles,
+      activeProfile: activeProfile
+        ? {
+            id: activeProfile.id,
+            updatedAt: activeProfile.updatedAt,
+            offerSummary: activeProfile.offerSummary,
+            buyerRoleTargetCount: Array.isArray(activeProfile.buyerRoleTargets) ? activeProfile.buyerRoleTargets.length : 0,
+            serviceGeographyCount: Array.isArray(activeProfile.serviceGeographies) ? activeProfile.serviceGeographies.length : 0,
+            readiness:
+              Array.isArray(activeProfile.buyerRoleTargets) &&
+              activeProfile.buyerRoleTargets.length > 0 &&
+              Array.isArray(activeProfile.serviceGeographies) &&
+              activeProfile.serviceGeographies.length > 0
+                ? "READY"
+                : "INCOMPLETE"
+          }
+        : null,
+      alternateProfileCount: Math.max(client._count.profiles - (activeProfile ? 1 : 0), 0),
+      recentProfiles: recentProfiles.map((profile) => ({
+        id: profile.id,
+        activeFlag: profile.activeFlag,
+        updatedAt: profile.updatedAt,
+        offerSummary: profile.offerSummary,
+        buyerRoleTargetCount: Array.isArray(profile.buyerRoleTargets) ? profile.buyerRoleTargets.length : 0,
+        serviceGeographyCount: Array.isArray(profile.serviceGeographies) ? profile.serviceGeographies.length : 0
+      }))
+    };
+
+    const identitySummary = {
+      totalIdentities: client.sendingIdentities.length,
+      launchReadyCount: launchReadyIdentities.length,
+      warningCount: client.sendingIdentities.filter(
+        (identity) => identity.reputationStatus === "WARNING" || identity.reputationStatus === "CRITICAL"
+      ).length,
+      latestCheckedAt: client.sendingIdentities[0]?.updatedAt ?? null,
+      identities: client.sendingIdentities.slice(0, 5).map((identity) => ({
+        id: identity.id,
+        fromEmail: identity.fromEmail,
+        domainName: identity.domainName,
+        status: identity.status,
+        warmupState: identity.warmupState,
+        reputationStatus: identity.reputationStatus,
+        launchReady: this.isLaunchReadyIdentity(identity),
+        updatedAt: identity.updatedAt
+      }))
+    };
+
+    const mappingSummary = {
+      mappingConfigured: qualificationSignals.recordCount > 0 || qualificationSignals.hasCampaignIcpDefinition,
+      latestMappingUpdateAt: qualificationSignals.latestUpdatedAt,
+      defaultQualificationPath:
+        qualificationSignals.recordCount > 0 ? "QUALIFICATION_QUEUE_ACTIVE" : "NOT_CONFIGURED",
+      validationWarningsCount: qualificationSignals.reviewRequiredCount,
+      blockerHint:
+        qualificationSignals.recordCount > 0 || qualificationSignals.hasCampaignIcpDefinition
+          ? null
+          : "Configure qualification/import mapping before campaign ingestion"
+    };
+
+    const campaignUsage = {
+      totalCampaigns: client._count.campaigns,
+      activeCampaignCount: campaignUsageSignals.activeCampaignCount,
+      draftCampaignCount: campaignUsageSignals.draftCampaignCount,
+      mostRecentCampaign: client.campaigns[0] ?? null,
+      lastActivityAt: campaignUsageSignals.lastActivityAt,
+      canCreateCampaign:
+        Boolean(activeProfile?.id) && launchReadyIdentities.length > 0 && client.offers.length > 0 && client.status !== ClientStatus.INACTIVE
+    };
+
     return {
       client: {
         id: client.id,
@@ -233,9 +319,18 @@ export class ClientsService {
       sendingIdentities: client.sendingIdentities,
       campaignSummary: {
         totalCampaigns: client._count.campaigns,
-        latestCampaigns: client.campaigns
+        latestCampaigns: client.campaigns,
+        activeCampaignCount: campaignUsageSignals.activeCampaignCount,
+        draftCampaignCount: campaignUsageSignals.draftCampaignCount,
+        lastActivityAt: campaignUsageSignals.lastActivityAt
       },
       qualificationSummary: qualificationSignals,
+      dependencySummaries: {
+        profile: profileSummary,
+        identities: identitySummary,
+        mapping: mappingSummary,
+        campaignUsage
+      },
       readiness,
       actionHints: steps.map((step) => ({
         stepKey: step.key,
@@ -434,8 +529,13 @@ export class ClientsService {
     return "Onboarding complete";
   }
 
-  private async readQualificationSignals(clientId: string): Promise<{ recordCount: number; hasCampaignIcpDefinition: boolean }> {
-    const [recordCount, campaigns] = await Promise.all([
+  private async readQualificationSignals(clientId: string): Promise<{
+    recordCount: number;
+    hasCampaignIcpDefinition: boolean;
+    reviewRequiredCount: number;
+    latestUpdatedAt: string | null;
+  }> {
+    const [recordCount, campaigns, reviewRequiredCount, latestRecord] = await Promise.all([
       prisma.leadQualificationRecord.count({
         where: {
           campaign: { clientId }
@@ -448,6 +548,20 @@ export class ClientsService {
         select: {
           icpDefinition: true
         }
+      }),
+      prisma.leadQualificationRecord.count({
+        where: {
+          campaign: { clientId },
+          qualificationResult: QualificationResult.REVIEW_REQUIRED
+        }
+      }),
+      prisma.leadQualificationRecord.aggregate({
+        where: {
+          campaign: { clientId }
+        },
+        _max: {
+          updatedAt: true
+        }
       })
     ]);
 
@@ -455,7 +569,39 @@ export class ClientsService {
 
     return {
       recordCount,
-      hasCampaignIcpDefinition: campaignIcpCount > 0
+      hasCampaignIcpDefinition: campaignIcpCount > 0,
+      reviewRequiredCount,
+      latestUpdatedAt: latestRecord._max.updatedAt?.toISOString() ?? null
+    };
+  }
+
+  private async readCampaignUsageSignals(clientId: string): Promise<{
+    activeCampaignCount: number;
+    draftCampaignCount: number;
+    lastActivityAt: string | null;
+  }> {
+    const [statusCounts, latestCampaign] = await Promise.all([
+      prisma.campaign.groupBy({
+        by: ["status"],
+        where: { clientId },
+        _count: { _all: true }
+      }),
+      prisma.campaign.findFirst({
+        where: { clientId },
+        orderBy: [{ updatedAt: "desc" }],
+        select: { updatedAt: true }
+      })
+    ]);
+
+    const activeCampaignCount =
+      statusCounts.find((row) => row.status === CampaignStatus.ACTIVE)?._count._all ?? 0;
+    const draftCampaignCount =
+      statusCounts.find((row) => row.status === CampaignStatus.DRAFT)?._count._all ?? 0;
+
+    return {
+      activeCampaignCount,
+      draftCampaignCount,
+      lastActivityAt: latestCampaign?.updatedAt?.toISOString() ?? null
     };
   }
 

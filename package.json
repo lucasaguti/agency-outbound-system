@@ -50,6 +50,7 @@
     "step42:structured-output-smoke": "node scripts/step42-structured-output-smoke.js",
     "step43:client-management-surface-smoke": "node scripts/step43-client-management-surface-smoke.js",
     "step44:client-onboarding-workspace-smoke": "node scripts/step44-client-onboarding-workspace-smoke.js",
+    "step45:client-linkage-entrypoints-smoke": "node scripts/step45-client-linkage-entrypoints-smoke.js",
     "release:go-live-readiness": "pnpm step37:runtime-evidence-bundle",
     "typecheck": "turbo typecheck",
     "lint": "turbo lint",
