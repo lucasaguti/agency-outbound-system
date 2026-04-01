@@ -45,4 +45,9 @@ export class ClientsController {
   getClientOnboarding(@Param("clientId") clientId: string) {
     return this.clientsService.getClientOnboarding(clientId);
   }
+
+  @Post(":clientId/onboarding/refresh")
+  refreshClientOnboarding(@Param("clientId") clientId: string, @RequestContext() context: TenantRequestContext) {
+    return this.clientsService.refreshClientOnboarding(clientId, context);
+  }
 }

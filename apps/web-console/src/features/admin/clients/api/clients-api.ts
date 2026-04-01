@@ -39,6 +39,11 @@ export function createClientsApi(request: ApiRequest) {
     },
     getOnboarding(clientId: string) {
       return request<ClientOnboardingRecord>(`/clients/${clientId}/onboarding`);
+    },
+    refreshOnboarding(clientId: string) {
+      return request<ClientOnboardingRecord>(`/clients/${clientId}/onboarding/refresh`, {
+        method: "POST"
+      });
     }
   };
 }

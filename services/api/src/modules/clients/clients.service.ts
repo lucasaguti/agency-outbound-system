@@ -1,9 +1,28 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
-import { ClientStatus, OfferStatus, prisma } from "@repo/db";
+import { ClientStatus, OfferStatus, prisma, type Prisma } from "@repo/db";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { moduleScope } from "../../common/utils/module-scope.util";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
 import { CreateClientDto } from "./dto/create-client.dto";
+
+type OnboardingStepKey =
+  | "CLIENT_RECORD"
+  | "CLIENT_PROFILE"
+  | "SENDING_IDENTITY"
+  | "QUALIFICATION_MAPPING"
+  | "CAMPAIGN_DEPENDENCY";
+
+type OnboardingStepStatus = "NOT_STARTED" | "IN_PROGRESS" | "BLOCKED" | "COMPLETE";
+type OnboardingOverallStatus = "NOT_STARTED" | "IN_PROGRESS" | "BLOCKED" | "READY" | "LIVE";
+
+type OnboardingStep = {
+  key: OnboardingStepKey;
+  status: OnboardingStepStatus;
+  label: string;
+  blockers: string[];
+  nextActions: string[];
+  supportingEntityIds?: string[];
+};
 
 @Injectable()
 export class ClientsService {
@@ -138,7 +157,10 @@ export class ClientsService {
         },
         _count: {
           select: {
-            campaigns: true
+            campaigns: true,
+            profiles: true,
+            sendingIdentities: true,
+            offers: true
           }
         }
       }
@@ -149,6 +171,51 @@ export class ClientsService {
     }
 
     const activeProfile = client.profiles[0] ?? null;
+    const launchReadyIdentities = client.sendingIdentities.filter((identity) => this.isLaunchReadyIdentity(identity));
+    const qualificationSignals = await this.readQualificationSignals(client.id);
+    const steps = this.computeOnboardingSteps({
+      client: {
+        id: client.id,
+        status: client.status,
+        legalName: client.legalName,
+        displayName: client.displayName,
+        primaryContactName: client.primaryContactName,
+        primaryContactEmail: client.primaryContactEmail
+      },
+      activeProfile,
+      sendingIdentities: client.sendingIdentities,
+      launchReadyIdentities,
+      offers: client.offers,
+      campaigns: client.campaigns,
+      qualificationSignals
+    });
+
+    const blockerCount = steps.reduce((count, step) => count + step.blockers.length, 0);
+    const completedStepCount = steps.filter((step) => step.status === "COMPLETE").length;
+    const totalStepCount = steps.length;
+    const overallStatus = this.computeOverallStatus({
+      clientStatus: client.status,
+      steps,
+      completedStepCount,
+      totalStepCount
+    });
+
+    const primaryNextAction = this.computePrimaryNextAction(steps);
+    const recentEvidence = await this.readRecentOnboardingEvidence(client.id, {
+      activeProfileId: activeProfile?.id,
+      launchReadyIdentityIds: launchReadyIdentities.map((identity) => identity.id)
+    });
+
+    const readiness = {
+      clientId: client.id,
+      overallStatus,
+      steps,
+      blockerCount,
+      completedStepCount,
+      totalStepCount,
+      updatedAt: new Date().toISOString(),
+      primaryNextAction
+    };
 
     return {
       client: {
@@ -167,8 +234,276 @@ export class ClientsService {
       campaignSummary: {
         totalCampaigns: client._count.campaigns,
         latestCampaigns: client.campaigns
-      }
+      },
+      qualificationSummary: qualificationSignals,
+      readiness,
+      actionHints: steps.map((step) => ({
+        stepKey: step.key,
+        nextActions: step.nextActions
+      })),
+      recentEvidence
     };
+  }
+
+  async refreshClientOnboarding(clientId: string, context: TenantRequestContext) {
+    const snapshot = await this.getClientOnboarding(clientId);
+    await this.writeClientEvent(clientId, "onboarding_refreshed", context, {
+      overallStatus: (snapshot.readiness as Record<string, unknown>)?.overallStatus,
+      blockerCount: (snapshot.readiness as Record<string, unknown>)?.blockerCount,
+      completedStepCount: (snapshot.readiness as Record<string, unknown>)?.completedStepCount
+    });
+    return snapshot;
+  }
+
+  private computeOnboardingSteps(input: {
+    client: {
+      id: string;
+      status: ClientStatus;
+      legalName: string;
+      displayName: string;
+      primaryContactName: string;
+      primaryContactEmail: string;
+    };
+    activeProfile: { id: string; buyerRoleTargets: unknown; serviceGeographies: unknown; activeFlag: boolean } | null;
+    sendingIdentities: Array<{ id: string }>;
+    launchReadyIdentities: Array<{ id: string }>;
+    offers: Array<{ id: string }>;
+    campaigns: Array<{ id: string }>;
+    qualificationSignals: { recordCount: number; hasCampaignIcpDefinition: boolean };
+  }): OnboardingStep[] {
+    const steps: OnboardingStep[] = [];
+
+    const clientRecordBlockers: string[] = [];
+    if (!input.client.legalName || !input.client.displayName) {
+      clientRecordBlockers.push("Client legal and display names are required");
+    }
+    if (!input.client.primaryContactName || !input.client.primaryContactEmail) {
+      clientRecordBlockers.push("Primary contact name and email are required");
+    }
+    if (input.client.status === ClientStatus.INACTIVE) {
+      clientRecordBlockers.push("Client status is INACTIVE");
+    }
+
+    steps.push({
+      key: "CLIENT_RECORD",
+      status: this.toStepStatus({
+        blockers: clientRecordBlockers,
+        complete: clientRecordBlockers.length === 0,
+        started: true
+      }),
+      label: "Client record",
+      blockers: clientRecordBlockers,
+      nextActions: clientRecordBlockers.length ? ["Edit client metadata", "Set client status to ONBOARDING or ACTIVE"] : ["Review client metadata"],
+      supportingEntityIds: [input.client.id]
+    });
+
+    const profileBlockers: string[] = [];
+    const hasActiveProfile = Boolean(input.activeProfile?.id && input.activeProfile.activeFlag);
+    if (!hasActiveProfile) {
+      profileBlockers.push("No active client profile is linked");
+    }
+    if (hasActiveProfile) {
+      const hasBuyerRoles = Array.isArray(input.activeProfile?.buyerRoleTargets) && input.activeProfile.buyerRoleTargets.length > 0;
+      const hasGeographies = Array.isArray(input.activeProfile?.serviceGeographies) && input.activeProfile.serviceGeographies.length > 0;
+      if (!hasBuyerRoles) profileBlockers.push("Active client profile must include buyer role targets");
+      if (!hasGeographies) profileBlockers.push("Active client profile should include service geographies");
+    }
+    steps.push({
+      key: "CLIENT_PROFILE",
+      status: this.toStepStatus({ blockers: profileBlockers, complete: hasActiveProfile && profileBlockers.length === 0, started: hasActiveProfile }),
+      label: "Client profile",
+      blockers: profileBlockers,
+      nextActions: hasActiveProfile ? ["Edit active client profile", "Activate correct profile"] : ["Create client profile", "Activate client profile"],
+      supportingEntityIds: input.activeProfile?.id ? [input.activeProfile.id] : undefined
+    });
+
+    const identityBlockers: string[] = [];
+    if (input.sendingIdentities.length === 0) {
+      identityBlockers.push("No sending identities linked to this client");
+    } else if (input.launchReadyIdentities.length === 0) {
+      identityBlockers.push("No launch-ready sending identity available");
+    }
+    steps.push({
+      key: "SENDING_IDENTITY",
+      status: this.toStepStatus({
+        blockers: identityBlockers,
+        complete: input.launchReadyIdentities.length > 0,
+        started: input.sendingIdentities.length > 0
+      }),
+      label: "Sending identity linkage",
+      blockers: identityBlockers,
+      nextActions:
+        input.sendingIdentities.length > 0
+          ? ["Review sending identity readiness", "Activate or warm identities"]
+          : ["Link sending identity", "Navigate to sending identity setup"],
+      supportingEntityIds: input.sendingIdentities.map((item) => item.id)
+    });
+
+    const qualificationBlockers: string[] = [];
+    const qualificationStarted = input.qualificationSignals.recordCount > 0 || input.qualificationSignals.hasCampaignIcpDefinition;
+    if (!qualificationStarted && input.campaigns.length > 0) {
+      qualificationBlockers.push("Campaigns exist but qualification mapping signals are missing");
+    }
+    if (!qualificationStarted && input.campaigns.length === 0) {
+      qualificationBlockers.push("Qualification/import mapping is not configured yet");
+    }
+    steps.push({
+      key: "QUALIFICATION_MAPPING",
+      status: this.toStepStatus({
+        blockers: qualificationStarted ? [] : qualificationBlockers,
+        complete: qualificationStarted,
+        started: qualificationStarted
+      }),
+      label: "Qualification / import mapping",
+      blockers: qualificationStarted ? [] : qualificationBlockers,
+      nextActions: qualificationStarted
+        ? ["Review qualification queue defaults", "Inspect qualification warnings"]
+        : ["Configure qualification mapping", "Create baseline qualification evaluation"],
+      supportingEntityIds: []
+    });
+
+    const campaignDependencyBlockers: string[] = [];
+    const hasOffer = input.offers.length > 0;
+    const hasProfile = hasActiveProfile;
+    const hasLaunchReadyIdentity = input.launchReadyIdentities.length > 0;
+    if (!hasOffer) campaignDependencyBlockers.push("No active offers available");
+    if (!hasProfile) campaignDependencyBlockers.push("No active client profile available");
+    if (!hasLaunchReadyIdentity) campaignDependencyBlockers.push("No launch-ready sending identity for campaign activation");
+
+    const campaignDependencyStarted = input.campaigns.length > 0 || hasOffer || hasProfile || input.sendingIdentities.length > 0;
+    steps.push({
+      key: "CAMPAIGN_DEPENDENCY",
+      status: this.toStepStatus({
+        blockers: campaignDependencyBlockers,
+        complete: campaignDependencyBlockers.length === 0,
+        started: campaignDependencyStarted
+      }),
+      label: "Campaign dependency readiness",
+      blockers: campaignDependencyBlockers,
+      nextActions:
+        campaignDependencyBlockers.length > 0
+          ? ["Open campaigns", "Open offers", "Open sending identities"]
+          : ["Proceed to campaign assembly"],
+      supportingEntityIds: [
+        ...input.campaigns.map((item) => item.id),
+        ...input.offers.map((item) => item.id),
+        ...input.launchReadyIdentities.map((item) => item.id)
+      ]
+    });
+
+    return steps;
+  }
+
+  private computeOverallStatus(input: {
+    clientStatus: ClientStatus;
+    steps: OnboardingStep[];
+    completedStepCount: number;
+    totalStepCount: number;
+  }): OnboardingOverallStatus {
+    if (input.steps.some((step) => step.status === "BLOCKED")) {
+      return "BLOCKED";
+    }
+    if (input.completedStepCount === 0) {
+      return "NOT_STARTED";
+    }
+    if (input.completedStepCount < input.totalStepCount) {
+      return "IN_PROGRESS";
+    }
+    if (input.clientStatus === ClientStatus.ACTIVE) {
+      return "LIVE";
+    }
+    return "READY";
+  }
+
+  private toStepStatus(input: { blockers: string[]; complete: boolean; started: boolean }): OnboardingStepStatus {
+    if (input.blockers.length > 0 && input.started) return "BLOCKED";
+    if (input.complete) return "COMPLETE";
+    if (input.started) return "IN_PROGRESS";
+    return "NOT_STARTED";
+  }
+
+  private computePrimaryNextAction(steps: OnboardingStep[]): string {
+    const firstBlocked = steps.find((step) => step.status === "BLOCKED");
+    if (firstBlocked) {
+      return firstBlocked.nextActions[0] ?? "Resolve onboarding blocker";
+    }
+    const firstIncomplete = steps.find((step) => step.status !== "COMPLETE");
+    if (firstIncomplete) {
+      return firstIncomplete.nextActions[0] ?? "Continue onboarding";
+    }
+    return "Onboarding complete";
+  }
+
+  private async readQualificationSignals(clientId: string): Promise<{ recordCount: number; hasCampaignIcpDefinition: boolean }> {
+    const [recordCount, campaigns] = await Promise.all([
+      prisma.leadQualificationRecord.count({
+        where: {
+          campaign: { clientId }
+        }
+      }),
+      prisma.campaign.findMany({
+        where: {
+          clientId
+        },
+        select: {
+          icpDefinition: true
+        }
+      })
+    ]);
+
+    const campaignIcpCount = campaigns.filter((campaign) => campaign.icpDefinition !== null).length;
+
+    return {
+      recordCount,
+      hasCampaignIcpDefinition: campaignIcpCount > 0
+    };
+  }
+
+  private async readRecentOnboardingEvidence(
+    clientId: string,
+    input: { activeProfileId?: string; launchReadyIdentityIds: string[] }
+  ) {
+    const relatedEntityClauses: Array<{ entityType: string; entityId: string }> = [];
+    if (input.activeProfileId) {
+      relatedEntityClauses.push({ entityType: "client_profile", entityId: input.activeProfileId });
+    }
+    for (const identityId of input.launchReadyIdentityIds.slice(0, 5)) {
+      relatedEntityClauses.push({ entityType: "sending_identity", entityId: identityId });
+    }
+
+    const where: Prisma.EventLedgerEntryWhereInput = {
+      OR: [{ entityType: "client", entityId: clientId }, ...relatedEntityClauses]
+    };
+
+    return prisma.eventLedgerEntry.findMany({
+      where,
+      orderBy: [{ timestamp: "desc" }, { createdAt: "desc" }],
+      take: 20,
+      select: {
+        id: true,
+        entityType: true,
+        entityId: true,
+        eventType: true,
+        eventSource: true,
+        timestamp: true
+      }
+    });
+  }
+
+  private isLaunchReadyIdentity(identity: {
+    status: string;
+    spfStatus: boolean;
+    dkimStatus: boolean;
+    dmarcStatus: boolean;
+    warmupState: string;
+    reputationStatus: string;
+  }): boolean {
+    const lifecycleReady =
+      identity.status === "AUTHENTICATED" || identity.status === "WARMING" || identity.status === "ACTIVE";
+    const authReady = identity.spfStatus && identity.dkimStatus && identity.dmarcStatus;
+    const warmupReady = identity.warmupState === "WARMING" || identity.warmupState === "WARMED";
+    const reputationReady = identity.reputationStatus !== "CRITICAL";
+    return lifecycleReady && authReady && warmupReady && reputationReady;
   }
 
   private async writeClientEvent(
