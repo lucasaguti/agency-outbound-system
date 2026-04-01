@@ -72,6 +72,7 @@ export default function AdminSurfacePage() {
               <Link href="/admin/ingestion/account-runs">Open account ingestion runs</Link>
               <Link href="/admin/ingestion/contact-runs">Open contact discovery runs</Link>
               <Link href="/admin/ingestion/research/seed-profiles">Open research seed profiles</Link>
+              <small>Step 40 duplicate/merge/provenance hooks are available through research run detail and API client actions.</small>
               <Link href="/admin/ingestion/sendable-summary">Open sendable summary</Link>
             </div>
           </article>

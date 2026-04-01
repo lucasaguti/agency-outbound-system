@@ -2,6 +2,8 @@ import type { ApiRequest } from "@/lib/api-client";
 
 export type SeedResearchProfileRecord = Record<string, unknown>;
 export type ResearchRunRecord = Record<string, unknown>;
+export type ResearchDuplicateRecord = Record<string, unknown>;
+export type FieldProvenanceRecord = Record<string, unknown>;
 
 export function createIngestionResearchApi(request: ApiRequest) {
   return {
@@ -77,6 +79,63 @@ export function createIngestionResearchApi(request: ApiRequest) {
     },
     getRunGeography(runId: string) {
       return request<Record<string, unknown>>(`/ingestion/research/runs/${encodeURIComponent(runId)}/geography`);
+    },
+    listDuplicateAccounts(input?: {
+      clientId?: string;
+      campaignId?: string;
+      decisionStatus?: "PROPOSED" | "APPROVED" | "REJECTED";
+      limit?: number;
+    }) {
+      const query = new URLSearchParams();
+      if (input?.clientId) query.set("clientId", input.clientId);
+      if (input?.campaignId) query.set("campaignId", input.campaignId);
+      if (input?.decisionStatus) query.set("decisionStatus", input.decisionStatus);
+      if (typeof input?.limit === "number") query.set("limit", String(input.limit));
+      const suffix = query.toString();
+      return request<ResearchDuplicateRecord[]>(`/ingestion/research/duplicates/accounts${suffix ? `?${suffix}` : ""}`);
+    },
+    listDuplicateContacts(input?: {
+      clientId?: string;
+      campaignId?: string;
+      decisionStatus?: "PROPOSED" | "APPROVED" | "REJECTED";
+      limit?: number;
+    }) {
+      const query = new URLSearchParams();
+      if (input?.clientId) query.set("clientId", input.clientId);
+      if (input?.campaignId) query.set("campaignId", input.campaignId);
+      if (input?.decisionStatus) query.set("decisionStatus", input.decisionStatus);
+      if (typeof input?.limit === "number") query.set("limit", String(input.limit));
+      const suffix = query.toString();
+      return request<ResearchDuplicateRecord[]>(`/ingestion/research/duplicates/contacts${suffix ? `?${suffix}` : ""}`);
+    },
+    mergeAccount(input: { accountHypothesisId: string; canonicalAccountId: string; decisionReason?: string }) {
+      return request<Record<string, unknown>>("/ingestion/research/merge/account", {
+        method: "POST",
+        body: input
+      });
+    },
+    mergeContact(input: { contactHypothesisId: string; canonicalContactId: string; decisionReason?: string }) {
+      return request<Record<string, unknown>>("/ingestion/research/merge/contact", {
+        method: "POST",
+        body: input
+      });
+    },
+    reviewDecision(input: {
+      candidateType: "ACCOUNT_HYPOTHESIS" | "CONTACT_HYPOTHESIS";
+      candidateId: string;
+      action: "approve" | "reject";
+      reason?: string;
+    }) {
+      return request<Record<string, unknown>>("/ingestion/research/review/decision", {
+        method: "POST",
+        body: input
+      });
+    },
+    getProvenance(input: { candidateType: "ACCOUNT_HYPOTHESIS" | "CONTACT_HYPOTHESIS"; candidateId: string }) {
+      const query = new URLSearchParams();
+      query.set("candidateType", input.candidateType);
+      query.set("candidateId", input.candidateId);
+      return request<FieldProvenanceRecord[]>(`/ingestion/research/provenance?${query.toString()}`);
     },
     rerun(runId: string, input: { rerunReason: string; rerunKind?: string; forceRerun?: boolean }) {
       return request<ResearchRunRecord>(`/ingestion/research/runs/${encodeURIComponent(runId)}/rerun`, {

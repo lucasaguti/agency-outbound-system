@@ -9,9 +9,14 @@ import { CreateResearchDiscoveryRunDto } from "./dto/create-research-discovery-r
 import { CreateSeedGuidedResearchRunDto } from "./dto/create-seed-guided-research-run.dto";
 import { CreateSeedResearchProfileDto } from "./dto/create-seed-research-profile.dto";
 import { CreateSeedResearchProfilesBulkDto } from "./dto/create-seed-research-profiles-bulk.dto";
+import { GetResearchProvenanceDto } from "./dto/get-research-provenance.dto";
+import { ListResearchDuplicatesDto } from "./dto/list-research-duplicates.dto";
+import { MergeAccountDto } from "./dto/merge-account.dto";
+import { MergeContactDto } from "./dto/merge-contact.dto";
 import { ListResearchRunsDto } from "./dto/list-research-runs.dto";
 import { ListSeedResearchProfilesDto } from "./dto/list-seed-research-profiles.dto";
 import { RerunResearchRunDto } from "./dto/rerun-research-run.dto";
+import { ReviewResearchCandidateDto } from "./dto/review-research-candidate.dto";
 
 @TenantScoped()
 @PrincipalTypes("operator")
@@ -76,6 +81,36 @@ export class IngestionResearchController {
   @Get("runs/:runId/geography")
   getRunGeography(@Param("runId") runId: string) {
     return this.candidateResearchOrchestrationService.getRunGeography(runId);
+  }
+
+  @Get("duplicates/accounts")
+  listDuplicateAccounts(@Query() query: ListResearchDuplicatesDto) {
+    return this.candidateResearchOrchestrationService.listDuplicateAccounts(query);
+  }
+
+  @Get("duplicates/contacts")
+  listDuplicateContacts(@Query() query: ListResearchDuplicatesDto) {
+    return this.candidateResearchOrchestrationService.listDuplicateContacts(query);
+  }
+
+  @Post("merge/account")
+  mergeAccount(@Body() dto: MergeAccountDto, @RequestContext() context: TenantRequestContext) {
+    return this.candidateResearchOrchestrationService.mergeAccount(dto, context);
+  }
+
+  @Post("merge/contact")
+  mergeContact(@Body() dto: MergeContactDto, @RequestContext() context: TenantRequestContext) {
+    return this.candidateResearchOrchestrationService.mergeContact(dto, context);
+  }
+
+  @Post("review/decision")
+  reviewCandidate(@Body() dto: ReviewResearchCandidateDto, @RequestContext() context: TenantRequestContext) {
+    return this.candidateResearchOrchestrationService.reviewCandidate(dto, context);
+  }
+
+  @Get("provenance")
+  getCandidateProvenance(@Query() query: GetResearchProvenanceDto) {
+    return this.candidateResearchOrchestrationService.getCandidateProvenance(query);
   }
 
   @Post("runs/:runId/process")

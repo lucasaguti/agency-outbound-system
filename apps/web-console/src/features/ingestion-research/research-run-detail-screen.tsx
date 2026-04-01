@@ -17,14 +17,42 @@ export function ResearchRunDetailScreen({ runId }: { runId: string }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [rerunReason, setRerunReason] = useState("");
   const [rerunning, setRerunning] = useState(false);
+  const [duplicateAccounts, setDuplicateAccounts] = useState<Record<string, unknown>[]>([]);
+  const [duplicateContacts, setDuplicateContacts] = useState<Record<string, unknown>[]>([]);
+  const [provenanceCount, setProvenanceCount] = useState<number>(0);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [runData, evidenceData] = await Promise.all([researchApi.getRun(runId), researchApi.getRunEvidence(runId)]);
+      const [runData, evidenceData, dupAccounts, dupContacts] = await Promise.all([
+        researchApi.getRun(runId),
+        researchApi.getRunEvidence(runId),
+        researchApi.listDuplicateAccounts({ limit: 20 }),
+        researchApi.listDuplicateContacts({ limit: 20 })
+      ]);
       setRun(runData);
       setEvidence(evidenceData);
+      setDuplicateAccounts(dupAccounts);
+      setDuplicateContacts(dupContacts);
+
+      const firstAccount = asObject(asArray(runData.accountHypotheses)[0]);
+      const firstContact = asObject(asArray(runData.contactHypotheses)[0]);
+      if (asString(firstAccount.id).length > 0) {
+        const provenance = await researchApi.getProvenance({
+          candidateType: "ACCOUNT_HYPOTHESIS",
+          candidateId: asString(firstAccount.id)
+        });
+        setProvenanceCount(provenance.length);
+      } else if (asString(firstContact.id).length > 0) {
+        const provenance = await researchApi.getProvenance({
+          candidateType: "CONTACT_HYPOTHESIS",
+          candidateId: asString(firstContact.id)
+        });
+        setProvenanceCount(provenance.length);
+      } else {
+        setProvenanceCount(0);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load research run detail");
     } finally {
@@ -103,6 +131,9 @@ export function ResearchRunDetailScreen({ runId }: { runId: string }) {
             <small>Accounts: {asArray(run.accountHypotheses).length}</small>
             <small>Contacts: {asArray(run.contactHypotheses).length}</small>
             <small>Geography assessments: {asArray(run.geographyAssessments).length}</small>
+            <small>Duplicate account decisions (global): {duplicateAccounts.length}</small>
+            <small>Duplicate contact decisions (global): {duplicateContacts.length}</small>
+            <small>Provenance rows (sample candidate): {provenanceCount}</small>
           </article>
 
           <form onSubmit={onRerun} style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>

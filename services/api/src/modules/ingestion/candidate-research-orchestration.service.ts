@@ -6,17 +6,28 @@ import type { TenantRequestContext } from "../../common/types/request-context.ty
 import { enqueueCandidateResearchJob } from "../../common/queues/candidate-research.queue";
 import { moduleScope } from "../../common/utils/module-scope.util";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
+import { CanonicalAccountIdentityService } from "./canonical-account-identity.service";
+import { CanonicalContactIdentityService } from "./canonical-contact-identity.service";
+import { ResearchEvidenceNormalizationService } from "./research-evidence-normalization.service";
+import { ResearchRunDeduplicationService } from "./research-run-deduplication.service";
 import { CreateResearchDiscoveryRunDto } from "./dto/create-research-discovery-run.dto";
 import { CreateSeedGuidedResearchRunDto } from "./dto/create-seed-guided-research-run.dto";
 import { CreateSeedResearchProfileDto } from "./dto/create-seed-research-profile.dto";
 import { ListResearchRunsDto } from "./dto/list-research-runs.dto";
+import { ListResearchDuplicatesDto } from "./dto/list-research-duplicates.dto";
 import { ListSeedResearchProfilesDto } from "./dto/list-seed-research-profiles.dto";
 
 @Injectable()
 export class CandidateResearchOrchestrationService {
   private readonly env = loadAppEnv();
 
-  constructor(private readonly eventLedgerService: EventLedgerService) {}
+  constructor(
+    private readonly eventLedgerService: EventLedgerService,
+    private readonly canonicalAccountIdentityService: CanonicalAccountIdentityService,
+    private readonly canonicalContactIdentityService: CanonicalContactIdentityService,
+    private readonly researchEvidenceNormalizationService: ResearchEvidenceNormalizationService,
+    private readonly researchRunDeduplicationService: ResearchRunDeduplicationService
+  ) {}
 
   async createSeedProfile(dto: CreateSeedResearchProfileDto, context: TenantRequestContext) {
     await this.assertCampaignContext(dto.clientId, dto.campaignId);
@@ -373,6 +384,168 @@ export class CandidateResearchOrchestrationService {
     };
   }
 
+  async listDuplicateAccounts(input: ListResearchDuplicatesDto) {
+    const limit = typeof input.limit === "number" ? Math.min(Math.max(input.limit, 1), 200) : 100;
+    return prisma.candidateMergeDecision.findMany({
+      where: {
+        candidateType: "ACCOUNT_HYPOTHESIS",
+        ...(input.clientId ? { clientId: input.clientId } : {}),
+        ...(input.campaignId ? { campaignId: input.campaignId } : {}),
+        ...(input.decisionStatus ? { decisionStatus: input.decisionStatus } : {})
+      },
+      orderBy: [{ createdAt: "desc" }],
+      take: limit
+    });
+  }
+
+  async listDuplicateContacts(input: ListResearchDuplicatesDto) {
+    const limit = typeof input.limit === "number" ? Math.min(Math.max(input.limit, 1), 200) : 100;
+    return prisma.candidateMergeDecision.findMany({
+      where: {
+        candidateType: "CONTACT_HYPOTHESIS",
+        ...(input.clientId ? { clientId: input.clientId } : {}),
+        ...(input.campaignId ? { campaignId: input.campaignId } : {}),
+        ...(input.decisionStatus ? { decisionStatus: input.decisionStatus } : {})
+      },
+      orderBy: [{ createdAt: "desc" }],
+      take: limit
+    });
+  }
+
+  async mergeAccount(input: { accountHypothesisId: string; canonicalAccountId: string; decisionReason?: string }, context: TenantRequestContext) {
+    const hypothesis = await prisma.accountHypothesis.findUnique({ where: { id: input.accountHypothesisId } });
+    if (!hypothesis) {
+      throw new NotFoundException("Account hypothesis not found");
+    }
+
+    await prisma.accountHypothesis.update({
+      where: { id: hypothesis.id },
+      data: {
+        canonicalAccountId: input.canonicalAccountId,
+        accountMergeStatus: "MATCHED",
+        mergeDecision: "approved"
+      }
+    });
+
+    const decision = await prisma.candidateMergeDecision.create({
+      data: {
+        clientId: hypothesis.clientId,
+        campaignId: hypothesis.campaignId,
+        researchRunId: hypothesis.researchRunId,
+        accountHypothesisId: hypothesis.id,
+        candidateType: "ACCOUNT_HYPOTHESIS",
+        canonicalRecordId: input.canonicalAccountId,
+        decisionStatus: "APPROVED",
+        decisionReason: input.decisionReason,
+        decidedBy: this.resolveRequestedBy(context),
+        decidedAt: new Date()
+      }
+    });
+
+    await this.writeResearchEvent(hypothesis.researchRunId, "research_run_completed", context, {
+      action: "merge_account",
+      decisionId: decision.id,
+      hypothesisId: hypothesis.id
+    });
+
+    return decision;
+  }
+
+  async mergeContact(input: { contactHypothesisId: string; canonicalContactId: string; decisionReason?: string }, context: TenantRequestContext) {
+    const hypothesis = await prisma.contactHypothesis.findUnique({ where: { id: input.contactHypothesisId } });
+    if (!hypothesis) {
+      throw new NotFoundException("Contact hypothesis not found");
+    }
+
+    await prisma.contactHypothesis.update({
+      where: { id: hypothesis.id },
+      data: {
+        canonicalContactId: input.canonicalContactId,
+        contactMergeStatus: "MATCHED",
+        mergeDecision: "approved"
+      }
+    });
+
+    const decision = await prisma.candidateMergeDecision.create({
+      data: {
+        clientId: hypothesis.clientId,
+        campaignId: hypothesis.campaignId,
+        researchRunId: hypothesis.researchRunId,
+        contactHypothesisId: hypothesis.id,
+        candidateType: "CONTACT_HYPOTHESIS",
+        canonicalRecordId: input.canonicalContactId,
+        decisionStatus: "APPROVED",
+        decisionReason: input.decisionReason,
+        decidedBy: this.resolveRequestedBy(context),
+        decidedAt: new Date()
+      }
+    });
+
+    await this.writeResearchEvent(hypothesis.researchRunId, "research_run_completed", context, {
+      action: "merge_contact",
+      decisionId: decision.id,
+      hypothesisId: hypothesis.id
+    });
+
+    return decision;
+  }
+
+  async reviewCandidate(input: { candidateType: "ACCOUNT_HYPOTHESIS" | "CONTACT_HYPOTHESIS"; candidateId: string; action: "approve" | "reject"; reason?: string }, context: TenantRequestContext) {
+    if (input.candidateType === "ACCOUNT_HYPOTHESIS") {
+      const hypothesis = await prisma.accountHypothesis.findUnique({ where: { id: input.candidateId } });
+      if (!hypothesis) {
+        throw new NotFoundException("Account hypothesis not found");
+      }
+
+      const nextStatus = input.action === "approve" ? "CANONICALIZATION_PENDING" : "DISQUALIFIED";
+      await prisma.accountHypothesis.update({
+        where: { id: hypothesis.id },
+        data: {
+          status: nextStatus,
+          reviewRequiredReason: input.action === "reject" ? input.reason ?? "rejected_by_operator" : null,
+          mergeDecision: input.action
+        }
+      });
+
+      return { candidateType: input.candidateType, candidateId: hypothesis.id, action: input.action };
+    }
+
+    const hypothesis = await prisma.contactHypothesis.findUnique({ where: { id: input.candidateId } });
+    if (!hypothesis) {
+      throw new NotFoundException("Contact hypothesis not found");
+    }
+
+    const nextStatus = input.action === "approve" ? "CANONICALIZATION_PENDING" : "DISQUALIFIED";
+    await prisma.contactHypothesis.update({
+      where: { id: hypothesis.id },
+      data: {
+        status: nextStatus,
+        reviewRequiredReason: input.action === "reject" ? input.reason ?? "rejected_by_operator" : null,
+        mergeDecision: input.action
+      }
+    });
+
+    await this.writeResearchEvent(hypothesis.researchRunId, "research_run_completed", context, {
+      action: "review_candidate",
+      candidateType: input.candidateType,
+      candidateId: hypothesis.id,
+      decision: input.action
+    });
+
+    return { candidateType: input.candidateType, candidateId: hypothesis.id, action: input.action };
+  }
+
+  async getCandidateProvenance(input: { candidateType: "ACCOUNT_HYPOTHESIS" | "CONTACT_HYPOTHESIS"; candidateId: string }) {
+    return prisma.fieldProvenance.findMany({
+      where: {
+        ...(input.candidateType === "ACCOUNT_HYPOTHESIS"
+          ? { accountHypothesisId: input.candidateId }
+          : { contactHypothesisId: input.candidateId })
+      },
+      orderBy: [{ captureTimestamp: "desc" }, { createdAt: "desc" }]
+    });
+  }
+
   async processRun(runId: string, executionToken?: string) {
     if (!executionToken || executionToken !== this.env.LLM_EXECUTION_INTERNAL_TOKEN) {
       throw new UnauthorizedException("invalid_candidate_research_token");
@@ -452,6 +625,13 @@ export class CandidateResearchOrchestrationService {
       geoInputs
     );
 
+    await this.applyCanonicalizationForRun(run.id, {
+      principalId: "system",
+      requestId: run.requestId ?? `req-${run.id}`
+    });
+
+    await this.researchRunDeduplicationService.markDuplicateRuns(run.id, run.inFlightGroupKey);
+
     const finishedAt = new Date();
     const durationMs = Math.max(1, finishedAt.getTime() - startedAt.getTime());
 
@@ -496,6 +676,300 @@ export class CandidateResearchOrchestrationService {
     });
 
     return this.getRun(run.id);
+  }
+
+  private async applyCanonicalizationForRun(runId: string, context: TenantRequestContext) {
+    const run = await prisma.researchRun.findUnique({ where: { id: runId } });
+    if (!run) {
+      return;
+    }
+
+    const accountHypotheses = await prisma.accountHypothesis.findMany({
+      where: { researchRunId: runId },
+      orderBy: [{ createdAt: "asc" }]
+    });
+
+    for (const account of accountHypotheses) {
+      const accountResolution = await this.canonicalAccountIdentityService.resolve({
+        clientId: run.clientId,
+        accountName: account.accountName,
+        websiteOrDomain: account.websiteOrDomain ?? undefined,
+        geography: account.geography ?? undefined
+      });
+
+      const accountNeedsReview = accountResolution.accountMergeStatus === "AMBIGUOUS" || accountResolution.accountMergeStatus === "CONFLICT";
+
+      await prisma.accountHypothesis.update({
+        where: { id: account.id },
+        data: {
+          canonicalAccountId: accountResolution.canonicalAccountId,
+          canonicalMatchCandidateId: accountResolution.canonicalMatchCandidateId,
+          matchConfidence: accountResolution.matchConfidence,
+          accountMergeStatus: accountResolution.accountMergeStatus,
+          accountConflictFlags: accountResolution.accountConflictFlags,
+          reviewRequiredReason: accountNeedsReview ? "ambiguous_account_match" : null,
+          status: accountNeedsReview ? "REVIEW_REQUIRED" : account.status
+        }
+      });
+
+      const evidence = await this.ensureEvidenceRecord({
+        runId,
+        clientId: run.clientId,
+        campaignId: run.campaignId ?? undefined,
+        sourceType: "ACCOUNT_HYPOTHESIS",
+        sourceUrl: undefined,
+        payload: account.evidenceBundle ?? {
+          accountName: account.accountName,
+          websiteOrDomain: account.websiteOrDomain,
+          geography: account.geography
+        }
+      });
+
+      await prisma.fieldProvenance.createMany({
+        data: [
+          {
+            clientId: run.clientId,
+            campaignId: run.campaignId,
+            researchRunId: runId,
+            accountHypothesisId: account.id,
+            evidenceId: evidence.id,
+            field: "businessName",
+            valueSnapshot: account.accountName,
+            sourceType: "ACCOUNT_HYPOTHESIS",
+            sourceUrl: evidence.sourceUrl,
+            assertionType: "DIRECT",
+            confidence: account.confidence ?? undefined,
+            captureTimestamp: evidence.capturedAt
+          },
+          {
+            clientId: run.clientId,
+            campaignId: run.campaignId,
+            researchRunId: runId,
+            accountHypothesisId: account.id,
+            evidenceId: evidence.id,
+            field: "domain",
+            valueSnapshot: account.websiteOrDomain ?? undefined,
+            sourceType: "ACCOUNT_HYPOTHESIS",
+            sourceUrl: evidence.sourceUrl,
+            assertionType: "DIRECT",
+            confidence: account.confidence ?? undefined,
+            captureTimestamp: evidence.capturedAt
+          },
+          {
+            clientId: run.clientId,
+            campaignId: run.campaignId,
+            researchRunId: runId,
+            accountHypothesisId: account.id,
+            evidenceId: evidence.id,
+            field: "geography",
+            valueSnapshot: account.geography ?? undefined,
+            sourceType: "ACCOUNT_HYPOTHESIS",
+            sourceUrl: evidence.sourceUrl,
+            assertionType: "DIRECT",
+            confidence: account.confidence ?? undefined,
+            captureTimestamp: evidence.capturedAt
+          }
+        ],
+        skipDuplicates: false
+      });
+
+      if (accountNeedsReview) {
+        await prisma.candidateMergeDecision.create({
+          data: {
+            clientId: run.clientId,
+            campaignId: run.campaignId,
+            researchRunId: runId,
+            accountHypothesisId: account.id,
+            candidateType: "ACCOUNT_HYPOTHESIS",
+            duplicateCandidateId: accountResolution.canonicalMatchCandidateId,
+            decisionStatus: "PROPOSED",
+            decisionReason: "ambiguous_account_match",
+            conflictFlags: accountResolution.accountConflictFlags
+          }
+        });
+      }
+    }
+
+    const contactHypotheses = await prisma.contactHypothesis.findMany({
+      where: { researchRunId: runId },
+      include: { accountHypothesis: true },
+      orderBy: [{ createdAt: "asc" }]
+    });
+
+    const linkedCanonicalContactIds: string[] = [];
+
+    for (const contact of contactHypotheses) {
+      const contactResolution = await this.canonicalContactIdentityService.resolve({
+        clientId: run.clientId,
+        canonicalAccountId: contact.accountHypothesis?.canonicalAccountId ?? undefined,
+        email: contact.email ?? undefined,
+        profileUrl: undefined,
+        firstName: contact.firstName,
+        lastName: contact.lastName ?? undefined,
+        title: contact.title ?? undefined
+      });
+
+      const contactNeedsReview = contactResolution.contactMergeStatus === "AMBIGUOUS" || contactResolution.contactMergeStatus === "CONFLICT";
+
+      await prisma.contactHypothesis.update({
+        where: { id: contact.id },
+        data: {
+          canonicalContactId: contactResolution.canonicalContactId,
+          canonicalMatchCandidateId: contactResolution.canonicalMatchCandidateId,
+          matchConfidence: contactResolution.matchConfidence,
+          contactMergeStatus: contactResolution.contactMergeStatus,
+          contactConflictFlags: contactResolution.contactConflictFlags,
+          reviewRequiredReason: contactNeedsReview ? "ambiguous_contact_match" : null,
+          status: contactNeedsReview ? "REVIEW_REQUIRED" : contact.status
+        }
+      });
+
+      if (contactResolution.canonicalContactId) {
+        linkedCanonicalContactIds.push(contactResolution.canonicalContactId);
+      }
+
+      const evidence = await this.ensureEvidenceRecord({
+        runId,
+        clientId: run.clientId,
+        campaignId: run.campaignId ?? undefined,
+        sourceType: "CONTACT_HYPOTHESIS",
+        sourceUrl: undefined,
+        payload: contact.evidenceBundle ?? {
+          firstName: contact.firstName,
+          lastName: contact.lastName,
+          title: contact.title,
+          email: contact.email
+        }
+      });
+
+      await prisma.fieldProvenance.createMany({
+        data: [
+          {
+            clientId: run.clientId,
+            campaignId: run.campaignId,
+            researchRunId: runId,
+            contactHypothesisId: contact.id,
+            evidenceId: evidence.id,
+            field: "contactFullName",
+            valueSnapshot: `${contact.firstName} ${contact.lastName ?? ""}`.trim(),
+            sourceType: "CONTACT_HYPOTHESIS",
+            sourceUrl: evidence.sourceUrl,
+            assertionType: "DIRECT",
+            confidence: contact.confidence ?? undefined,
+            captureTimestamp: evidence.capturedAt
+          },
+          {
+            clientId: run.clientId,
+            campaignId: run.campaignId,
+            researchRunId: runId,
+            contactHypothesisId: contact.id,
+            evidenceId: evidence.id,
+            field: "title",
+            valueSnapshot: contact.title ?? undefined,
+            sourceType: "CONTACT_HYPOTHESIS",
+            sourceUrl: evidence.sourceUrl,
+            assertionType: "DIRECT",
+            confidence: contact.confidence ?? undefined,
+            captureTimestamp: evidence.capturedAt
+          },
+          {
+            clientId: run.clientId,
+            campaignId: run.campaignId,
+            researchRunId: runId,
+            contactHypothesisId: contact.id,
+            evidenceId: evidence.id,
+            field: "email",
+            valueSnapshot: contact.email ?? undefined,
+            sourceType: "CONTACT_HYPOTHESIS",
+            sourceUrl: evidence.sourceUrl,
+            assertionType: contact.email ? "DIRECT" : "INFERRED",
+            confidence: contact.confidence ?? undefined,
+            captureTimestamp: evidence.capturedAt
+          }
+        ],
+        skipDuplicates: false
+      });
+
+      if (contactNeedsReview) {
+        await prisma.candidateMergeDecision.create({
+          data: {
+            clientId: run.clientId,
+            campaignId: run.campaignId,
+            researchRunId: runId,
+            contactHypothesisId: contact.id,
+            candidateType: "CONTACT_HYPOTHESIS",
+            duplicateCandidateId: contactResolution.canonicalMatchCandidateId,
+            decisionStatus: "PROPOSED",
+            decisionReason: "ambiguous_contact_match",
+            conflictFlags: contactResolution.contactConflictFlags
+          }
+        });
+      }
+    }
+
+    const accountForRun = await prisma.accountHypothesis.findFirst({
+      where: { researchRunId: runId, canonicalAccountId: { not: null } },
+      orderBy: [{ createdAt: "asc" }]
+    });
+
+    await prisma.researchRun.update({
+      where: { id: runId },
+      data: {
+        linkedCanonicalAccountId: accountForRun?.canonicalAccountId ?? null,
+        linkedCanonicalContactIds: Array.from(new Set(linkedCanonicalContactIds))
+      }
+    });
+
+    if (run.seedResearchProfileId) {
+      await prisma.seedResearchProfile.update({
+        where: { id: run.seedResearchProfileId },
+        data: {
+          linkedCanonicalAccountId: accountForRun?.canonicalAccountId ?? null,
+          lastResearchRunId: runId
+        }
+      });
+    }
+  }
+
+  private async ensureEvidenceRecord(input: {
+    runId: string;
+    clientId: string;
+    campaignId?: string;
+    sourceType: string;
+    sourceUrl?: string;
+    payload: unknown;
+  }) {
+    const normalizedSourceUrl = this.researchEvidenceNormalizationService.normalizeSourceUrl(input.sourceUrl);
+    const contentHash = this.researchEvidenceNormalizationService.contentHash(input.payload);
+    const snippetHash = this.researchEvidenceNormalizationService.snippetHash(typeof input.payload === "string" ? input.payload : undefined);
+    const sourceHost = this.researchEvidenceNormalizationService.sourceHost(normalizedSourceUrl);
+
+    const existing = await prisma.researchEvidence.findFirst({
+      where: {
+        researchRunId: input.runId,
+        contentHash
+      }
+    });
+    if (existing) {
+      return existing;
+    }
+
+    return prisma.researchEvidence.create({
+      data: {
+        researchRunId: input.runId,
+        clientId: input.clientId,
+        campaignId: input.campaignId,
+        evidenceType: "SOURCE_CAPTURE",
+        sourceType: input.sourceType,
+        sourceUrl: input.sourceUrl,
+        normalizedSourceUrl,
+        sourceHost,
+        contentHash,
+        snippetHash,
+        payload: input.payload as Prisma.InputJsonValue,
+        capturedAt: new Date()
+      }
+    });
   }
 
   async listSeedProfiles(input: ListSeedResearchProfilesDto) {
