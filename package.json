@@ -48,6 +48,7 @@
     "step41:sendability-handoff-smoke": "node scripts/step41-sendability-handoff-smoke.js",
     "step42:prompt-contract-smoke": "node scripts/step42-prompt-contract-smoke.js",
     "step42:structured-output-smoke": "node scripts/step42-structured-output-smoke.js",
+    "step43:client-management-surface-smoke": "node scripts/step43-client-management-surface-smoke.js",
     "release:go-live-readiness": "pnpm step37:runtime-evidence-bundle",
     "typecheck": "turbo typecheck",
     "lint": "turbo lint",

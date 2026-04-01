@@ -11,12 +11,34 @@ export class ClientsService {
 
   async listClients() {
     return prisma.client.findMany({
+      include: {
+        _count: {
+          select: {
+            campaigns: true,
+            profiles: true,
+            offers: true,
+            sendingIdentities: true
+          }
+        }
+      },
       orderBy: [{ createdAt: "desc" }]
     });
   }
 
   async getClient(clientId: string) {
-    const client = await prisma.client.findUnique({ where: { id: clientId } });
+    const client = await prisma.client.findUnique({
+      where: { id: clientId },
+      include: {
+        _count: {
+          select: {
+            campaigns: true,
+            profiles: true,
+            offers: true,
+            sendingIdentities: true
+          }
+        }
+      }
+    });
     if (!client) {
       throw new NotFoundException("Client not found");
     }
@@ -102,6 +124,22 @@ export class ClientsService {
         },
         sendingIdentities: {
           orderBy: [{ updatedAt: "desc" }]
+        },
+        campaigns: {
+          orderBy: [{ updatedAt: "desc" }],
+          take: 10,
+          select: {
+            id: true,
+            campaignName: true,
+            status: true,
+            createdAt: true,
+            updatedAt: true
+          }
+        },
+        _count: {
+          select: {
+            campaigns: true
+          }
         }
       }
     });
@@ -125,7 +163,11 @@ export class ClientsService {
       },
       activeProfile,
       currentOffers: client.offers,
-      sendingIdentities: client.sendingIdentities
+      sendingIdentities: client.sendingIdentities,
+      campaignSummary: {
+        totalCampaigns: client._count.campaigns,
+        latestCampaigns: client.campaigns
+      }
     };
   }
 

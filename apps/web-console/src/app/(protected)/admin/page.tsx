@@ -14,6 +14,15 @@ export default function AdminSurfacePage() {
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(260px,1fr))", gap: 12 }}>
           <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
+            <h2 style={{ marginTop: 0 }}>Clients</h2>
+            <p style={{ marginTop: 0 }}>First-class onboarding and dependency-readiness workspace for catalog/config operations.</p>
+            <div style={{ display: "grid", gap: 6 }}>
+              <Link href="/admin/clients">Open clients</Link>
+              <small>Step 43 adds list/detail/create/edit and onboarding workspace routing with readiness summary.</small>
+            </div>
+          </article>
+
+          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
             <h2 style={{ marginTop: 0 }}>Playbooks / Templates / Presets</h2>
             <p style={{ marginTop: 0 }}>Read-focused visibility for approved configuration artifacts.</p>
             <Link href="/admin/playbooks">Open catalog</Link>
