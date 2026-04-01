@@ -378,6 +378,44 @@ enum ContactCandidateStatus {
   INVALID
 }
 
+enum ResearchLaneType {
+  DISCOVERY
+  SEED_GUIDED
+}
+
+enum SeedResearchProfileStatus {
+  CREATED
+  RESEARCH_PENDING
+  RESEARCH_ENQUEUED
+  RESEARCH_COMPLETED
+  RESEARCH_FAILED
+  BLOCKED
+}
+
+enum ResearchRunStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  REVIEW_REQUIRED
+  FAILED
+  DISCARDED
+}
+
+enum HypothesisPipelineStatus {
+  HYPOTHESIS_CREATED
+  CANONICALIZATION_PENDING
+  REVIEW_REQUIRED
+  SENDABLE_APPROVED
+  DISQUALIFIED
+  ENROLLED
+}
+
+enum GeographyAssessmentStatus {
+  IN_SCOPE
+  OUT_OF_SCOPE
+  NEEDS_REVIEW
+}
+
 enum ContactVerificationStatus {
   PASS
   FAIL
@@ -624,6 +662,11 @@ model Client {
   accountCandidates            AccountCandidate[]
   contactDiscoveryRuns         ContactDiscoveryRun[]
   contactCandidates            ContactCandidate[]
+  seedResearchProfiles         SeedResearchProfile[]
+  researchRuns                 ResearchRun[]
+  accountHypotheses            AccountHypothesis[]
+  contactHypotheses            ContactHypothesis[]
+  geographyAssessments         GeographyAssessment[]
 
   @@index([status])
 }
@@ -744,6 +787,11 @@ model Campaign {
   accountCandidates          AccountCandidate[]
   contactDiscoveryRuns       ContactDiscoveryRun[]
   contactCandidates          ContactCandidate[]
+  seedResearchProfiles       SeedResearchProfile[]
+  researchRuns               ResearchRun[]
+  accountHypotheses          AccountHypothesis[]
+  contactHypotheses          ContactHypothesis[]
+  geographyAssessments       GeographyAssessment[]
 
   @@index([clientId, status])
   @@index([status])
@@ -858,6 +906,7 @@ model Account {
   handoffs               Handoff[]
   accountCandidates      AccountCandidate[]
   contactCandidates      ContactCandidate[]
+  accountHypotheses      AccountHypothesis[]
 
   @@index([clientId, geography])
 }
@@ -1027,6 +1076,145 @@ model ContactCandidate {
   @@index([llmAssistStatus, status, createdAt])
 }
 
+model SeedResearchProfile {
+  id               String                    @id @default(cuid())
+  clientId         String
+  campaignId       String?
+  status           SeedResearchProfileStatus @default(CREATED)
+  requestedBy      String?
+  sourceLabel      String?
+  sourceRef        String?
+  seedPayload      Json?
+  normalizedSeed   Json?
+  notes            String?
+  blockedReason    String?
+  errorSummary     String?
+  createdAt        DateTime                  @default(now())
+  updatedAt        DateTime                  @updatedAt
+
+  client           Client                    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign         Campaign?                 @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  researchRuns     ResearchRun[]
+
+  @@index([clientId, status, createdAt])
+  @@index([campaignId, status, createdAt])
+}
+
+model ResearchRun {
+  id                  String            @id @default(cuid())
+  clientId            String
+  campaignId          String?
+  seedResearchProfileId String?
+  laneType            ResearchLaneType
+  status              ResearchRunStatus @default(QUEUED)
+  requestedBy         String?
+  querySpec           Json?
+  countersSummary     Json?
+  evidenceSummary     Json?
+  startedAt           DateTime?
+  completedAt         DateTime?
+  errorSummary        String?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  client              Client            @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign            Campaign?         @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  seedResearchProfile SeedResearchProfile? @relation(fields: [seedResearchProfileId], references: [id], onDelete: SetNull)
+  accountHypotheses   AccountHypothesis[]
+  contactHypotheses   ContactHypothesis[]
+  geographyAssessments GeographyAssessment[]
+
+  @@index([clientId, status, createdAt])
+  @@index([campaignId, createdAt])
+  @@index([seedResearchProfileId, createdAt])
+}
+
+model AccountHypothesis {
+  id                    String                   @id @default(cuid())
+  researchRunId         String
+  clientId              String
+  campaignId            String?
+  status                HypothesisPipelineStatus @default(HYPOTHESIS_CREATED)
+  hypothesisKey         String?
+  accountName           String
+  websiteOrDomain       String?
+  geography             String?
+  accountType           String?
+  industrySegment       String?
+  confidence            Float?
+  canonicalAccountId    String?
+  rejectionReason       String?
+  evidenceBundle        Json?
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
+
+  researchRun           ResearchRun              @relation(fields: [researchRunId], references: [id], onDelete: Cascade)
+  client                Client                   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign              Campaign?                @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  canonicalAccount      Account?                 @relation(fields: [canonicalAccountId], references: [id], onDelete: SetNull)
+  contactHypotheses     ContactHypothesis[]
+
+  @@index([researchRunId, status, createdAt])
+  @@index([clientId, campaignId, status])
+  @@index([canonicalAccountId])
+}
+
+model ContactHypothesis {
+  id                    String                   @id @default(cuid())
+  researchRunId         String
+  clientId              String
+  campaignId            String?
+  accountHypothesisId   String?
+  status                HypothesisPipelineStatus @default(HYPOTHESIS_CREATED)
+  hypothesisKey         String?
+  firstName             String
+  lastName              String?
+  title                 String?
+  email                 String?
+  phone                 String?
+  location              String?
+  confidence            Float?
+  canonicalContactId    String?
+  rejectionReason       String?
+  evidenceBundle        Json?
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
+
+  researchRun           ResearchRun              @relation(fields: [researchRunId], references: [id], onDelete: Cascade)
+  client                Client                   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign              Campaign?                @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  accountHypothesis     AccountHypothesis?       @relation(fields: [accountHypothesisId], references: [id], onDelete: SetNull)
+  canonicalContact      Contact?                 @relation(fields: [canonicalContactId], references: [id], onDelete: SetNull)
+
+  @@index([researchRunId, status, createdAt])
+  @@index([clientId, campaignId, status])
+  @@index([email])
+  @@index([canonicalContactId])
+}
+
+model GeographyAssessment {
+  id                 String                    @id @default(cuid())
+  researchRunId      String
+  clientId           String
+  campaignId         String?
+  targetType         String
+  targetRef          String?
+  geographyInput     String?
+  status             GeographyAssessmentStatus @default(NEEDS_REVIEW)
+  rationale          String?
+  evidenceBundle     Json?
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+
+  researchRun        ResearchRun               @relation(fields: [researchRunId], references: [id], onDelete: Cascade)
+  client             Client                    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign           Campaign?                 @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+
+  @@index([researchRunId, status, createdAt])
+  @@index([clientId, campaignId, status])
+  @@index([targetType, targetRef])
+}
+
 model LlmAssistExecution {
   id                   String                  @id @default(cuid())
   executionId          String                  @unique
@@ -1142,6 +1330,7 @@ model Contact {
   handoffs                     Handoff[]
   suppressions                 SuppressionRecord[]
   discoveredCandidates         ContactCandidate[]
+  contactHypotheses            ContactHypothesis[]
 
   @@unique([clientId, email])
   @@index([accountId, buyerRoleClassification])
