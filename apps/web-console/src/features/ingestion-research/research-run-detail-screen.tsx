@@ -20,6 +20,10 @@ export function ResearchRunDetailScreen({ runId }: { runId: string }) {
   const [duplicateAccounts, setDuplicateAccounts] = useState<Record<string, unknown>[]>([]);
   const [duplicateContacts, setDuplicateContacts] = useState<Record<string, unknown>[]>([]);
   const [provenanceCount, setProvenanceCount] = useState<number>(0);
+  const [candidateGeoStatus, setCandidateGeoStatus] = useState<string>("-");
+  const [candidateGeoMode, setCandidateGeoMode] = useState<string>("-");
+  const [candidateSendability, setCandidateSendability] = useState<string>("-");
+  const [candidateSendabilityBlockers, setCandidateSendabilityBlockers] = useState<string>("-");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -44,14 +48,50 @@ export function ResearchRunDetailScreen({ runId }: { runId: string }) {
           candidateId: asString(firstAccount.id)
         });
         setProvenanceCount(provenance.length);
+
+        const [geoRows, sendability] = await Promise.all([
+          researchApi.getCandidateGeography({
+            candidateType: "ACCOUNT_HYPOTHESIS",
+            candidateId: asString(firstAccount.id)
+          }),
+          researchApi.getCandidateSendability({
+            candidateType: "ACCOUNT_HYPOTHESIS",
+            candidateId: asString(firstAccount.id)
+          })
+        ]);
+        const latestGeo = asObject(asArray(geoRows)[0]);
+        setCandidateGeoStatus(asString(latestGeo.status, "-"));
+        setCandidateGeoMode(asString(latestGeo.verificationMode, "-"));
+        setCandidateSendability(asString(asObject(sendability).approved));
+        setCandidateSendabilityBlockers(asArray(asObject(sendability).blockers).map((item) => asString(item)).filter(Boolean).join(", ") || "-");
       } else if (asString(firstContact.id).length > 0) {
         const provenance = await researchApi.getProvenance({
           candidateType: "CONTACT_HYPOTHESIS",
           candidateId: asString(firstContact.id)
         });
         setProvenanceCount(provenance.length);
+
+        const [geoRows, sendability] = await Promise.all([
+          researchApi.getCandidateGeography({
+            candidateType: "CONTACT_HYPOTHESIS",
+            candidateId: asString(firstContact.id)
+          }),
+          researchApi.getCandidateSendability({
+            candidateType: "CONTACT_HYPOTHESIS",
+            candidateId: asString(firstContact.id)
+          })
+        ]);
+        const latestGeo = asObject(asArray(geoRows)[0]);
+        setCandidateGeoStatus(asString(latestGeo.status, "-"));
+        setCandidateGeoMode(asString(latestGeo.verificationMode, "-"));
+        setCandidateSendability(asString(asObject(sendability).approved));
+        setCandidateSendabilityBlockers(asArray(asObject(sendability).blockers).map((item) => asString(item)).filter(Boolean).join(", ") || "-");
       } else {
         setProvenanceCount(0);
+        setCandidateGeoStatus("-");
+        setCandidateGeoMode("-");
+        setCandidateSendability("-");
+        setCandidateSendabilityBlockers("-");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load research run detail");
@@ -134,6 +174,10 @@ export function ResearchRunDetailScreen({ runId }: { runId: string }) {
             <small>Duplicate account decisions (global): {duplicateAccounts.length}</small>
             <small>Duplicate contact decisions (global): {duplicateContacts.length}</small>
             <small>Provenance rows (sample candidate): {provenanceCount}</small>
+            <small>Geography status (sample candidate): {candidateGeoStatus}</small>
+            <small>Geography mode (sample candidate): {candidateGeoMode}</small>
+            <small>Sendability approved (sample candidate): {candidateSendability}</small>
+            <small>Sendability blockers (sample candidate): {candidateSendabilityBlockers}</small>
           </article>
 
           <form onSubmit={onRerun} style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>

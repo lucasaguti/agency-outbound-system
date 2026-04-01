@@ -3,6 +3,9 @@ import { DedupeModule } from "../dedupe/dedupe.module";
 import { CandidateResearchOrchestrationService } from "./candidate-research-orchestration.service";
 import { CanonicalAccountIdentityService } from "./canonical-account-identity.service";
 import { CanonicalContactIdentityService } from "./canonical-contact-identity.service";
+import { CandidateGeographyVerificationService } from "./candidate-geography-verification.service";
+import { CandidateOutboundHandoffService } from "./candidate-outbound-handoff.service";
+import { CandidateSendabilityGateService } from "./candidate-sendability-gate.service";
 import { IngestionController } from "./ingestion.controller";
 import { IngestionResearchController } from "./ingestion-research.controller";
 import { IngestionService } from "./ingestion.service";
@@ -21,6 +24,9 @@ import { AccountIngestionGuardrailsPolicy } from "./policies/account-ingestion-g
     CandidateResearchOrchestrationService,
     CanonicalAccountIdentityService,
     CanonicalContactIdentityService,
+    CandidateGeographyVerificationService,
+    CandidateSendabilityGateService,
+    CandidateOutboundHandoffService,
     ResearchEvidenceNormalizationService,
     ResearchRunDeduplicationService,
     MockPrimaryAccountSourceAdapter,

@@ -6,6 +6,9 @@ import type { TenantRequestContext } from "../../common/types/request-context.ty
 import { enqueueCandidateResearchJob } from "../../common/queues/candidate-research.queue";
 import { moduleScope } from "../../common/utils/module-scope.util";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
+import { CandidateGeographyVerificationService } from "./candidate-geography-verification.service";
+import { CandidateOutboundHandoffService } from "./candidate-outbound-handoff.service";
+import { CandidateSendabilityGateService } from "./candidate-sendability-gate.service";
 import { CanonicalAccountIdentityService } from "./canonical-account-identity.service";
 import { CanonicalContactIdentityService } from "./canonical-contact-identity.service";
 import { ResearchEvidenceNormalizationService } from "./research-evidence-normalization.service";
@@ -13,9 +16,14 @@ import { ResearchRunDeduplicationService } from "./research-run-deduplication.se
 import { CreateResearchDiscoveryRunDto } from "./dto/create-research-discovery-run.dto";
 import { CreateSeedGuidedResearchRunDto } from "./dto/create-seed-guided-research-run.dto";
 import { CreateSeedResearchProfileDto } from "./dto/create-seed-research-profile.dto";
+import { GetCandidateGeographyDto } from "./dto/get-candidate-geography.dto";
+import { GetCandidateSendabilityDto } from "./dto/get-candidate-sendability.dto";
+import { HandoffResearchCandidateDto } from "./dto/handoff-research-candidate.dto";
+import { ListSendableQueueDto } from "./dto/list-sendable-queue.dto";
 import { ListResearchRunsDto } from "./dto/list-research-runs.dto";
 import { ListResearchDuplicatesDto } from "./dto/list-research-duplicates.dto";
 import { ListSeedResearchProfilesDto } from "./dto/list-seed-research-profiles.dto";
+import { RerunCandidateGeographyDto } from "./dto/rerun-candidate-geography.dto";
 
 @Injectable()
 export class CandidateResearchOrchestrationService {
@@ -23,6 +31,9 @@ export class CandidateResearchOrchestrationService {
 
   constructor(
     private readonly eventLedgerService: EventLedgerService,
+    private readonly candidateGeographyVerificationService: CandidateGeographyVerificationService,
+    private readonly candidateSendabilityGateService: CandidateSendabilityGateService,
+    private readonly candidateOutboundHandoffService: CandidateOutboundHandoffService,
     private readonly canonicalAccountIdentityService: CanonicalAccountIdentityService,
     private readonly canonicalContactIdentityService: CanonicalContactIdentityService,
     private readonly researchEvidenceNormalizationService: ResearchEvidenceNormalizationService,
@@ -546,6 +557,70 @@ export class CandidateResearchOrchestrationService {
     });
   }
 
+  async getCandidateGeography(input: GetCandidateGeographyDto) {
+    return prisma.geographyAssessment.findMany({
+      where:
+        input.candidateType === "ACCOUNT_HYPOTHESIS"
+          ? ({ OR: [{ accountHypothesisId: input.candidateId } as any, { targetRef: input.candidateId, targetType: "ACCOUNT_HYPOTHESIS" }] } as any)
+          : ({ OR: [{ contactHypothesisId: input.candidateId } as any, { targetRef: input.candidateId, targetType: "CONTACT_HYPOTHESIS" }] } as any),
+      orderBy: [{ createdAt: "desc" }]
+    });
+  }
+
+  async rerunCandidateGeography(input: RerunCandidateGeographyDto, context: TenantRequestContext) {
+    const candidate =
+      input.candidateType === "ACCOUNT_HYPOTHESIS"
+        ? await prisma.accountHypothesis.findUnique({ where: { id: input.candidateId } })
+        : await prisma.contactHypothesis.findUnique({ where: { id: input.candidateId } });
+    if (!candidate) {
+      throw new NotFoundException("Research candidate not found");
+    }
+
+    await this.candidateGeographyVerificationService.evaluateForRun({
+      runId: candidate.researchRunId,
+      clientId: candidate.clientId,
+      campaignId: candidate.campaignId ?? undefined
+    });
+
+    await this.writeResearchEvent(candidate.researchRunId, "research_run_completed", context, {
+      action: "rerun_candidate_geography",
+      candidateType: input.candidateType,
+      candidateId: input.candidateId,
+      reason: input.reason,
+      forceLlm: input.forceLlm ?? false
+    });
+
+    return this.getCandidateGeography({ candidateType: input.candidateType, candidateId: input.candidateId });
+  }
+
+  async getCandidateSendability(input: GetCandidateSendabilityDto) {
+    const decision = await this.candidateSendabilityGateService.evaluateCandidate(input);
+    if (!decision) {
+      throw new NotFoundException("Research candidate not found");
+    }
+    return decision;
+  }
+
+  async handoffCandidate(input: HandoffResearchCandidateDto, context: TenantRequestContext) {
+    await this.candidateSendabilityGateService.evaluateCandidate({
+      candidateType: input.candidateType,
+      candidateId: input.candidateId
+    });
+
+    const result = await this.candidateOutboundHandoffService.handoffContactHypothesis(input.candidateId, context);
+    await this.writeResearchEvent(input.candidateId, "research_run_completed", context, {
+      action: "handoff_candidate",
+      candidateType: input.candidateType,
+      candidateId: input.candidateId,
+      handoffId: result.handoffId
+    });
+    return result;
+  }
+
+  async listSendableQueue(input: ListSendableQueueDto) {
+    return this.candidateSendabilityGateService.listSendableQueue(input);
+  }
+
   async processRun(runId: string, executionToken?: string) {
     if (!executionToken || executionToken !== this.env.LLM_EXECUTION_INTERNAL_TOKEN) {
       throw new UnauthorizedException("invalid_candidate_research_token");
@@ -629,6 +704,55 @@ export class CandidateResearchOrchestrationService {
       principalId: "system",
       requestId: run.requestId ?? `req-${run.id}`
     });
+
+    const geographySummary = await this.candidateGeographyVerificationService.evaluateForRun({
+      runId: run.id,
+      clientId: run.clientId,
+      campaignId: run.campaignId ?? undefined
+    });
+
+    await this.eventLedgerService.writeNormalizedEvent({
+      entityType: "research_run",
+      entityId: run.id,
+      eventType: moduleScope("ingestion", "geography_verification_completed"),
+      eventSource: "SYSTEM_RULE",
+      normalizedPayload: {
+        thresholdUsed: geographySummary.threshold,
+        createdAssessments: geographySummary.createdAssessments
+      }
+    });
+
+    const [accountRows, contactRows] = await Promise.all([
+      prisma.accountHypothesis.findMany({ where: { researchRunId: run.id } }),
+      prisma.contactHypothesis.findMany({ where: { researchRunId: run.id } })
+    ]);
+
+    for (const row of accountRows) {
+      const decision = await this.candidateSendabilityGateService.evaluateCandidate({
+        candidateType: "ACCOUNT_HYPOTHESIS",
+        candidateId: row.id
+      });
+      await this.eventLedgerService.writeNormalizedEvent({
+        entityType: "account_hypothesis",
+        entityId: row.id,
+        eventType: moduleScope("ingestion", "sendability_decision_recorded"),
+        eventSource: "SYSTEM_RULE",
+        normalizedPayload: decision ?? { candidateType: "ACCOUNT_HYPOTHESIS", candidateId: row.id, approved: false }
+      });
+    }
+    for (const row of contactRows) {
+      const decision = await this.candidateSendabilityGateService.evaluateCandidate({
+        candidateType: "CONTACT_HYPOTHESIS",
+        candidateId: row.id
+      });
+      await this.eventLedgerService.writeNormalizedEvent({
+        entityType: "contact_hypothesis",
+        entityId: row.id,
+        eventType: moduleScope("ingestion", "sendability_decision_recorded"),
+        eventSource: "SYSTEM_RULE",
+        normalizedPayload: decision ?? { candidateType: "CONTACT_HYPOTHESIS", candidateId: row.id, approved: false }
+      });
+    }
 
     await this.researchRunDeduplicationService.markDuplicateRuns(run.id, run.inFlightGroupKey);
 

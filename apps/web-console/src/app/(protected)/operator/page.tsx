@@ -47,6 +47,7 @@ export default function OperatorSurfacePage() {
           <Link href="/operator/ingestion/contact-runs">Contact discovery runs</Link>
           <Link href="/operator/ingestion/research/seed-profiles">Research seed profiles</Link>
           <small>Step 40 hooks live in research run detail via duplicate/provenance/review API calls.</small>
+          <small>Step 41 hooks add geography verification mode and sendability blocker visibility plus handoff eligibility checks.</small>
           <Link href="/operator/ingestion/sendable-summary">Sendable summary</Link>
           <small>Run account/contact ingestion flow and inspect final sendable candidates.</small>
         </div>

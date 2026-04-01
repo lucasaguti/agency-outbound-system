@@ -44,6 +44,8 @@
     "step37:runtime-evidence-bundle": "node scripts/step37-runtime-evidence-bundle.js",
     "step39:seed-profile-generation-and-lane-a-research-execution-smoke": "node scripts/step39-seed-profile-generation-and-lane-a-research-execution-smoke.js",
     "step40:cross-lane-canonicalization-dedupe-and-provenance-controls-smoke": "node scripts/step40-cross-lane-canonicalization-dedupe-and-provenance-controls-smoke.js",
+    "step41:geography-verification-smoke": "node scripts/step41-geography-verification-smoke.js",
+    "step41:sendability-handoff-smoke": "node scripts/step41-sendability-handoff-smoke.js",
     "release:go-live-readiness": "pnpm step37:runtime-evidence-bundle",
     "typecheck": "turbo typecheck",
     "lint": "turbo lint",

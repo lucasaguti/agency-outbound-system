@@ -137,6 +137,43 @@ export function createIngestionResearchApi(request: ApiRequest) {
       query.set("candidateId", input.candidateId);
       return request<FieldProvenanceRecord[]>(`/ingestion/research/provenance?${query.toString()}`);
     },
+    getCandidateGeography(input: { candidateType: "ACCOUNT_HYPOTHESIS" | "CONTACT_HYPOTHESIS"; candidateId: string }) {
+      const query = new URLSearchParams();
+      query.set("candidateType", input.candidateType);
+      query.set("candidateId", input.candidateId);
+      return request<Record<string, unknown>[]>(`/ingestion/research/candidates/geography?${query.toString()}`);
+    },
+    rerunCandidateGeography(input: {
+      candidateType: "ACCOUNT_HYPOTHESIS" | "CONTACT_HYPOTHESIS";
+      candidateId: string;
+      forceLlm?: boolean;
+      reason?: string;
+    }) {
+      return request<Record<string, unknown>[]>("/ingestion/research/candidates/geography/rerun", {
+        method: "POST",
+        body: input
+      });
+    },
+    getCandidateSendability(input: { candidateType: "ACCOUNT_HYPOTHESIS" | "CONTACT_HYPOTHESIS"; candidateId: string }) {
+      const query = new URLSearchParams();
+      query.set("candidateType", input.candidateType);
+      query.set("candidateId", input.candidateId);
+      return request<Record<string, unknown>>(`/ingestion/research/candidates/sendability?${query.toString()}`);
+    },
+    handoffCandidate(input: { candidateType: "CONTACT_HYPOTHESIS"; candidateId: string; reason?: string }) {
+      return request<Record<string, unknown>>("/ingestion/research/candidates/handoff", {
+        method: "POST",
+        body: input
+      });
+    },
+    listSendableQueue(input?: { clientId?: string; campaignId?: string; limit?: number }) {
+      const query = new URLSearchParams();
+      if (input?.clientId) query.set("clientId", input.clientId);
+      if (input?.campaignId) query.set("campaignId", input.campaignId);
+      if (typeof input?.limit === "number") query.set("limit", String(input.limit));
+      const suffix = query.toString();
+      return request<Record<string, unknown>[]>(`/ingestion/research/sendable-queue${suffix ? `?${suffix}` : ""}`);
+    },
     rerun(runId: string, input: { rerunReason: string; rerunKind?: string; forceRerun?: boolean }) {
       return request<ResearchRunRecord>(`/ingestion/research/runs/${encodeURIComponent(runId)}/rerun`, {
         method: "POST",

@@ -420,6 +420,16 @@ enum GeographyAssessmentStatus {
   IN_SCOPE
   OUT_OF_SCOPE
   NEEDS_REVIEW
+  UNCHECKED
+  GEO_VERIFIED_DETERMINISTIC
+  GEO_VERIFIED_LLM
+  GEO_REVIEW_REQUIRED
+  GEO_FAILED
+}
+
+enum GeographyVerificationMode {
+  DETERMINISTIC
+  LLM
 }
 
 enum ResearchMergeStatus {
@@ -781,6 +791,7 @@ model Campaign {
   icpSummary                 String
   offerDefinitionSnapshot    Json?
   geographyScope             Json?
+  geographyVerificationThreshold Float                 @default(0.85)
   handoffType                String
   personalizationMode        PersonalizationMode      @default(LIGHT)
   templateSet                Json?
@@ -1223,6 +1234,9 @@ model AccountHypothesis {
   mergeDecision         String?
   accountMergeStatus    ResearchMergeStatus @default(NOT_EVALUATED)
   accountConflictFlags  String[]
+  sendabilityBlockers   String[]
+  sendabilityDecision   Json?
+  sendabilityEvaluatedAt DateTime?
   reviewRequiredReason  String?
   rejectionReason       String?
   evidenceBundle        Json?
@@ -1234,6 +1248,7 @@ model AccountHypothesis {
   campaign              Campaign?                @relation(fields: [campaignId], references: [id], onDelete: SetNull)
   canonicalAccount      Account?                 @relation(fields: [canonicalAccountId], references: [id], onDelete: SetNull)
   contactHypotheses     ContactHypothesis[]
+  geographyAssessments  GeographyAssessment[]
   fieldProvenance       FieldProvenance[]
   mergeDecisions        CandidateMergeDecision[]
 
@@ -1265,6 +1280,13 @@ model ContactHypothesis {
   mergeDecision         String?
   contactMergeStatus    ResearchMergeStatus @default(NOT_EVALUATED)
   contactConflictFlags  String[]
+  sendabilityBlockers   String[]
+  sendabilityDecision   Json?
+  sendabilityEvaluatedAt DateTime?
+  handoffStatus         String?
+  handoffEligibleAt     DateTime?
+  handoffAttemptedAt    DateTime?
+  handoffBlockedReason  String?
   reviewRequiredReason  String?
   rejectionReason       String?
   evidenceBundle        Json?
@@ -1276,6 +1298,7 @@ model ContactHypothesis {
   campaign              Campaign?                @relation(fields: [campaignId], references: [id], onDelete: SetNull)
   accountHypothesis     AccountHypothesis?       @relation(fields: [accountHypothesisId], references: [id], onDelete: SetNull)
   canonicalContact      Contact?                 @relation(fields: [canonicalContactId], references: [id], onDelete: SetNull)
+  geographyAssessments  GeographyAssessment[]
   fieldProvenance       FieldProvenance[]
   mergeDecisions        CandidateMergeDecision[]
 
@@ -1386,10 +1409,20 @@ model GeographyAssessment {
   researchRunId      String
   clientId           String
   campaignId         String?
+  accountHypothesisId String?
+  contactHypothesisId String?
   targetType         String
   targetRef          String?
+  targetGeographyType String?
+  targetGeographyValue Json?
   geographyInput     String?
   status             GeographyAssessmentStatus @default(NEEDS_REVIEW)
+  verificationMode   GeographyVerificationMode @default(DETERMINISTIC)
+  score              Float?
+  thresholdUsed      Float?
+  reasonSummary      String?
+  evidenceIds        String[]
+  conflictingSignals String[]
   rationale          String?
   evidenceBundle     Json?
   createdAt          DateTime                  @default(now())
@@ -1398,10 +1431,14 @@ model GeographyAssessment {
   researchRun        ResearchRun               @relation(fields: [researchRunId], references: [id], onDelete: Cascade)
   client             Client                    @relation(fields: [clientId], references: [id], onDelete: Cascade)
   campaign           Campaign?                 @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  accountHypothesis  AccountHypothesis?        @relation(fields: [accountHypothesisId], references: [id], onDelete: SetNull)
+  contactHypothesis  ContactHypothesis?        @relation(fields: [contactHypothesisId], references: [id], onDelete: SetNull)
 
   @@index([researchRunId, status, createdAt])
   @@index([clientId, campaignId, status])
   @@index([targetType, targetRef])
+  @@index([accountHypothesisId])
+  @@index([contactHypothesisId])
 }
 
 model LlmAssistExecution {
