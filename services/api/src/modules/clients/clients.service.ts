@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { CampaignStatus, ClientStatus, OfferStatus, QualificationResult, prisma, type Prisma } from "@repo/db";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { moduleScope } from "../../common/utils/module-scope.util";
@@ -28,8 +28,9 @@ type OnboardingStep = {
 export class ClientsService {
   constructor(private readonly eventLedgerService: EventLedgerService) {}
 
-  async listClients() {
+  async listClients(input?: { includeInactive?: boolean }) {
     return prisma.client.findMany({
+      where: input?.includeInactive ? undefined : { status: { not: ClientStatus.INACTIVE } },
       include: {
         _count: {
           select: {
@@ -120,12 +121,94 @@ export class ClientsService {
       throw new NotFoundException("Client not found");
     }
 
-    await prisma.client.delete({ where: { id: clientId } });
-    await this.writeClientEvent(clientId, "client_deleted", context, {
-      displayName: existing.displayName
+    const dependencyImpact = await this.getClientDependencyImpact(clientId);
+    await this.writeClientEvent(clientId, "client_delete_attempt_blocked", context, {
+      displayName: existing.displayName,
+      reason: "delete_endpoint_disabled",
+      dependencyImpact
     });
 
-    return { id: clientId, deleted: true };
+    throw new BadRequestException("Client delete endpoint is intentionally disabled. Use archive/deactivate policy.");
+  }
+
+  async archiveClient(clientId: string, context: TenantRequestContext) {
+    const existing = await prisma.client.findUnique({ where: { id: clientId } });
+    if (!existing) {
+      throw new NotFoundException("Client not found");
+    }
+
+    if (existing.status === ClientStatus.INACTIVE) {
+      return existing;
+    }
+
+    const dependencyImpact = await this.getClientDependencyImpact(clientId);
+    const updated = await prisma.client.update({
+      where: { id: clientId },
+      data: { status: ClientStatus.INACTIVE }
+    });
+
+    await this.writeClientEvent(clientId, "client_archived", context, {
+      previousStatus: existing.status,
+      newStatus: updated.status,
+      dependencyImpact
+    });
+
+    return updated;
+  }
+
+  async getClientDependencyImpact(clientId: string) {
+    const client = await prisma.client.findUnique({
+      where: { id: clientId },
+      select: { id: true, displayName: true, status: true }
+    });
+    if (!client) {
+      throw new NotFoundException("Client not found");
+    }
+
+    const [
+      campaignsTotal,
+      campaignsActive,
+      profilesTotal,
+      identitiesTotal,
+      offersTotal,
+      accountsTotal,
+      contactsTotal,
+      threadsTotal,
+      handoffsTotal,
+      researchRunsTotal
+    ] = await Promise.all([
+      prisma.campaign.count({ where: { clientId } }),
+      prisma.campaign.count({ where: { clientId, status: CampaignStatus.ACTIVE } }),
+      prisma.clientProfile.count({ where: { clientId } }),
+      prisma.sendingIdentity.count({ where: { clientId } }),
+      prisma.offerProfile.count({ where: { clientId } }),
+      prisma.account.count({ where: { clientId } }),
+      prisma.contact.count({ where: { clientId } }),
+      prisma.thread.count({ where: { clientId } }),
+      prisma.handoff.count({ where: { clientId } }),
+      prisma.researchRun.count({ where: { clientId } })
+    ]);
+
+    return {
+      client,
+      dependencyCounts: {
+        campaignsTotal,
+        campaignsActive,
+        profilesTotal,
+        identitiesTotal,
+        offersTotal,
+        accountsTotal,
+        contactsTotal,
+        threadsTotal,
+        handoffsTotal,
+        researchRunsTotal
+      },
+      guardedDelete: {
+        enabled: false,
+        reason: "Delete endpoint intentionally disabled by policy",
+        blocked: true
+      }
+    };
   }
 
   async getClientOnboarding(clientId: string) {

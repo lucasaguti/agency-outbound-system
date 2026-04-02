@@ -61,6 +61,7 @@ export function ClientOnboardingScreen({ clientId }: { clientId: string }) {
   }, [load]);
 
   const client = asObject(snapshot?.client);
+  const clientStatus = asString(client.status);
   const readiness = asObject(snapshot?.readiness);
   const steps = asArray(readiness.steps) as Array<Record<string, unknown>>;
   const blockerCount = Number(readiness.blockerCount ?? 0);
@@ -109,6 +110,12 @@ export function ClientOnboardingScreen({ clientId }: { clientId: string }) {
           {refreshing ? "Refreshing…" : "Refresh readiness"}
         </button>
       </header>
+
+      {clientStatus === "INACTIVE" ? (
+        <section style={{ border: "1px solid #fde68a", background: "#fffbeb", color: "#92400e", borderRadius: 10, padding: 12 }}>
+          This client is archived/inactive. Onboarding workspace is available for read/review, while activation workflows should remain blocked.
+        </section>
+      ) : null}
 
       <MutationStatus error={error} notice={notice} onRetry={() => void load()} evidence={evidence} />
       {loading ? <p>Loading onboarding snapshot…</p> : null}

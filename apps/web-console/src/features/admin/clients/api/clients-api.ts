@@ -19,8 +19,9 @@ export type ClientMutationInput = {
 
 export function createClientsApi(request: ApiRequest) {
   return {
-    list() {
-      return request<ClientRecord[]>("/clients");
+    list(input?: { includeInactive?: boolean }) {
+      const query = input?.includeInactive ? "?includeInactive=true" : "";
+      return request<ClientRecord[]>(`/clients${query}`);
     },
     get(clientId: string) {
       return request<ClientRecord>(`/clients/${clientId}`);
@@ -43,6 +44,19 @@ export function createClientsApi(request: ApiRequest) {
     refreshOnboarding(clientId: string) {
       return request<ClientOnboardingRecord>(`/clients/${clientId}/onboarding/refresh`, {
         method: "POST"
+      });
+    },
+    archive(clientId: string) {
+      return request<ClientRecord>(`/clients/${clientId}/archive`, {
+        method: "POST"
+      });
+    },
+    getDependencyImpact(clientId: string) {
+      return request<Record<string, unknown>>(`/clients/${clientId}/dependency-impact`);
+    },
+    delete(clientId: string) {
+      return request<Record<string, unknown>>(`/clients/${clientId}`, {
+        method: "DELETE"
       });
     }
   };

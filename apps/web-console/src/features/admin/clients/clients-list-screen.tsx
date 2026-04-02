@@ -27,7 +27,7 @@ export function ClientsListScreen() {
     setLoading(true);
     setError(null);
     try {
-      setClients(await clientsApi.list());
+      setClients(await clientsApi.list({ includeInactive: true }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load clients");
     } finally {

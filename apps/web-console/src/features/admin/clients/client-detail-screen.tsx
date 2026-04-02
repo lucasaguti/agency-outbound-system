@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { MutationStatus } from "@/components/workflow/mutation-status";
+import { getMutationEvidence, type MutationEvidence } from "@/components/observability/evidence-utils";
 import { asArray, asObject, asString } from "@/features/admin/shared/value-utils";
 import { useApi } from "@/providers/api-provider";
 import { createClientsApi } from "./api/clients-api";
@@ -17,6 +18,10 @@ export function ClientDetailScreen({ clientId }: { clientId: string }) {
   const [onboarding, setOnboarding] = useState<Record<string, unknown> | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [evidence, setEvidence] = useState<MutationEvidence | null>(null);
+  const [mutating, setMutating] = useState(false);
+  const [dependencyImpact, setDependencyImpact] = useState<Record<string, unknown> | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -25,6 +30,7 @@ export function ClientDetailScreen({ clientId }: { clientId: string }) {
       const [clientData, onboardingData] = await Promise.all([clientsApi.get(clientId), clientsApi.getOnboarding(clientId)]);
       setClient(clientData);
       setOnboarding(onboardingData);
+      setDependencyImpact(await clientsApi.getDependencyImpact(clientId));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load client detail");
     } finally {
@@ -49,6 +55,43 @@ export function ClientDetailScreen({ clientId }: { clientId: string }) {
   const activeProfileSummary = asObject(profileSummary.activeProfile);
   const identityRows = asArray(identitySummary.identities);
   const recentCampaign = asObject(campaignUsage.mostRecentCampaign);
+  const dependencyCounts = asObject(dependencyImpact?.dependencyCounts);
+  const guardedDelete = asObject(dependencyImpact?.guardedDelete);
+
+  async function onArchive() {
+    if (mutating) return;
+    setMutating(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const response = await clientsApi.archive(clientId);
+      setNotice("Client archived successfully. Campaign creation for this client is now blocked.");
+      setEvidence(getMutationEvidence(response));
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to archive client");
+      setEvidence(getMutationEvidence(undefined, err));
+    } finally {
+      setMutating(false);
+    }
+  }
+
+  async function onDeleteAttempt() {
+    if (mutating) return;
+    setMutating(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await clientsApi.delete(clientId);
+      setNotice("Unexpected delete success.");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Delete is blocked by policy");
+      setEvidence(getMutationEvidence(undefined, err));
+    } finally {
+      setMutating(false);
+    }
+  }
 
   return (
     <section style={{ display: "grid", gap: 12 }}>
@@ -59,7 +102,7 @@ export function ClientDetailScreen({ clientId }: { clientId: string }) {
         </small>
       </header>
 
-      <MutationStatus error={error} notice={null} onRetry={() => void load()} />
+      <MutationStatus error={error} notice={notice} onRetry={() => void load()} evidence={evidence} />
       {loading ? <p>Loading client…</p> : null}
 
       {!loading && client ? (
@@ -69,6 +112,11 @@ export function ClientDetailScreen({ clientId }: { clientId: string }) {
             <div>Name: {asString(client.displayName)}</div>
             <div>Legal name: {asString(client.legalName)}</div>
             <div>Status: {asString(client.status)}</div>
+            {asString(client.status) === "INACTIVE" ? (
+              <div style={{ color: "#92400e", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 8, padding: 8 }}>
+                Archived client: hidden from default active selectors and blocked for new campaign dependency usage.
+              </div>
+            ) : null}
             <div>
               Onboarding state: <OnboardingStateBadge state={inferOnboardingState(client)} />
             </div>
@@ -76,6 +124,55 @@ export function ClientDetailScreen({ clientId }: { clientId: string }) {
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
               <Link href={`/admin/clients/${encodeURIComponent(clientId)}/edit`}>Edit client</Link>
               <Link href={`/admin/clients/${encodeURIComponent(clientId)}/onboarding`}>Open onboarding workspace</Link>
+            </div>
+          </article>
+
+          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
+            <h2 style={{ marginTop: 0, marginBottom: 0 }}>Lifecycle controls</h2>
+            <p style={{ margin: 0 }}>
+              Archive/deactivate is the primary removal path. Hard delete is intentionally disabled in API by policy.
+            </p>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                onClick={() => void onArchive()}
+                disabled={mutating || asString(client.status) === "INACTIVE"}
+              >
+                {mutating ? "Working…" : asString(client.status) === "INACTIVE" ? "Already archived" : "Archive client"}
+              </button>
+            </div>
+          </article>
+
+          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
+            <h2 style={{ marginTop: 0, marginBottom: 0 }}>Dependency impact summary</h2>
+            <div>Campaigns total: {asString(dependencyCounts.campaignsTotal, "0")}</div>
+            <div>Campaigns active: {asString(dependencyCounts.campaignsActive, "0")}</div>
+            <div>Profiles: {asString(dependencyCounts.profilesTotal, "0")}</div>
+            <div>Identities: {asString(dependencyCounts.identitiesTotal, "0")}</div>
+            <div>Offers: {asString(dependencyCounts.offersTotal, "0")}</div>
+            <div>Accounts: {asString(dependencyCounts.accountsTotal, "0")}</div>
+            <div>Contacts: {asString(dependencyCounts.contactsTotal, "0")}</div>
+            <div>Threads: {asString(dependencyCounts.threadsTotal, "0")}</div>
+            <div>Handoffs: {asString(dependencyCounts.handoffsTotal, "0")}</div>
+            <div>Research runs: {asString(dependencyCounts.researchRunsTotal, "0")}</div>
+          </article>
+
+          <article style={{ border: "1px solid #fecaca", borderRadius: 10, padding: 12, display: "grid", gap: 8, background: "#fef2f2" }}>
+            <h2 style={{ marginTop: 0, marginBottom: 0, color: "#991b1b" }}>Advanced destructive actions</h2>
+            <p style={{ margin: 0, color: "#7f1d1d" }}>
+              Delete endpoint is disabled. This button validates server-side guard behavior and should return a policy block.
+            </p>
+            <div>
+              <small>
+                guardedDelete.enabled: {String(Boolean(guardedDelete.enabled))} · blocked: {String(Boolean(guardedDelete.blocked))} · reason:
+                {" "}
+                {asString(guardedDelete.reason, "n/a")}
+              </small>
+            </div>
+            <div>
+              <button type="button" onClick={() => void onDeleteAttempt()} disabled={mutating}>
+                {mutating ? "Working…" : "Attempt guarded delete (expected blocked)"}
+              </button>
             </div>
           </article>
 

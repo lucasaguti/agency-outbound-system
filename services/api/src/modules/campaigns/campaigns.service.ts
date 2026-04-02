@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import {
   CampaignStatus,
+  ClientStatus,
   CopyReviewStatus,
   EvaluationWindowStatus,
   OfferReadinessStatus,
@@ -564,6 +565,9 @@ export class CampaignsService {
 
     if (!client) {
       throw new BadRequestException("Campaign client dependency is invalid");
+    }
+    if (client.status === ClientStatus.INACTIVE) {
+      throw new BadRequestException("Campaign client dependency is archived/inactive");
     }
     if (!clientProfile || clientProfile.clientId !== input.clientId) {
       throw new BadRequestException("Campaign client profile dependency is invalid");
