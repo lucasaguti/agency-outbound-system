@@ -6,6 +6,9 @@ import { CompositionContextResolverService } from "./composition-context-resolve
 import { CompositionPolicyService } from "./composition-policy.service";
 import { CompositionSafeguardService } from "./composition-safeguard.service";
 import { DeterministicTemplateComposer } from "./deterministic-template-composer.service";
+import { FactUsageGuardService } from "./fact-usage-guard.service";
+import { FallbackDecisionService } from "./fallback-decision.service";
+import { ClaimPolicyGuardService } from "./claim-policy-guard.service";
 import { LlmOutboundComposer } from "./llm-outbound-composer.service";
 import { OutboundCompositionController } from "./outbound-composition.controller";
 import { OutboundCompositionService } from "./outbound-composition.service";
@@ -23,6 +26,9 @@ import { TemplateResolutionService } from "./template-resolution.service";
     DeterministicTemplateComposer,
     LlmOutboundComposer,
     RenderedArtifactValidator,
+    FactUsageGuardService,
+    ClaimPolicyGuardService,
+    FallbackDecisionService,
     CompositionSafeguardService,
     CompositionArtifactService,
     CompositionPolicyService

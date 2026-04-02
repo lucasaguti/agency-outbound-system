@@ -827,6 +827,12 @@ model Campaign {
   handoffType                String
   personalizationMode        PersonalizationMode      @default(LIGHT)
   compositionPolicy          CampaignCompositionPolicy @default(TEMPLATE_ONLY)
+  allowDeterministicFallback Boolean                   @default(true)
+  requireHumanReviewForPremium Boolean                 @default(false)
+  maxPersonalizationDepth    PersonalizationMode?
+  bannedClaimClasses         Json?
+  subjectLengthLimit         Int?
+  bodyLengthLimit            Int?
   templateSet                Json?
   dailySendCap               Int?
   launchDate                 DateTime?
@@ -1739,6 +1745,9 @@ model OutboundCompositionRun {
   schemaVersion        String?
   providerName         String?
   providerModel        String?
+  reviewReason         String?
+  blockedClaims        Json?
+  suppressedFacts      Json?
   fallbackReason       String?
   factsHash            String?
   completedAt          DateTime?

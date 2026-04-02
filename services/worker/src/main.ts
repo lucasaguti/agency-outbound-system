@@ -584,6 +584,37 @@ async function processSequenceStep(enrollmentId: string, correlationId?: string)
     correlationId
   });
 
+  if (composition.artifact.reviewRequired || composition.run.status === "REVIEW_REQUIRED") {
+    await prisma.sequenceEnrollment.update({
+      where: { id: enrollment.id },
+      data: {
+        status: SequenceEnrollmentStatus.PAUSED,
+        nextSendAt: null
+      }
+    });
+
+    await writeEvent(
+      enrollment.id,
+      "composition_review_required",
+      {
+        compositionRunId: composition.run.id,
+        renderedArtifactId: composition.artifact.id,
+        compositionMode: composition.run.compositionMode,
+        reviewReason:
+          typeof (composition.run as Record<string, unknown>).reviewReason === "string"
+            ? ((composition.run as Record<string, unknown>).reviewReason as string)
+            : null,
+        guardrailOutcome:
+          typeof (composition.artifact as Record<string, unknown>).guardrailOutcome === "string"
+            ? ((composition.artifact as Record<string, unknown>).guardrailOutcome as string)
+            : null
+      },
+      correlationId
+    );
+
+    return;
+  }
+
   const message = await prisma.message.create({
     data: {
       threadId: thread.id,

@@ -88,6 +88,9 @@ export class CompositionArtifactService {
     schemaVersion?: string | null;
     providerName?: string | null;
     providerModel?: string | null;
+    reviewReason?: string | null;
+    blockedClaims?: string[];
+    suppressedFacts?: string[];
     subjectRendered: string;
     bodyRendered: string;
     plainTextRendered?: string | null;
@@ -146,6 +149,9 @@ export class CompositionArtifactService {
           schemaVersion: input.schemaVersion ?? null,
           providerName: input.providerName ?? null,
           providerModel: input.providerModel ?? null,
+          reviewReason: input.reviewReason ?? null,
+          blockedClaims: (input.blockedClaims ?? []) as Prisma.InputJsonValue,
+          suppressedFacts: (input.suppressedFacts ?? []) as Prisma.InputJsonValue,
           fallbackReason: input.fallbackReason ?? null,
           factsHash: input.factsHash ?? null,
           completedAt: new Date()

@@ -156,6 +156,8 @@ export class CompositionContextResolverService {
       personalizationMode: String(enrollment.campaign.personalizationMode ?? "LIGHT") as "MINIMAL" | "LIGHT" | "DEEP"
     });
 
+    const campaignPolicy = enrollment.campaign as Record<string, unknown>;
+
     return {
       systemContext: {
         runId: `${enrollment.id}:${stepNumber}`,
@@ -168,6 +170,19 @@ export class CompositionContextResolverService {
         campaignId: enrollment.campaign.id,
         campaignName: enrollment.campaign.campaignName,
         personalizationMode: enrollment.campaign.personalizationMode,
+        allowDeterministicFallback: this.readBoolean(campaignPolicy.allowDeterministicFallback, true),
+        requireHumanReviewForPremium: this.readBoolean(campaignPolicy.requireHumanReviewForPremium, false),
+        maxPersonalizationDepth: this.readNullableString(campaignPolicy.maxPersonalizationDepth),
+        bannedClaimClasses: this.readStringArray(campaignPolicy.bannedClaimClasses, [
+          "fabricated_relationship",
+          "invented_initiatives",
+          "unverifiable_performance_claim",
+          "false_urgency",
+          "fabricated_familiarity",
+          "invented_metrics_or_timelines"
+        ]),
+        subjectLengthLimit: this.readNullableNumber(campaignPolicy.subjectLengthLimit),
+        bodyLengthLimit: this.readNullableNumber(campaignPolicy.bodyLengthLimit),
         offerProfileId: enrollment.campaign.offerProfileId,
         offerSummary: enrollment.campaign.offerProfile.primaryValueProposition ?? null,
         templateSet: enrollment.campaign.templateSet,
@@ -237,16 +252,18 @@ export class CompositionContextResolverService {
       },
       safetyContext: {
         requiredFields: ["contact.firstName", "contact.email", "account.accountName"],
-        bannedClaimClasses: [
-          "unnamed_initiatives",
-          "private_metrics",
-          "undisclosed_internal_tooling",
-          "undisclosed_headcount_or_revenue"
-        ],
-        maxSubjectLength: 120,
-        maxBodyLength: 2200,
-        fallbackAllowed: true,
-        reviewRequiredOnFailure: true
+        bannedClaimClasses: this.readStringArray(campaignPolicy.bannedClaimClasses, [
+          "fabricated_relationship",
+          "invented_initiatives",
+          "unverifiable_performance_claim",
+          "false_urgency",
+          "fabricated_familiarity",
+          "invented_metrics_or_timelines"
+        ]),
+        maxSubjectLength: this.readNullableNumber(campaignPolicy.subjectLengthLimit) ?? 120,
+        maxBodyLength: this.readNullableNumber(campaignPolicy.bodyLengthLimit) ?? 2200,
+        fallbackAllowed: this.readBoolean(campaignPolicy.allowDeterministicFallback, true),
+        reviewRequiredOnFailure: this.readBoolean(campaignPolicy.requireHumanReviewForPremium, true)
       },
       priorInteractionContext: {
         priorMessagesAllowed: true,
@@ -266,6 +283,29 @@ export class CompositionContextResolverService {
           : null
       }
     };
+  }
+
+  private readStringArray(value: unknown, fallback: string[]): string[] {
+    if (!Array.isArray(value)) {
+      return fallback;
+    }
+    const normalized = value
+      .filter((entry): entry is string => typeof entry === "string")
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0);
+    return normalized.length > 0 ? normalized : fallback;
+  }
+
+  private readBoolean(value: unknown, fallback: boolean): boolean {
+    return typeof value === "boolean" ? value : fallback;
+  }
+
+  private readNullableNumber(value: unknown): number | null {
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  }
+
+  private readNullableString(value: unknown): string | null {
+    return typeof value === "string" && value.trim().length > 0 ? value : null;
   }
 }
 

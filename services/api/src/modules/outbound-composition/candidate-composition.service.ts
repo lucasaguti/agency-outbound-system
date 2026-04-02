@@ -1,11 +1,16 @@
 import { createHash } from "node:crypto";
 import { Injectable } from "@nestjs/common";
 import { loadAppEnv } from "@repo/config";
-import type { CompositionContextEnvelope, OutboundComposerOutput, OutboundCompositionMode } from "@repo/contracts";
+import type {
+  CompositionContextEnvelope,
+  OutboundComposerOutput,
+  OutboundCompositionMode
+} from "@repo/contracts";
+import { EventSource, Prisma, prisma } from "@repo/db";
 import { CompositionArtifactService } from "./composition-artifact.service";
+import { CompositionSafeguardService } from "./composition-safeguard.service";
 import { DeterministicTemplateComposer } from "./deterministic-template-composer.service";
 import { LlmOutboundComposer } from "./llm-outbound-composer.service";
-import { RenderedArtifactValidator } from "./rendered-artifact-validator.service";
 
 @Injectable()
 export class CandidateCompositionService {
@@ -15,7 +20,7 @@ export class CandidateCompositionService {
     private readonly artifactService: CompositionArtifactService,
     private readonly deterministicComposer: DeterministicTemplateComposer,
     private readonly llmComposer: LlmOutboundComposer,
-    private readonly artifactValidator: RenderedArtifactValidator
+    private readonly safeguardService: CompositionSafeguardService
   ) {}
 
   async composeForEnrollmentStep(input: {
@@ -27,6 +32,16 @@ export class CandidateCompositionService {
   }) {
     const selectedMode = this.chooseCompositionMode(input.envelope);
     const factsHash = this.computeFactsHash(input.envelope);
+    await this.writeCompositionEvent(input.sequenceEnrollmentId, "run_created", {
+      stepNumber: input.stepNumber,
+      selectedMode,
+      factsHash
+    });
+    await this.writeCompositionEvent(input.sequenceEnrollmentId, "context_resolved", {
+      stepNumber: input.stepNumber,
+      templateId: input.envelope.stepContext.selectedTemplateId,
+      resolutionSource: input.envelope.stepContext.resolutionSource
+    });
 
     const reusable = await this.loadOrCreateCompositionRun({
       sequenceEnrollmentId: input.sequenceEnrollmentId,
@@ -47,26 +62,55 @@ export class CandidateCompositionService {
 
     let mode = selectedMode;
     let generated: OutboundComposerOutput;
-    let fallbackReason: string | null = null;
+    let safeguard: ReturnType<CompositionSafeguardService["validate"]> | null = null;
 
     try {
       generated = await this.generateByMode(mode, input.envelope);
+      await this.writeCompositionEvent(input.sequenceEnrollmentId, "render_succeeded", {
+        stepNumber: input.stepNumber,
+        mode
+      });
     } catch {
       if (!this.shouldFallback(mode, input.envelope)) {
         throw new Error("llm_outbound_composition_failed_without_fallback");
       }
+
       mode = "DETERMINISTIC_TEMPLATE";
-      fallbackReason = "llm_generation_failed_fallback_to_deterministic";
       generated = await this.generateByMode(mode, input.envelope);
+      await this.writeCompositionEvent(input.sequenceEnrollmentId, "render_fallback", {
+        stepNumber: input.stepNumber,
+        reason: "llm_generation_failed_fallback_to_deterministic"
+      });
     }
 
-    let validation = this.artifactValidator.validate(generated, input.envelope);
+    safeguard = this.safeguardService.validate({
+      envelope: input.envelope,
+      output: generated,
+      sourceMode: mode
+    });
 
-    if (!validation.valid && this.shouldFallback(mode, input.envelope) && mode !== "DETERMINISTIC_TEMPLATE") {
+    if (safeguard.fallbackAction === "DETERMINISTIC_FALLBACK" && mode !== "DETERMINISTIC_TEMPLATE") {
       mode = "DETERMINISTIC_TEMPLATE";
-      fallbackReason = "llm_validation_failed_fallback_to_deterministic";
       generated = await this.generateByMode(mode, input.envelope);
-      validation = this.artifactValidator.validate(generated, input.envelope);
+
+      safeguard = this.safeguardService.validate({
+        envelope: input.envelope,
+        output: generated,
+        sourceMode: mode
+      });
+
+      await this.writeCompositionEvent(input.sequenceEnrollmentId, "render_fallback", {
+        stepNumber: input.stepNumber,
+        reason: safeguard.fallbackReason ?? "safeguard_triggered_deterministic_fallback"
+      });
+    }
+
+    if (safeguard.fallbackAction === "HARD_FAIL") {
+      await this.writeCompositionEvent(input.sequenceEnrollmentId, "validation_failed", {
+        stepNumber: input.stepNumber,
+        reason: safeguard.fallbackReason ?? "hard_fail"
+      });
+      throw new Error(`outbound_composition_hard_fail:${safeguard.fallbackReason ?? "unknown"}`);
     }
 
     const persisted = await this.persistRenderedArtifact({
@@ -76,10 +120,33 @@ export class CandidateCompositionService {
       envelope: input.envelope,
       mode,
       output: generated,
-      validation,
+      safeguard,
       factsHash,
-      fallbackReason
+      fallbackReason: safeguard.fallbackReason
     });
+
+    if (safeguard.reviewRequired) {
+      await this.writeCompositionEvent(input.sequenceEnrollmentId, "review_required", {
+        stepNumber: input.stepNumber,
+        reviewReason: safeguard.reviewReason,
+        blockedClaims: safeguard.blockedClaims
+      });
+    }
+
+    if (!safeguard.valid) {
+      await this.writeCompositionEvent(input.sequenceEnrollmentId, "validation_failed", {
+        stepNumber: input.stepNumber,
+        warnings: safeguard.warnings,
+        blockedClaims: safeguard.blockedClaims
+      });
+    }
+
+    if (safeguard.blockedClaims.length > 0) {
+      await this.writeCompositionEvent(input.sequenceEnrollmentId, "claim_blocked", {
+        stepNumber: input.stepNumber,
+        blockedClaims: safeguard.blockedClaims
+      });
+    }
 
     return {
       ...persisted,
@@ -135,7 +202,7 @@ export class CandidateCompositionService {
     envelope: CompositionContextEnvelope;
     mode: OutboundCompositionMode;
     output: OutboundComposerOutput;
-    validation: ReturnType<RenderedArtifactValidator["validate"]>;
+    safeguard: ReturnType<CompositionSafeguardService["validate"]>;
     factsHash: string;
     fallbackReason: string | null;
   }) {
@@ -159,11 +226,16 @@ export class CandidateCompositionService {
       bodyRendered: input.output.bodyRendered,
       plainTextRendered: input.output.bodyRendered,
       personalizationRichness: input.envelope.candidateContext.personalizationRichness,
-      guardrailOutcome: input.validation.valid ? "PASS" : "BLOCKED",
-      reviewRequired: !input.validation.valid,
-      compositionWarnings: [...input.output.warnings, ...input.validation.warnings],
+      guardrailOutcome: input.safeguard.guardrailOutcome,
+      reviewRequired: input.safeguard.reviewRequired,
+      reviewReason: input.safeguard.reviewReason,
+      blockedClaims: input.safeguard.blockedClaims,
+      suppressedFacts: input.safeguard.suppressedFacts,
+      compositionWarnings: [...input.output.warnings, ...input.safeguard.warnings],
       factUsageSummary: {
         factsUsed: input.output.factsUsed,
+        blockedClaims: input.safeguard.blockedClaims,
+        suppressedFacts: input.safeguard.suppressedFacts,
         personalizationSummary: input.output.personalizationSummary,
         confidence: input.output.confidence,
         resolutionSource: input.envelope.stepContext.resolutionSource
@@ -201,6 +273,18 @@ export class CandidateCompositionService {
     };
 
     return createHash("sha256").update(JSON.stringify(fingerprint)).digest("hex");
+  }
+
+  private async writeCompositionEvent(entityId: string, action: string, payload: Record<string, unknown>) {
+    await prisma.eventLedgerEntry.create({
+      data: {
+        entityType: "outbound_composition",
+        entityId,
+        eventType: `outbound-composition.${action}`,
+        eventSource: EventSource.SYSTEM_RULE,
+        normalizedPayload: payload as Prisma.InputJsonValue
+      }
+    });
   }
 }
 

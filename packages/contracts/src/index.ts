@@ -94,6 +94,22 @@ export interface OutboundComposerOutput {
   confidence: number;
 }
 
+export type CompositionGuardrailOutcome = "PASS" | "WARN" | "BLOCKED";
+
+export type CompositionFallbackAction = "NONE" | "DETERMINISTIC_FALLBACK" | "REVIEW_REQUIRED" | "HARD_FAIL";
+
+export interface CompositionSafeguardResult {
+  valid: boolean;
+  guardrailOutcome: CompositionGuardrailOutcome;
+  reviewRequired: boolean;
+  reviewReason: string | null;
+  fallbackAction: CompositionFallbackAction;
+  fallbackReason: string | null;
+  blockedClaims: string[];
+  suppressedFacts: string[];
+  warnings: string[];
+}
+
 export interface RenderedOutboundArtifactView {
   id: string;
   sourceRunId: string;
@@ -130,6 +146,12 @@ export interface CompositionContextEnvelope {
     campaignId: string;
     campaignName: string;
     personalizationMode: string;
+    allowDeterministicFallback: boolean;
+    requireHumanReviewForPremium: boolean;
+    maxPersonalizationDepth: string | null;
+    bannedClaimClasses: string[];
+    subjectLengthLimit: number | null;
+    bodyLengthLimit: number | null;
     offerProfileId: string;
     offerSummary: string | null;
     templateSet: unknown;
