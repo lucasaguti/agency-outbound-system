@@ -18,6 +18,7 @@ export default function AdminSurfacePage() {
             <p style={{ marginTop: 0 }}>First-class onboarding and dependency-readiness workspace for catalog/config operations.</p>
             <div style={{ display: "grid", gap: 6 }}>
               <Link href="/admin/clients">Open clients</Link>
+              <Link href="/admin/client-profiles">Open client profiles</Link>
               <small>Step 43 adds list/detail/create/edit and onboarding workspace routing with readiness summary.</small>
             </div>
           </article>

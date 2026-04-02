@@ -266,6 +266,9 @@ export class ClientsService {
           activeFlag: true,
           updatedAt: true,
           offerSummary: true,
+          allowedSendDays: true,
+          allowedSendWindowStartLocal: true,
+          allowedSendWindowEndLocal: true,
           buyerRoleTargets: true,
           serviceGeographies: true
         }
@@ -323,6 +326,9 @@ export class ClientsService {
             id: activeProfile.id,
             updatedAt: activeProfile.updatedAt,
             offerSummary: activeProfile.offerSummary,
+            allowedSendDays: activeProfile.allowedSendDays,
+            allowedSendWindowStartLocal: activeProfile.allowedSendWindowStartLocal,
+            allowedSendWindowEndLocal: activeProfile.allowedSendWindowEndLocal,
             buyerRoleTargetCount: Array.isArray(activeProfile.buyerRoleTargets) ? activeProfile.buyerRoleTargets.length : 0,
             serviceGeographyCount: Array.isArray(activeProfile.serviceGeographies) ? activeProfile.serviceGeographies.length : 0,
             readiness:
@@ -340,6 +346,9 @@ export class ClientsService {
         activeFlag: profile.activeFlag,
         updatedAt: profile.updatedAt,
         offerSummary: profile.offerSummary,
+        allowedSendDays: profile.allowedSendDays,
+        allowedSendWindowStartLocal: profile.allowedSendWindowStartLocal,
+        allowedSendWindowEndLocal: profile.allowedSendWindowEndLocal,
         buyerRoleTargetCount: Array.isArray(profile.buyerRoleTargets) ? profile.buyerRoleTargets.length : 0,
         serviceGeographyCount: Array.isArray(profile.serviceGeographies) ? profile.serviceGeographies.length : 0
       }))

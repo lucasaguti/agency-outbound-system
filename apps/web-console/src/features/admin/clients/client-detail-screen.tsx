@@ -124,6 +124,8 @@ export function ClientDetailScreen({ clientId }: { clientId: string }) {
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
               <Link href={`/admin/clients/${encodeURIComponent(clientId)}/edit`}>Edit client</Link>
               <Link href={`/admin/clients/${encodeURIComponent(clientId)}/onboarding`}>Open onboarding workspace</Link>
+              <Link href={`/admin/client-profiles/new?clientId=${encodeURIComponent(clientId)}`}>Create client profile</Link>
+              <Link href="/admin/client-profiles">Manage client profiles</Link>
             </div>
           </article>
 
@@ -199,8 +201,13 @@ export function ClientDetailScreen({ clientId }: { clientId: string }) {
               <div>Total profiles: {asString(profileSummary.totalProfiles, "0")}</div>
               <div>Active profile id: {asString(activeProfileSummary.id, "none")}</div>
               <div>Readiness: {asString(activeProfileSummary.readiness, "NOT_CONFIGURED")}</div>
+              <div>
+                Temporal policy: {asString(activeProfileSummary.allowedSendWindowStartLocal, "n/a")} -{" "}
+                {asString(activeProfileSummary.allowedSendWindowEndLocal, "n/a")}
+              </div>
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                <Link href="/admin/campaigns/new">Create profile via campaign setup</Link>
+                <Link href={`/admin/client-profiles/new?clientId=${encodeURIComponent(clientId)}`}>Create profile</Link>
+                <Link href="/admin/client-profiles">Open profile surface</Link>
                 <Link href={`/admin/clients/${encodeURIComponent(clientId)}/onboarding`}>Open onboarding linkage</Link>
               </div>
             </article>

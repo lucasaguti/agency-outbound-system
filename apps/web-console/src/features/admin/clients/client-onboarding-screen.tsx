@@ -205,9 +205,13 @@ export function ClientOnboardingScreen({ clientId }: { clientId: string }) {
               <div>Total profiles: {asString(profileSummary.totalProfiles, "0")}</div>
               <div>Active profile: {activeProfile.id ? asString(activeProfile.id) : "none"}</div>
               <div>Readiness: {asString(activeProfile.readiness, "NOT_CONFIGURED")}</div>
+              <div>
+                Temporal policy: {asString(activeProfile.allowedSendWindowStartLocal, "n/a")} - {asString(activeProfile.allowedSendWindowEndLocal, "n/a")}
+              </div>
               <div>Updated: {asString(activeProfile.updatedAt, "n/a")}</div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <Link href="/admin/campaigns/new">Create profile via campaign setup</Link>
+                <Link href={`/admin/client-profiles/new?clientId=${encodeURIComponent(clientId)}`}>Create profile</Link>
+                <Link href="/admin/client-profiles">Open profile surface</Link>
                 <Link href={`/admin/clients/${encodeURIComponent(clientId)}`}>View client detail</Link>
                 <Link href={`/admin/clients/${encodeURIComponent(clientId)}/edit`}>Edit client metadata</Link>
               </div>

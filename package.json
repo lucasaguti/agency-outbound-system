@@ -52,6 +52,7 @@
     "step44:client-onboarding-workspace-smoke": "node scripts/step44-client-onboarding-workspace-smoke.js",
     "step45:client-linkage-entrypoints-smoke": "node scripts/step45-client-linkage-entrypoints-smoke.js",
     "step46:client-lifecycle-rbac-smoke": "node scripts/step46-client-lifecycle-rbac-smoke.js",
+    "step47:client-profile-management-smoke": "node scripts/step47-client-profile-management-smoke.js",
     "release:go-live-readiness": "pnpm step37:runtime-evidence-bundle",
     "typecheck": "turbo typecheck",
     "lint": "turbo lint",
