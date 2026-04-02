@@ -46,5 +46,19 @@ export class OutboundCompositionController {
       context
     );
   }
+
+  @Post("context")
+  getContextEnvelope(
+    @Body() body: { sequenceEnrollmentId?: string; stepNumber?: number },
+    @RequestContext() context: TenantRequestContext
+  ) {
+    return this.outboundCompositionService.getContextEnvelope(
+      {
+        sequenceEnrollmentId: String(body.sequenceEnrollmentId ?? ""),
+        stepNumber: Number(body.stepNumber ?? 0)
+      },
+      context
+    );
+  }
 }
 

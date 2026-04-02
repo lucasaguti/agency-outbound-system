@@ -4,19 +4,15 @@ import type { TenantRequestContext } from "../../common/types/request-context.ty
 import { CandidateCompositionService } from "./candidate-composition.service";
 import { CompositionArtifactService } from "./composition-artifact.service";
 import { CompositionContextResolverService } from "./composition-context-resolver.service";
-import { CompositionPolicyService } from "./composition-policy.service";
 import { CompositionSafeguardService } from "./composition-safeguard.service";
-import { TemplateResolutionService } from "./template-resolution.service";
 
 @Injectable()
 export class OutboundCompositionService {
   constructor(
     private readonly contextResolver: CompositionContextResolverService,
-    private readonly templateResolution: TemplateResolutionService,
     private readonly candidateComposition: CandidateCompositionService,
     private readonly safeguardService: CompositionSafeguardService,
-    private readonly artifactService: CompositionArtifactService,
-    private readonly policyService: CompositionPolicyService
+    private readonly artifactService: CompositionArtifactService
   ) {}
 
   async listRuns(
@@ -36,68 +32,72 @@ export class OutboundCompositionService {
     return run;
   }
 
+  async getContextEnvelope(input: { sequenceEnrollmentId: string; stepNumber: number }, context: TenantRequestContext) {
+    const envelope = await this.contextResolver.resolveEnrollmentStepContext(input.sequenceEnrollmentId, input.stepNumber);
+    const campaign = await prisma.campaign.findUnique({
+      where: { id: envelope.campaignContext.campaignId },
+      select: { clientId: true }
+    });
+
+    if (!campaign) {
+      throw new NotFoundException("Campaign not found");
+    }
+
+    this.assertClientReadable(campaign.clientId, context);
+    return envelope;
+  }
+
   async ensureArtifactForEnrollmentStep(
     input: { sequenceEnrollmentId: string; stepNumber: number },
     context: TenantRequestContext
   ) {
-    const resolved = await this.contextResolver.resolveEnrollmentStepContext(input.sequenceEnrollmentId, input.stepNumber);
-    this.assertClientReadable(resolved.campaign.clientId, context);
-
-    const template = await this.templateResolution.resolvePrimaryTemplate({
-      templateSet: resolved.campaign.templateSet
-    });
-
-    const mode = this.policyService.selectMode({
-      compositionPolicy: String((resolved.campaign as { compositionPolicy?: string }).compositionPolicy ?? "TEMPLATE_ONLY") as
-        | "NONE"
-        | "TEMPLATE_ONLY"
-        | "LLM_BOUNDED"
-        | "LLM_PREMIUM",
-      personalizationMode: String(resolved.campaign.personalizationMode ?? "LIGHT") as "MINIMAL" | "LIGHT" | "DEEP"
-    });
+    const envelope = await this.getContextEnvelope(input, context);
 
     const composed = this.candidateComposition.compose({
-      firstName: resolved.contact.firstName,
-      accountName: (resolved.contact as { accountName?: string }).accountName ?? null,
-      stepNumber: resolved.stepNumber,
-      subjectFramework: template?.subjectFramework,
-      bodyFramework: template?.bodyFramework
+      firstName: this.readString(envelope.candidateContext.canonicalContact, "firstName", "there"),
+      accountName: this.readString(envelope.candidateContext.canonicalAccount, "accountName", "your team"),
+      stepNumber: envelope.systemContext.stepNumber,
+      subjectFramework: envelope.stepContext.selectedTemplateFramework?.subjectFramework,
+      bodyFramework: envelope.stepContext.selectedTemplateFramework?.bodyFramework
     });
 
     const safeguards = this.safeguardService.validate(composed);
-    const richness = this.policyService.computeRichness({
-      firstName: resolved.contact.firstName,
-      title: resolved.contact.title,
-      personalizationNotes: resolved.contact.personalizationNotes
-    });
 
     const saved = await this.artifactService.ensureArtifactForStep({
-      campaignId: resolved.campaign.id,
-      sequenceEnrollmentId: resolved.enrollment.id,
-      contactId: resolved.contact.id,
-      accountId: resolved.contact.accountId,
-      stepNumber: resolved.stepNumber,
-      mode,
-      templateId: template?.id,
-      sequencePresetId: resolved.campaign.sequencePresetId,
-      offerProfileId: resolved.campaign.offerProfileId,
-      clientProfileId: resolved.campaign.clientProfileId,
-      fallbackReason: mode === "DETERMINISTIC_TEMPLATE" ? "policy_template_only" : null,
+      campaignId: envelope.campaignContext.campaignId,
+      sequenceEnrollmentId: input.sequenceEnrollmentId,
+      contactId: envelope.candidateContext.contactId,
+      accountId: envelope.candidateContext.accountId,
+      stepNumber: envelope.systemContext.stepNumber,
+      mode: envelope.systemContext.compositionMode,
+      templateId: envelope.stepContext.selectedTemplateId,
+      sequencePresetId: envelope.stepContext.sequencePresetId,
+      offerProfileId: envelope.campaignContext.offerProfileId,
+      clientProfileId: envelope.campaignContext.clientProfileId,
+      fallbackReason:
+        envelope.stepContext.resolutionSource === "unresolved"
+          ? "template_resolution_unresolved"
+          : envelope.stepContext.resolutionSource,
       subjectRendered: composed.subjectRendered,
       bodyRendered: composed.bodyRendered,
       plainTextRendered: composed.bodyRendered,
-      personalizationRichness: richness,
+      personalizationRichness: envelope.candidateContext.personalizationRichness,
       guardrailOutcome: safeguards.guardrailOutcome,
       reviewRequired: safeguards.reviewRequired,
       compositionWarnings: safeguards.compositionWarnings,
       factUsageSummary: {
-        contactId: resolved.contact.id,
-        usedTemplateId: template?.id ?? null,
-        mode
+        verifiedFactCount: envelope.candidateContext.verifiedFacts.length,
+        inferredFactCount: envelope.candidateContext.inferredFacts.length,
+        missingFacts: envelope.candidateContext.missingFacts,
+        evidenceRefsCount: envelope.candidateContext.evidenceRefs.length,
+        templateResolutionSource: envelope.stepContext.resolutionSource
       }
     });
 
-    return saved;
+    return {
+      ...saved,
+      envelope
+    };
   }
 
   private async assertCampaignReadable(campaignId: string, context: TenantRequestContext) {
@@ -120,6 +120,16 @@ export class OutboundCompositionService {
         throw new ForbiddenException("Cross-tenant access is forbidden");
       }
     }
+  }
+
+  private readString(value: unknown, key: string, fallback: string): string {
+    if (typeof value === "object" && value !== null) {
+      const read = (value as Record<string, unknown>)[key];
+      if (typeof read === "string" && read.trim().length > 0) {
+        return read;
+      }
+    }
+    return fallback;
   }
 }
 

@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { CandidateCompositionService } from "./candidate-composition.service";
 import { CompositionArtifactService } from "./composition-artifact.service";
+import { CompositionFactAssemblerService } from "./composition-fact-assembler.service";
 import { CompositionContextResolverService } from "./composition-context-resolver.service";
 import { CompositionPolicyService } from "./composition-policy.service";
 import { CompositionSafeguardService } from "./composition-safeguard.service";
@@ -13,6 +14,7 @@ import { TemplateResolutionService } from "./template-resolution.service";
   providers: [
     OutboundCompositionService,
     CompositionContextResolverService,
+    CompositionFactAssemblerService,
     TemplateResolutionService,
     CandidateCompositionService,
     CompositionSafeguardService,

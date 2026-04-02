@@ -96,6 +96,78 @@ export interface OutboundCompositionRunView {
   renderedArtifactId?: string | null;
 }
 
+export interface CompositionContextEnvelope {
+  systemContext: {
+    runId: string;
+    schemaVersion: string;
+    promptVersion: string;
+    compositionMode: OutboundCompositionMode;
+    stepNumber: number;
+  };
+  campaignContext: {
+    campaignId: string;
+    campaignName: string;
+    personalizationMode: string;
+    offerProfileId: string;
+    offerSummary: string | null;
+    templateSet: unknown;
+    primaryTemplateIds: string[];
+    clientProfileId: string;
+    geographyScope: unknown;
+    icpSummary: string | null;
+  };
+  stepContext: {
+    sequencePresetId: string;
+    stepDefinition: unknown;
+    recommendedTemplateTypes: string[];
+    waitDays: number;
+    selectedTemplateId: string | null;
+    selectedTemplateFramework: {
+      subjectFramework: string | null;
+      bodyFramework: string | null;
+      personalizationSupport: unknown;
+    } | null;
+    resolutionSource:
+      | "campaign_primary"
+      | "step_recommended"
+      | "playbook_approved"
+      | "deterministic_fallback"
+      | "unresolved";
+  };
+  sendPolicyContext: {
+    allowedSendDays: string[];
+    allowedSendWindowStartLocal: string;
+    allowedSendWindowEndLocal: string;
+    recipientTimezone: string | null;
+    throughputPolicy: unknown;
+    riskPolicy: unknown;
+  };
+  candidateContext: {
+    contactId: string;
+    accountId: string | null;
+    canonicalContact: unknown;
+    canonicalAccount: unknown;
+    verifiedFacts: unknown[];
+    inferredFacts: unknown[];
+    missingFacts: string[];
+    evidenceRefs: unknown[];
+    personalizationRichness: PersonalizationRichnessClass;
+  };
+  safetyContext: {
+    requiredFields: string[];
+    bannedClaimClasses: string[];
+    maxSubjectLength: number;
+    maxBodyLength: number;
+    fallbackAllowed: boolean;
+    reviewRequiredOnFailure: boolean;
+  };
+  priorInteractionContext: {
+    priorMessagesAllowed: boolean;
+    priorMessageSummary: string | null;
+    threadState: unknown | null;
+  };
+}
+
 export type CandidateResearchRunMode = "DISCOVERY" | "SEED_GUIDED";
 
 export interface CandidateResearchJobData {
