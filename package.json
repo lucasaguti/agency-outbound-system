@@ -56,6 +56,7 @@
     "step48:templates-sequence-presets-admin-surfaces-smoke": "node scripts/step48-templates-sequence-presets-admin-surfaces-smoke.js",
     "step49:suppressions-surface-smoke": "node scripts/step49-suppressions-surface-smoke.js",
     "step50:campaign-complete-and-sequence-enrollment-operations-smoke": "node scripts/step50-campaign-complete-and-sequence-enrollment-operations-smoke.js",
+    "step51:campaign-economics-read-first-surface-smoke": "node scripts/step51-campaign-economics-read-first-surface-smoke.js",
     "release:go-live-readiness": "pnpm step37:runtime-evidence-bundle",
     "typecheck": "turbo typecheck",
     "lint": "turbo lint",

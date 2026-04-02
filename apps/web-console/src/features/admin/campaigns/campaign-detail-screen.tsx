@@ -6,6 +6,7 @@ import { ActionTimeline } from "@/components/observability/action-timeline";
 import { getMutationEvidence, type MutationEvidence } from "@/components/observability/evidence-utils";
 import { MutationStatus } from "@/components/workflow/mutation-status";
 import { asArray, asString } from "@/features/admin/shared/value-utils";
+import { createCampaignEconomicsApi, type CampaignEconomicsSnapshotRecord } from "@/features/campaign-economics/api/campaign-economics-api";
 import { createCampaignsApi } from "@/features/campaigns/api/campaigns-api";
 import { createObservabilityApi, type TimelineEventRecord } from "@/features/observability/api/observability-api";
 import { useApi } from "@/providers/api-provider";
@@ -16,11 +17,13 @@ type LaunchCheckRecord = Record<string, unknown>;
 export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
   const api = useApi();
   const campaignsApi = useMemo(() => createCampaignsApi(api), [api]);
+  const economicsApi = useMemo(() => createCampaignEconomicsApi(api), [api]);
   const observabilityApi = useMemo(() => createObservabilityApi(api), [api]);
 
   const [campaign, setCampaign] = useState<CampaignRecord | null>(null);
   const [evaluationWindow, setEvaluationWindow] = useState<CampaignRecord | null>(null);
   const [copyReviews, setCopyReviews] = useState<CampaignRecord[]>([]);
+  const [economicsSnapshots, setEconomicsSnapshots] = useState<CampaignEconomicsSnapshotRecord[]>([]);
   const [lastLaunchChecks, setLastLaunchChecks] = useState<LaunchCheckRecord | null>(null);
 
   const [campaignName, setCampaignName] = useState("");
@@ -51,9 +54,12 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
         campaignsApi.listCopyReviews(campaignId)
       ]);
 
+      const economics = await economicsApi.listByCampaign(campaignId, 5).catch(() => []);
+
       setCampaign(detail);
       setEvaluationWindow(window as CampaignRecord | null);
       setCopyReviews(reviews);
+      setEconomicsSnapshots(economics);
       setCampaignName(asString(detail.campaignName, ""));
       setIcpSummary(asString(detail.icpSummary, ""));
       setHandoffType(asString(detail.handoffType, ""));
@@ -73,7 +79,9 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
     } finally {
       setLoading(false);
     }
-  }, [campaignId, campaignsApi, observabilityApi]);
+  }, [campaignId, campaignsApi, economicsApi, observabilityApi]);
+
+  const latestEconomics = economicsSnapshots[0] ?? null;
 
   useEffect(() => {
     void load();
@@ -144,7 +152,24 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
               <Link href="/admin/sequence-presets">Manage sequence presets</Link>
               <Link href="/admin/templates">Manage templates</Link>
               <Link href={`/admin/sequence-enrollments?campaignId=${encodeURIComponent(campaignId)}`}>View sequence enrollments</Link>
+              <Link href={`/admin/campaigns/${encodeURIComponent(campaignId)}/economics`}>Open campaign economics</Link>
             </div>
+          </article>
+
+          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 6 }}>
+            <h2 style={{ marginTop: 0 }}>Economics summary</h2>
+            {!latestEconomics ? <p style={{ margin: 0 }}>No economics snapshots yet. Generate one from the economics view.</p> : null}
+            {latestEconomics ? (
+              <>
+                <div>Latest snapshot id: {asString(latestEconomics.id, "n/a")}</div>
+                <div>Period end: {asString(latestEconomics.periodEnd, "n/a")}</div>
+                <div>Dry run: {String(Boolean(latestEconomics.dryRun))}</div>
+                <div>Estimated total cost: {asString(latestEconomics.estimatedTotalCost, "n/a")}</div>
+                <div>
+                  Cost per reply / qualified / handoff: {asString(latestEconomics.estimatedCostPerReply, "n/a")} / {asString(latestEconomics.estimatedCostPerQualifiedReply, "n/a")} / {asString(latestEconomics.estimatedCostPerHandoff, "n/a")}
+                </div>
+              </>
+            ) : null}
           </article>
 
           <form onSubmit={onUpdateCampaign} style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
