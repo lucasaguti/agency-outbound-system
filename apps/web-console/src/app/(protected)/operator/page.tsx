@@ -24,6 +24,7 @@ export default function OperatorSurfacePage() {
         <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 14, background: "#ffffff", display: "grid", gap: 8 }}>
           <Link href="/operator/contacts">Open contacts</Link>
           <small>Inspect sendability, suppression, and qualification context directly.</small>
+          <Link href="/operator/suppressions">Open suppressions (read-only)</Link>
         </div>
 
         <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 14, background: "#ffffff", display: "grid", gap: 8 }}>

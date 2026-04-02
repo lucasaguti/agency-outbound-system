@@ -202,6 +202,21 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
     setCreatingSuppression(false);
   }
 
+  const suppressionPrefillQuery = new URLSearchParams({
+    scope: "CAMPAIGN",
+    reason: "COOLDOWN",
+    sourceThreadId: threadId,
+    campaignId: typeof campaign.id === "string" ? campaign.id : "",
+    clientId: typeof getObject(detail?.client).id === "string" ? (getObject(detail?.client).id as string) : "",
+    contactId: typeof contact.id === "string" ? contact.id : "",
+    email: typeof contact.email === "string" ? contact.email : ""
+  });
+  const adminCreateSuppressionHref = `/admin/suppressions/new?${suppressionPrefillQuery.toString()}`;
+  const adminSuppressionDetailHref =
+    suppressionResult && typeof suppressionResult.id === "string"
+      ? `/admin/suppressions/${encodeURIComponent(String(suppressionResult.id))}`
+      : null;
+
   return (
     <section style={{ display: "grid", gap: 14 }}>
       <header style={{ display: "grid", gap: 6 }}>
@@ -308,6 +323,9 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
 
             <article style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
               <h2 style={{ marginTop: 0 }}>Create suppression</h2>
+              <small>
+                Canonical suppression management: <Link href={adminCreateSuppressionHref}>open prefilled suppression surface</Link>
+              </small>
               <SuppressionForm
                 disabled={creatingSuppression}
                 onSubmit={async ({ scope, reason }) => createSuppression({ scope, reason })}
@@ -318,6 +336,7 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
                   <div>scope: {getString(suppressionResult.scope)}</div>
                   <div>reason: {getString(suppressionResult.reason)}</div>
                   <div>activeFlag: {String(Boolean(suppressionResult.activeFlag))}</div>
+                  {adminSuppressionDetailHref ? <Link href={adminSuppressionDetailHref}>Open suppression detail</Link> : null}
                 </div>
               ) : null}
             </article>

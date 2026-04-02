@@ -54,6 +54,7 @@
     "step46:client-lifecycle-rbac-smoke": "node scripts/step46-client-lifecycle-rbac-smoke.js",
     "step47:client-profile-management-smoke": "node scripts/step47-client-profile-management-smoke.js",
     "step48:templates-sequence-presets-admin-surfaces-smoke": "node scripts/step48-templates-sequence-presets-admin-surfaces-smoke.js",
+    "step49:suppressions-surface-smoke": "node scripts/step49-suppressions-surface-smoke.js",
     "release:go-live-readiness": "pnpm step37:runtime-evidence-bundle",
     "typecheck": "turbo typecheck",
     "lint": "turbo lint",
