@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Post } from "@nestjs/common";
+import { Param, Query } from "@nestjs/common";
 import { PrincipalTypes } from "../../common/decorators/principal-types.decorator";
 import { RequestContext } from "../../common/decorators/request-context.decorator";
 import { BaseWriteDto } from "../../common/dto";
@@ -11,6 +12,22 @@ import { SequenceEnrollmentsService } from "./sequence-enrollments.service";
 @Controller("sequence-enrollments")
 export class SequenceEnrollmentsController {
   constructor(private readonly sequenceEnrollmentsService: SequenceEnrollmentsService) {}
+
+  @Get()
+  listSequenceEnrollments(
+    @Query("campaignId") campaignId?: string,
+    @Query("contactId") contactId?: string,
+    @Query("status") status?: string,
+    @Query("limit") limit?: string
+  ) {
+    const parsedLimit = limit ? Number(limit) : undefined;
+    return this.sequenceEnrollmentsService.listSequenceEnrollments({
+      campaignId,
+      contactId,
+      status,
+      limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined
+    });
+  }
 
   @Post("enroll")
   enroll(@Body() dto: EnrollSequenceContactDto, @RequestContext() context: TenantRequestContext) {
@@ -25,6 +42,11 @@ export class SequenceEnrollmentsController {
   @Get("placeholder")
   getPlaceholder() {
     return this.sequenceEnrollmentsService.getPlaceholder();
+  }
+
+  @Get(":enrollmentId")
+  getSequenceEnrollment(@Param("enrollmentId") enrollmentId: string) {
+    return this.sequenceEnrollmentsService.getSequenceEnrollment(enrollmentId);
   }
 
   @Post("placeholder-write")

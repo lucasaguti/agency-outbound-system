@@ -50,6 +50,9 @@ export function createCampaignsApi(request: ApiRequest) {
     pause(campaignId: string) {
       return request<CampaignRecord>(`/campaigns/${campaignId}/pause`, { method: "POST" });
     },
+    complete(campaignId: string) {
+      return request<CampaignRecord>(`/campaigns/${campaignId}/complete`, { method: "POST" });
+    },
     overrideProtectedFields(
       campaignId: string,
       input: {

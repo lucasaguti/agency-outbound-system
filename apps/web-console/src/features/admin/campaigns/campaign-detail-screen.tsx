@@ -143,6 +143,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
               <Link href="/admin/sequence-presets">Manage sequence presets</Link>
               <Link href="/admin/templates">Manage templates</Link>
+              <Link href={`/admin/sequence-enrollments?campaignId=${encodeURIComponent(campaignId)}`}>View sequence enrollments</Link>
             </div>
           </article>
 
@@ -190,7 +191,24 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
               <button type="button" disabled={mutating} onClick={() => void runMutation(() => campaignsApi.approve(campaignId), "Campaign approved.")}>Approve campaign</button>
               <button type="button" disabled={mutating} onClick={() => void runMutation(() => campaignsApi.activate(campaignId), "Campaign activated.")}>Activate campaign</button>
               <button type="button" disabled={mutating} onClick={() => void runMutation(() => campaignsApi.pause(campaignId), "Campaign paused.")}>Pause campaign</button>
+              <button
+                type="button"
+                disabled={mutating}
+                style={{ borderColor: "#9ca3af", color: "#374151" }}
+                onClick={() => {
+                  const confirmed = window.confirm(
+                    "Complete campaign? This transitions lifecycle state to COMPLETED and closes active evaluation window tracking for this campaign."
+                  );
+                  if (!confirmed) return;
+                  void runMutation(() => campaignsApi.complete(campaignId), "Campaign completed.");
+                }}
+              >
+                Complete campaign
+              </button>
             </div>
+            <small style={{ color: "#4b5563" }}>
+              Completion is a terminal lifecycle action for active/paused campaigns. Use only when campaign execution is intentionally finished.
+            </small>
           </article>
 
           <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>

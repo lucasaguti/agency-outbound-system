@@ -35,6 +35,81 @@ export class SequenceEnrollmentsService {
     };
   }
 
+  async listSequenceEnrollments(filter?: {
+    campaignId?: string;
+    contactId?: string;
+    status?: string;
+    limit?: number;
+  }) {
+    const where: {
+      campaignId?: string;
+      contactId?: string;
+      status?: SequenceEnrollmentStatus;
+    } = {};
+
+    if (typeof filter?.campaignId === "string" && filter.campaignId.length > 0) {
+      where.campaignId = filter.campaignId;
+    }
+    if (typeof filter?.contactId === "string" && filter.contactId.length > 0) {
+      where.contactId = filter.contactId;
+    }
+    if (typeof filter?.status === "string" && filter.status.length > 0) {
+      where.status = this.parseStatus(filter.status);
+    }
+
+    const take =
+      typeof filter?.limit === "number" && Number.isFinite(filter.limit)
+        ? Math.max(1, Math.min(200, Math.trunc(filter.limit)))
+        : 100;
+
+    return prisma.sequenceEnrollment.findMany({
+      where,
+      include: {
+        campaign: {
+          select: { id: true, campaignName: true, status: true }
+        },
+        contact: {
+          select: { id: true, email: true, firstName: true, lastName: true, timezone: true }
+        },
+        sendingIdentity: {
+          select: { id: true, fromEmail: true, status: true }
+        }
+      },
+      orderBy: { updatedAt: "desc" },
+      take
+    });
+  }
+
+  async getSequenceEnrollment(enrollmentId: string) {
+    const enrollment = await prisma.sequenceEnrollment.findUnique({
+      where: { id: enrollmentId },
+      include: {
+        campaign: {
+          select: { id: true, campaignName: true, status: true, clientId: true }
+        },
+        contact: {
+          select: {
+            id: true,
+            email: true,
+            firstName: true,
+            lastName: true,
+            buyerRoleClassification: true,
+            timezone: true
+          }
+        },
+        sendingIdentity: {
+          select: { id: true, fromEmail: true, status: true }
+        }
+      }
+    });
+
+    if (!enrollment) {
+      throw new NotFoundException("Sequence enrollment not found");
+    }
+
+    return enrollment;
+  }
+
   async enrollContact(dto: EnrollSequenceContactDto, context: TenantRequestContext) {
     const campaign = await prisma.campaign.findUnique({
       where: { id: dto.campaignId },
@@ -221,5 +296,13 @@ export class SequenceEnrollmentsService {
         payload
       }
     });
+  }
+
+  private parseStatus(value: string): SequenceEnrollmentStatus {
+    const normalized = value.trim().toUpperCase();
+    if (!(normalized in SequenceEnrollmentStatus)) {
+      throw new BadRequestException(`Unsupported sequence enrollment status: ${value}`);
+    }
+    return SequenceEnrollmentStatus[normalized as keyof typeof SequenceEnrollmentStatus];
   }
 }

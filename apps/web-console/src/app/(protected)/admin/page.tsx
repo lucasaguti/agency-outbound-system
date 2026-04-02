@@ -42,7 +42,10 @@ export default function AdminSurfacePage() {
           <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
             <h2 style={{ marginTop: 0 }}>Campaigns</h2>
             <p style={{ marginTop: 0 }}>Launch checks, approvals, activation, pause, and override controls.</p>
-            <Link href="/admin/campaigns">Open campaigns</Link>
+            <div style={{ display: "grid", gap: 6 }}>
+              <Link href="/admin/campaigns">Open campaigns</Link>
+              <Link href="/admin/sequence-enrollments">Open sequence enrollments</Link>
+            </div>
           </article>
 
           <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
