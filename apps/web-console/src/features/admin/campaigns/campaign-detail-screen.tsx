@@ -140,6 +140,10 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
             <div>Offer profile id: {asString(campaign.offerProfileId)}</div>
             <div>Playbook version id: {asString(campaign.playbookVersionId)}</div>
             <div>Sequence preset id: {asString(campaign.sequencePresetId)}</div>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <Link href="/admin/sequence-presets">Manage sequence presets</Link>
+              <Link href="/admin/templates">Manage templates</Link>
+            </div>
           </article>
 
           <form onSubmit={onUpdateCampaign} style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>

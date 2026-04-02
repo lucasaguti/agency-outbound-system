@@ -78,6 +78,9 @@ export function PlaybooksCatalogScreen() {
           <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
             <h2 style={{ marginTop: 0 }}>Templates ({templates.length})</h2>
             {templates.length === 0 ? <p>No templates.</p> : null}
+            <div style={{ marginBottom: 6 }}>
+              <Link href="/admin/templates">Open template management surface</Link>
+            </div>
             <ul style={{ margin: 0, paddingLeft: 18 }}>
               {templates.map((row, index) => (
                 <li key={asString(row.id, `template-${index}`)}>
@@ -90,6 +93,9 @@ export function PlaybooksCatalogScreen() {
           <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
             <h2 style={{ marginTop: 0 }}>Sequence presets ({presets.length})</h2>
             {presets.length === 0 ? <p>No sequence presets.</p> : null}
+            <div style={{ marginBottom: 6 }}>
+              <Link href="/admin/sequence-presets">Open sequence preset management surface</Link>
+            </div>
             <ul style={{ margin: 0, paddingLeft: 18 }}>
               {presets.map((row, index) => (
                 <li key={asString(row.id, `preset-${index}`)}>

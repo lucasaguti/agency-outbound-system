@@ -205,7 +205,13 @@ export function CampaignCreateScreen() {
                 </option>
               ))}
             </select>
+            <small style={{ display: "block", marginTop: 4 }}>
+              Missing a suitable preset? <Link href="/admin/sequence-presets">Manage sequence presets</Link>
+            </small>
           </label>
+          <small>
+            Need reusable copy assets? <Link href="/admin/templates">Manage templates</Link>
+          </small>
           <label>
             Campaign name
             <input value={campaignName} onChange={(e) => setCampaignName(e.target.value)} required />

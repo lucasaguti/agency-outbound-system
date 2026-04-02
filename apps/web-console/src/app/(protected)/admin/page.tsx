@@ -25,8 +25,12 @@ export default function AdminSurfacePage() {
 
           <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
             <h2 style={{ marginTop: 0 }}>Playbooks / Templates / Presets</h2>
-            <p style={{ marginTop: 0 }}>Read-focused visibility for approved configuration artifacts.</p>
-            <Link href="/admin/playbooks">Open catalog</Link>
+            <p style={{ marginTop: 0 }}>Catalog and lifecycle management for reusable campaign configuration artifacts.</p>
+            <div style={{ display: "grid", gap: 6 }}>
+              <Link href="/admin/playbooks">Open catalog</Link>
+              <Link href="/admin/templates">Manage templates</Link>
+              <Link href="/admin/sequence-presets">Manage sequence presets</Link>
+            </div>
           </article>
 
           <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
