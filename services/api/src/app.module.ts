@@ -26,6 +26,7 @@ import { IngestionModule } from "./modules/ingestion/ingestion.module";
 import { IngestionLlmAssistModule } from "./modules/ingestion-llm-assist/ingestion-llm-assist.module";
 import { MessagesModule } from "./modules/messages/messages.module";
 import { NotificationsModule } from "./modules/notifications/notifications.module";
+import { OutboundCompositionModule } from "./modules/outbound-composition/outbound-composition.module";
 import { SendGridModule } from "./modules/integrations/sendgrid/sendgrid.module";
 import { OffersModule } from "./modules/offers/offers.module";
 import { PlaybooksModule } from "./modules/playbooks/playbooks.module";
@@ -64,6 +65,7 @@ import { ThreadsModule } from "./modules/threads/threads.module";
     CampaignEvaluationWindowsModule,
     CampaignCopyReviewsModule,
     CampaignEconomicsModule,
+    OutboundCompositionModule,
     LeadPoolModule,
     LlmControlPlaneModule,
     IngestionModule,

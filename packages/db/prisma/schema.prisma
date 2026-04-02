@@ -117,6 +117,37 @@ enum PersonalizationMode {
   DEEP
 }
 
+enum CampaignCompositionPolicy {
+  NONE
+  TEMPLATE_ONLY
+  LLM_BOUNDED
+  LLM_PREMIUM
+}
+
+enum OutboundCompositionMode {
+  DETERMINISTIC_TEMPLATE
+  LLM_BOUNDED_PERSONALIZATION
+  LLM_HIGH_PERSONALIZATION
+}
+
+enum OutboundCompositionRunStatus {
+  QUEUED
+  CONTEXT_RESOLVED
+  COMPOSED
+  VALIDATED
+  READY_TO_SEND
+  FALLBACK_READY
+  REVIEW_REQUIRED
+  FAILED
+}
+
+enum PersonalizationRichnessClass {
+  R0_MINIMAL
+  R1_LIGHT
+  R2_STANDARD
+  R3_PREMIUM
+}
+
 enum EvaluationWindowStatus {
   ACTIVE
   COMPLETED
@@ -571,6 +602,7 @@ model Template {
 
   playbook                      IndustryPlaybook @relation(fields: [playbookId], references: [id], onDelete: Cascade)
   campaignCopyReviews           CampaignCopyReview[]
+  outboundCompositionRuns       OutboundCompositionRun[]
   messages                      Message[]
 
   @@index([playbookId, templateType, status])
@@ -794,6 +826,7 @@ model Campaign {
   geographyVerificationThreshold Float                 @default(0.85)
   handoffType                String
   personalizationMode        PersonalizationMode      @default(LIGHT)
+  compositionPolicy          CampaignCompositionPolicy @default(TEMPLATE_ONLY)
   templateSet                Json?
   dailySendCap               Int?
   launchDate                 DateTime?
@@ -817,6 +850,7 @@ model Campaign {
   leadPoolSnapshots          LeadPoolSnapshot[]
   qualificationRecords       LeadQualificationRecord[]
   sequenceEnrollments        SequenceEnrollment[]
+  outboundCompositionRuns    OutboundCompositionRun[]
   threads                    Thread[]
   repliesSla                 ReplySLARecord[]
   handoffs                   Handoff[]
@@ -944,6 +978,7 @@ model Account {
   client                 Client              @relation(fields: [clientId], references: [id], onDelete: Cascade)
   initialCampaign        Campaign?           @relation("CampaignInitialAccounts", fields: [initialCampaignId], references: [id], onDelete: SetNull)
   contacts               Contact[]
+  outboundCompositionRuns OutboundCompositionRun[]
   threads                Thread[]
   handoffs               Handoff[]
   accountCandidates      AccountCandidate[]
@@ -1558,6 +1593,7 @@ model Contact {
   client                       Client                 @relation(fields: [clientId], references: [id], onDelete: Cascade)
   qualificationRecords         LeadQualificationRecord[]
   sequenceEnrollments          SequenceEnrollment[]
+  outboundCompositionRuns      OutboundCompositionRun[]
   threads                      Thread[]
   handoffs                     Handoff[]
   suppressions                 SuppressionRecord[]
@@ -1616,6 +1652,7 @@ model SequenceEnrollment {
   contact                Contact                   @relation(fields: [contactId], references: [id], onDelete: Cascade)
   sendingIdentity        SendingIdentity           @relation(fields: [sendingIdentityId], references: [id], onDelete: Restrict)
   messages               Message[]
+  outboundCompositionRuns OutboundCompositionRun[]
 
   @@index([campaignId, status, nextSendAt])
   @@index([nextSendAt])
@@ -1662,6 +1699,8 @@ model Message {
   providerMessageId   String?         @unique
   timestamp           DateTime        @default(now())
   templateId          String?
+  renderedArtifactId  String?
+  compositionRunId    String?
   attachmentsPresent  Boolean         @default(false)
   rawPayloadReference String?
   wordCount           Int?
@@ -1675,9 +1714,71 @@ model Message {
   sequenceEnrollment  SequenceEnrollment? @relation(fields: [sequenceEnrollmentId], references: [id], onDelete: SetNull)
   sendingIdentity     SendingIdentity? @relation(fields: [sendingIdentityId], references: [id], onDelete: SetNull)
   template            Template?       @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  renderedArtifact    RenderedOutboundArtifact? @relation(fields: [renderedArtifactId], references: [id], onDelete: SetNull)
+  compositionRun      OutboundCompositionRun? @relation(fields: [compositionRunId], references: [id], onDelete: SetNull)
   reply               Reply?
 
   @@index([threadId, timestamp])
+}
+
+model OutboundCompositionRun {
+  id                   String                     @id @default(cuid())
+  campaignId           String
+  sequenceEnrollmentId String
+  contactId            String
+  accountId            String?
+  candidateSourceType  String?
+  stepNumber           Int
+  compositionMode      OutboundCompositionMode
+  status               OutboundCompositionRunStatus
+  templateId           String?
+  sequencePresetId     String?
+  offerProfileId       String?
+  clientProfileId      String?
+  promptVersion        String?
+  schemaVersion        String?
+  providerName         String?
+  providerModel        String?
+  fallbackReason       String?
+  factsHash            String?
+  completedAt          DateTime?
+  createdAt            DateTime                   @default(now())
+  updatedAt            DateTime                   @updatedAt
+
+  campaign             Campaign                   @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  sequenceEnrollment   SequenceEnrollment         @relation(fields: [sequenceEnrollmentId], references: [id], onDelete: Cascade)
+  contact              Contact                    @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  account              Account?                   @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  template             Template?                  @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  renderedArtifact     RenderedOutboundArtifact?
+  messages             Message[]
+
+  @@index([campaignId, createdAt])
+  @@index([sequenceEnrollmentId, stepNumber, createdAt])
+  @@index([status, createdAt])
+}
+
+model RenderedOutboundArtifact {
+  id                      String                       @id @default(cuid())
+  sourceRunId             String                       @unique
+  subjectRendered         String
+  bodyRendered            String
+  plainTextRendered       String?
+  personalizationRichness PersonalizationRichnessClass?
+  factUsageSummary        Json?
+  guardrailOutcome        String?
+  reviewRequired          Boolean                      @default(false)
+  compositionWarnings     Json?
+  tokenUsagePrompt        Int?
+  tokenUsageCompletion    Int?
+  latencyMs               Int?
+  createdAt               DateTime                     @default(now())
+  updatedAt               DateTime                     @updatedAt
+
+  sourceRun               OutboundCompositionRun       @relation(fields: [sourceRunId], references: [id], onDelete: Cascade)
+  messages                Message[]
+
+  @@index([createdAt])
 }
 
 model Reply {

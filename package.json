@@ -59,6 +59,7 @@
     "step51:campaign-economics-read-first-surface-smoke": "node scripts/step51-campaign-economics-read-first-surface-smoke.js",
     "step52:remaining-first-class-ui-integration-navigation-rbac-and-verification": "node scripts/step52-remaining-first-class-ui-integration-navigation-rbac-and-verification.js",
     "step52:aggregate-post47-51": "pnpm step47:client-profile-management-smoke && pnpm step48:templates-sequence-presets-admin-surfaces-smoke && pnpm step49:suppressions-surface-smoke && pnpm step50:campaign-complete-and-sequence-enrollment-operations-smoke && pnpm step51:campaign-economics-read-first-surface-smoke",
+    "step53:llm-outbound-outreach-composer-architecture-and-runtime-boundaries": "node scripts/step53-llm-outbound-outreach-composer-architecture-and-runtime-boundaries.js",
     "release:go-live-readiness": "pnpm step37:runtime-evidence-bundle",
     "typecheck": "turbo typecheck",
     "lint": "turbo lint",

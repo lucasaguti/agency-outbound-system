@@ -1,5 +1,6 @@
 export const QUEUE_NAMES = {
   SEND_SEQUENCE_STEP: "send-sequence-step",
+  OUTBOUND_COMPOSITION: "outbound-composition",
   INGESTION_LLM_ASSIST: "ingestion-llm-assist",
   CANDIDATE_RESEARCH: "candidate-research",
   PROCESS_EVENT_WEBHOOK: "process-event-webhook",
@@ -18,6 +19,7 @@ export const JOB_NAMES = {
   ENQUEUE_DAILY_SENDS: "enqueue-daily-sends",
   ENQUEUE_DUE_SEQUENCE_STEPS: "enqueue-due-sequence-steps",
   PROCESS_SEQUENCE_STEP: "process-sequence-step",
+  PROCESS_OUTBOUND_COMPOSITION: "process-outbound-composition",
   PROCESS_LLM_ASSIST_EXECUTION: "process-llm-assist-execution",
   RUN_DISCOVERY_RESEARCH: "run-discovery-research",
   RUN_SEED_GUIDED_RESEARCH: "run-seed-guided-research",
@@ -43,6 +45,55 @@ export interface ProcessLlmAssistExecutionJobData {
   enqueuedAt: string;
   correlationId: string;
   useFallback?: boolean;
+}
+
+export type OutboundCompositionMode =
+  | "DETERMINISTIC_TEMPLATE"
+  | "LLM_BOUNDED_PERSONALIZATION"
+  | "LLM_HIGH_PERSONALIZATION";
+
+export type OutboundCompositionRunStatus =
+  | "QUEUED"
+  | "CONTEXT_RESOLVED"
+  | "COMPOSED"
+  | "VALIDATED"
+  | "READY_TO_SEND"
+  | "FALLBACK_READY"
+  | "REVIEW_REQUIRED"
+  | "FAILED";
+
+export type PersonalizationRichnessClass = "R0_MINIMAL" | "R1_LIGHT" | "R2_STANDARD" | "R3_PREMIUM";
+
+export interface ProcessOutboundCompositionJobData {
+  sequenceEnrollmentId: string;
+  campaignId: string;
+  stepNumber: number;
+  mode: OutboundCompositionMode;
+  enqueuedAt: string;
+  correlationId?: string;
+}
+
+export interface RenderedOutboundArtifactView {
+  id: string;
+  sourceRunId: string;
+  subjectRendered: string;
+  bodyRendered: string;
+  plainTextRendered?: string | null;
+  personalizationRichness?: PersonalizationRichnessClass | null;
+  guardrailOutcome?: string | null;
+  reviewRequired: boolean;
+}
+
+export interface OutboundCompositionRunView {
+  id: string;
+  campaignId: string;
+  sequenceEnrollmentId: string;
+  contactId: string;
+  stepNumber: number;
+  compositionMode: OutboundCompositionMode;
+  status: OutboundCompositionRunStatus;
+  fallbackReason?: string | null;
+  renderedArtifactId?: string | null;
 }
 
 export type CandidateResearchRunMode = "DISCOVERY" | "SEED_GUIDED";

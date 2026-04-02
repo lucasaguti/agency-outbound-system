@@ -517,6 +517,12 @@ async function processSequenceStep(enrollmentId: string, correlationId?: string)
       }
     }));
 
+  const composition = await resolveCompositionArtifact({
+    enrollment,
+    stepNumber: nextStepNumber,
+    correlationId
+  });
+
   const message = await prisma.message.create({
     data: {
       threadId: thread.id,
@@ -524,8 +530,11 @@ async function processSequenceStep(enrollmentId: string, correlationId?: string)
       direction: MessageDirection.OUTBOUND,
       messageType: MessageType.AUTOMATED,
       sendingIdentityId: enrollment.sendingIdentityId,
-      subject: `Step ${nextStepNumber}`,
-      bodyRendered: `Queued automated message for step ${nextStepNumber}.`,
+      subject: composition.artifact.subjectRendered,
+      bodyRendered: composition.artifact.bodyRendered,
+      templateId: composition.run.templateId ?? undefined,
+      renderedArtifactId: composition.artifact.id,
+      compositionRunId: composition.run.id,
       status: MessageStatus.QUEUED
     }
   });
@@ -768,6 +777,125 @@ async function stopEnrollment(
   });
 
   await writeEvent(enrollmentId, action, { stoppedAt: new Date().toISOString() }, correlationId);
+}
+
+async function resolveCompositionArtifact(input: {
+  enrollment: Awaited<ReturnType<typeof prisma.sequenceEnrollment.findUnique>> & {
+    campaign: { templateSet: unknown; sequencePresetId: string; offerProfileId: string; clientProfileId: string };
+    contact: { id: string; firstName: string; accountId: string };
+  };
+  stepNumber: number;
+  correlationId?: string;
+}) {
+  const existing = await prisma.outboundCompositionRun.findFirst({
+    where: {
+      sequenceEnrollmentId: input.enrollment.id,
+      stepNumber: input.stepNumber
+    },
+    include: {
+      renderedArtifact: true
+    },
+    orderBy: [{ createdAt: "desc" }]
+  });
+
+  if (existing?.renderedArtifact) {
+    return {
+      run: existing,
+      artifact: existing.renderedArtifact,
+      reused: true
+    };
+  }
+
+  const primaryTemplateId = readPrimaryTemplateId(input.enrollment.campaign.templateSet);
+  const template = primaryTemplateId ? await prisma.template.findUnique({ where: { id: primaryTemplateId } }) : null;
+  const mode = "DETERMINISTIC_TEMPLATE" as const;
+  const subjectRendered = renderTokenTemplate(template?.subjectFramework || "step {{stepNumber}} for {{firstName}}", {
+    stepNumber: String(input.stepNumber),
+    firstName: input.enrollment.contact.firstName
+  });
+  const bodyRendered = renderTokenTemplate(
+    template?.bodyFramework || "Hi {{firstName}},\n\nQueued automated message for step {{stepNumber}}.",
+    {
+      stepNumber: String(input.stepNumber),
+      firstName: input.enrollment.contact.firstName
+    }
+  );
+
+  const reviewRequired = !subjectRendered.trim() || !bodyRendered.trim();
+  const created = await prisma.$transaction(async (tx) => {
+    const run = await tx.outboundCompositionRun.create({
+      data: {
+        campaignId: input.enrollment.campaignId,
+        sequenceEnrollmentId: input.enrollment.id,
+        contactId: input.enrollment.contactId,
+        accountId: input.enrollment.contact.accountId,
+        stepNumber: input.stepNumber,
+        compositionMode: mode,
+        status: reviewRequired ? "REVIEW_REQUIRED" : "READY_TO_SEND",
+        templateId: template?.id ?? null,
+        sequencePresetId: input.enrollment.campaign.sequencePresetId,
+        offerProfileId: input.enrollment.campaign.offerProfileId,
+        clientProfileId: input.enrollment.campaign.clientProfileId,
+        fallbackReason: "worker_deterministic_template",
+        completedAt: new Date()
+      }
+    });
+
+    const artifact = await tx.renderedOutboundArtifact.create({
+      data: {
+        sourceRunId: run.id,
+        subjectRendered,
+        bodyRendered,
+        plainTextRendered: bodyRendered,
+        personalizationRichness: "R1_LIGHT",
+        guardrailOutcome: reviewRequired ? "BLOCKED" : "PASS",
+        reviewRequired,
+        compositionWarnings: reviewRequired ? ["empty_rendered_output"] : [],
+        factUsageSummary: {
+          firstName: input.enrollment.contact.firstName,
+          correlationId: input.correlationId ?? null
+        } as Prisma.InputJsonValue
+      }
+    });
+
+    return { run, artifact };
+  });
+
+  await writeEvent(
+    input.enrollment.id,
+    "composition_artifact_ready",
+    {
+      runId: created.run.id,
+      renderedArtifactId: created.artifact.id,
+      stepNumber: input.stepNumber,
+      reviewRequired
+    },
+    input.correlationId
+  );
+
+  return {
+    ...created,
+    reused: false
+  };
+}
+
+function readPrimaryTemplateId(templateSet: unknown): string | null {
+  if (typeof templateSet !== "object" || templateSet === null) {
+    return null;
+  }
+  const list = (templateSet as Record<string, unknown>).primaryTemplateIds;
+  if (!Array.isArray(list)) {
+    return null;
+  }
+  const first = list.find((value) => typeof value === "string" && value.trim().length > 0);
+  return typeof first === "string" ? first : null;
+}
+
+function renderTokenTemplate(template: string, values: Record<string, string>): string {
+  return template.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_match, token: string) => {
+    const key = token.trim();
+    return values[key] ?? "";
+  });
 }
 
 async function writeEvent(
