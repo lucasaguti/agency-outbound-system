@@ -71,6 +71,9 @@ export const appEnvSchema = z.object({
     LLM_EXECUTION_SYNC_BUDGET_MS: z.coerce.number().int().min(1000).max(120000).default(5000),
     LLM_EXECUTION_INTERNAL_TOKEN: z.string().min(1).default("dev-llm-worker-token"),
 
+    OUTBOUND_COMPOSITION_INTERNAL_TOKEN: z.string().min(1).default("dev-outbound-composition-worker-token"),
+    OUTBOUND_COMPOSITION_QUEUE_ENABLED: booleanFromString.default(false),
+
     WEEKLY_REPORT_INTERNAL_TOKEN: z.string().min(1).default("dev-weekly-report-worker-token"),
     WEEKLY_REPORT_STALE_THRESHOLD_HOURS: z.coerce.number().int().min(24).max(24 * 30).default(196),
     PREFLIGHT_STALE_THRESHOLD_HOURS: z.coerce.number().int().min(1).max(24 * 30).default(24),

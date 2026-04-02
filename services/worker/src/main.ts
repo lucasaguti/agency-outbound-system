@@ -9,6 +9,7 @@ import {
   parseStepDefinitions,
   resolveWaitDaysForStep,
   type ProcessLlmAssistExecutionJobData,
+  type ProcessOutboundCompositionJobData,
   type ProcessSequenceStepJobData
 } from "@repo/contracts";
 import {
@@ -27,13 +28,26 @@ import {
   ThreadStatus,
   prisma
 } from "@repo/db";
-import { Queue, Worker } from "bullmq";
+import { Queue, QueueEvents, Worker } from "bullmq";
 
 const env = loadAppEnv();
 assertCriticalEnv("worker", env);
 const weeklyReportInternalToken =
   process.env.WEEKLY_REPORT_INTERNAL_TOKEN?.trim() || "dev-weekly-report-worker-token";
 const WEEKLY_REPORT_PROCESS_JOB_NAME = "process-weekly-report-generation";
+const outboundCompositionInternalToken =
+  process.env.OUTBOUND_COMPOSITION_INTERNAL_TOKEN?.trim() || "dev-outbound-composition-worker-token";
+const outboundCompositionQueueEnabled =
+  ["1", "true", "yes", "on"].includes((process.env.OUTBOUND_COMPOSITION_QUEUE_ENABLED || "").toLowerCase());
+
+type ComposeSequenceStepJobData = {
+  sequenceEnrollmentId: string;
+  campaignId: string;
+  stepNumber: number;
+  enqueuedAt: string;
+  correlationId?: string;
+  forceRerun?: boolean;
+};
 
 function log(event: string, payload: Record<string, unknown> = {}) {
   // eslint-disable-next-line no-console
@@ -85,6 +99,20 @@ const candidateResearchQueue = new Queue<CandidateResearchJobData>(QUEUE_NAMES.C
     removeOnFail: 500
   }
 });
+
+const outboundCompositionQueue = new Queue<ComposeSequenceStepJobData>(QUEUE_NAMES.OUTBOUND_COMPOSITION, {
+  connection,
+  defaultJobOptions: {
+    attempts: 2,
+    backoff: {
+      type: "exponential",
+      delay: 3_000
+    },
+    removeOnComplete: 200,
+    removeOnFail: 500
+  }
+});
+const outboundCompositionQueueEvents = new QueueEvents(QUEUE_NAMES.OUTBOUND_COMPOSITION, { connection });
 
 type EnqueueWeeklyReportsJobData = {
   triggeredAt: string;
@@ -231,6 +259,38 @@ const workers = [
     { connection, concurrency: 2 }
   ),
   new Worker(
+    QUEUE_NAMES.OUTBOUND_COMPOSITION,
+    async (job) => {
+      if (job.name !== JOB_NAMES.COMPOSE_SEQUENCE_STEP) {
+        log("job_unhandled", {
+          queue: QUEUE_NAMES.OUTBOUND_COMPOSITION,
+          jobName: job.name,
+          jobId: job.id ?? null
+        });
+        return null;
+      }
+
+      const data = job.data as ComposeSequenceStepJobData;
+      const composition = await processOutboundCompositionJob({
+        sequenceEnrollmentId: data.sequenceEnrollmentId,
+        campaignId: data.campaignId,
+        stepNumber: data.stepNumber,
+        mode: "DETERMINISTIC_TEMPLATE",
+        enqueuedAt: data.enqueuedAt,
+        correlationId: data.correlationId,
+        forceRerun: data.forceRerun
+      });
+
+      return {
+        runId: composition.run.id,
+        renderedArtifactId: composition.artifact.id,
+        compositionMode: composition.run.compositionMode,
+        reused: composition.reused
+      };
+    },
+    { connection }
+  ),
+  new Worker(
     QUEUE_NAMES.GENERATE_WEEKLY_REPORT,
     async (job) => {
       if (job.name === JOB_NAMES.ENQUEUE_WEEKLY_REPORTS) {
@@ -305,6 +365,7 @@ const workers = [
         queueName !== QUEUE_NAMES.SEND_SEQUENCE_STEP &&
         queueName !== QUEUE_NAMES.INGESTION_LLM_ASSIST &&
         queueName !== QUEUE_NAMES.CANDIDATE_RESEARCH &&
+        queueName !== QUEUE_NAMES.OUTBOUND_COMPOSITION &&
         queueName !== QUEUE_NAMES.GENERATE_WEEKLY_REPORT
     )
     .map(
@@ -569,6 +630,19 @@ async function processSequenceStep(enrollmentId: string, correlationId?: string)
     return;
   }
 
+  await writeEvent(
+    enrollment.id,
+    "composition_send_metadata",
+    {
+      messageId: message.id,
+      compositionRunId: composition.run.id,
+      renderedArtifactId: composition.artifact.id,
+      compositionMode: composition.run.compositionMode,
+      reusedArtifact: composition.reused
+    },
+    correlationId
+  );
+
   const stepDefinitions = parseStepDefinitions(enrollment.campaign.sequencePreset.stepDefinitions);
   const waitDays = resolveWaitDaysForStep(stepDefinitions, nextStepNumber);
   const from = new Date(Date.now() + waitDays * 24 * 60 * 60 * 1000);
@@ -628,6 +702,53 @@ async function processLlmAssistExecution(data: ProcessLlmAssistExecutionJobData)
     candidateType: data.candidateType,
     candidateId: data.candidateId
   });
+}
+
+async function processOutboundCompositionJob(data: ProcessOutboundCompositionJobData) {
+  const url = `${env.NEXT_PUBLIC_API_BASE_URL}/outbound-composition/process`;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-outbound-composition-token": outboundCompositionInternalToken,
+      "x-client-request-id": data.correlationId ?? randomUUID()
+    },
+    body: JSON.stringify({
+      sequenceEnrollmentId: data.sequenceEnrollmentId,
+      stepNumber: data.stepNumber,
+      forceRerun: data.forceRerun
+    })
+  });
+
+  if (!response.ok) {
+    const raw = await response.text().catch(() => "");
+    const summary = raw.slice(0, 400);
+    throw new Error(`outbound_composition_http_${response.status}:${summary || "empty"}`);
+  }
+
+  const parsed = (await response.json().catch(() => null)) as {
+    run?: Record<string, unknown>;
+    artifact?: Record<string, unknown>;
+    reused?: boolean;
+  } | null;
+
+  if (!parsed?.run || !parsed?.artifact) {
+    throw new Error("outbound_composition_invalid_payload");
+  }
+
+  return {
+    run: parsed.run as {
+      id: string;
+      compositionMode: string;
+      templateId?: string | null;
+    },
+    artifact: parsed.artifact as {
+      id: string;
+      subjectRendered: string;
+      bodyRendered: string;
+    },
+    reused: parsed.reused === true
+  };
 }
 
 async function processCandidateResearchJob(data: CandidateResearchJobData): Promise<void> {
@@ -787,115 +908,79 @@ async function resolveCompositionArtifact(input: {
   stepNumber: number;
   correlationId?: string;
 }) {
-  const existing = await prisma.outboundCompositionRun.findFirst({
-    where: {
-      sequenceEnrollmentId: input.enrollment.id,
-      stepNumber: input.stepNumber
-    },
-    include: {
-      renderedArtifact: true
-    },
-    orderBy: [{ createdAt: "desc" }]
-  });
+  if (outboundCompositionQueueEnabled) {
+    const queued = await outboundCompositionQueue.add(
+      JOB_NAMES.COMPOSE_SEQUENCE_STEP,
+      {
+        sequenceEnrollmentId: input.enrollment.id,
+        campaignId: input.enrollment.campaignId,
+        stepNumber: input.stepNumber,
+        enqueuedAt: new Date().toISOString(),
+        correlationId: input.correlationId
+      },
+      {
+        jobId: `${input.enrollment.id}:${input.stepNumber}`
+      }
+    );
 
-  if (existing?.renderedArtifact) {
+    const waited = (await queued.waitUntilFinished(outboundCompositionQueueEvents, 120_000)) as {
+      runId: string;
+      renderedArtifactId: string;
+      compositionMode: string;
+      reused: boolean;
+    };
+
+    const hydrated = await prisma.outboundCompositionRun.findUnique({
+      where: { id: waited.runId },
+      include: { renderedArtifact: true }
+    });
+
+    if (!hydrated?.renderedArtifact) {
+      throw new Error("outbound_composition_hydration_failed");
+    }
+
     return {
-      run: existing,
-      artifact: existing.renderedArtifact,
-      reused: true
+      run: hydrated,
+      artifact: hydrated.renderedArtifact,
+      reused: waited.reused
     };
   }
 
-  const primaryTemplateId = readPrimaryTemplateId(input.enrollment.campaign.templateSet);
-  const template = primaryTemplateId ? await prisma.template.findUnique({ where: { id: primaryTemplateId } }) : null;
-  const mode = "DETERMINISTIC_TEMPLATE" as const;
-  const subjectRendered = renderTokenTemplate(template?.subjectFramework || "step {{stepNumber}} for {{firstName}}", {
-    stepNumber: String(input.stepNumber),
-    firstName: input.enrollment.contact.firstName
-  });
-  const bodyRendered = renderTokenTemplate(
-    template?.bodyFramework || "Hi {{firstName}},\n\nQueued automated message for step {{stepNumber}}.",
-    {
-      stepNumber: String(input.stepNumber),
-      firstName: input.enrollment.contact.firstName
-    }
-  );
-
-  const reviewRequired = !subjectRendered.trim() || !bodyRendered.trim();
-  const created = await prisma.$transaction(async (tx) => {
-    const run = await tx.outboundCompositionRun.create({
-      data: {
-        campaignId: input.enrollment.campaignId,
-        sequenceEnrollmentId: input.enrollment.id,
-        contactId: input.enrollment.contactId,
-        accountId: input.enrollment.contact.accountId,
-        stepNumber: input.stepNumber,
-        compositionMode: mode,
-        status: reviewRequired ? "REVIEW_REQUIRED" : "READY_TO_SEND",
-        templateId: template?.id ?? null,
-        sequencePresetId: input.enrollment.campaign.sequencePresetId,
-        offerProfileId: input.enrollment.campaign.offerProfileId,
-        clientProfileId: input.enrollment.campaign.clientProfileId,
-        fallbackReason: "worker_deterministic_template",
-        completedAt: new Date()
-      }
-    });
-
-    const artifact = await tx.renderedOutboundArtifact.create({
-      data: {
-        sourceRunId: run.id,
-        subjectRendered,
-        bodyRendered,
-        plainTextRendered: bodyRendered,
-        personalizationRichness: "R1_LIGHT",
-        guardrailOutcome: reviewRequired ? "BLOCKED" : "PASS",
-        reviewRequired,
-        compositionWarnings: reviewRequired ? ["empty_rendered_output"] : [],
-        factUsageSummary: {
-          firstName: input.enrollment.contact.firstName,
-          correlationId: input.correlationId ?? null
-        } as Prisma.InputJsonValue
-      }
-    });
-
-    return { run, artifact };
+  const composed = await processOutboundCompositionJob({
+    sequenceEnrollmentId: input.enrollment.id,
+    campaignId: input.enrollment.campaignId,
+    stepNumber: input.stepNumber,
+    mode: "DETERMINISTIC_TEMPLATE",
+    enqueuedAt: new Date().toISOString(),
+    correlationId: input.correlationId
   });
 
   await writeEvent(
     input.enrollment.id,
     "composition_artifact_ready",
     {
-      runId: created.run.id,
-      renderedArtifactId: created.artifact.id,
+      runId: composed.run.id,
+      renderedArtifactId: composed.artifact.id,
       stepNumber: input.stepNumber,
-      reviewRequired
+      reused: composed.reused
     },
     input.correlationId
   );
 
-  return {
-    ...created,
-    reused: false
-  };
-}
-
-function readPrimaryTemplateId(templateSet: unknown): string | null {
-  if (typeof templateSet !== "object" || templateSet === null) {
-    return null;
-  }
-  const list = (templateSet as Record<string, unknown>).primaryTemplateIds;
-  if (!Array.isArray(list)) {
-    return null;
-  }
-  const first = list.find((value) => typeof value === "string" && value.trim().length > 0);
-  return typeof first === "string" ? first : null;
-}
-
-function renderTokenTemplate(template: string, values: Record<string, string>): string {
-  return template.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_match, token: string) => {
-    const key = token.trim();
-    return values[key] ?? "";
+  const hydrated = await prisma.outboundCompositionRun.findUnique({
+    where: { id: composed.run.id },
+    include: { renderedArtifact: true }
   });
+
+  if (!hydrated?.renderedArtifact) {
+    throw new Error("outbound_composition_hydration_failed");
+  }
+
+  return {
+    run: hydrated,
+    artifact: hydrated.renderedArtifact,
+    reused: composed.reused
+  };
 }
 
 async function writeEvent(

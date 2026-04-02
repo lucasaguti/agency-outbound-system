@@ -20,6 +20,7 @@ export const JOB_NAMES = {
   ENQUEUE_DUE_SEQUENCE_STEPS: "enqueue-due-sequence-steps",
   PROCESS_SEQUENCE_STEP: "process-sequence-step",
   PROCESS_OUTBOUND_COMPOSITION: "process-outbound-composition",
+  COMPOSE_SEQUENCE_STEP: "compose-sequence-step",
   PROCESS_LLM_ASSIST_EXECUTION: "process-llm-assist-execution",
   RUN_DISCOVERY_RESEARCH: "run-discovery-research",
   RUN_SEED_GUIDED_RESEARCH: "run-seed-guided-research",
@@ -69,8 +70,28 @@ export interface ProcessOutboundCompositionJobData {
   campaignId: string;
   stepNumber: number;
   mode: OutboundCompositionMode;
+  compositionFingerprint?: string;
   enqueuedAt: string;
   correlationId?: string;
+  forceRerun?: boolean;
+}
+
+export interface ComposeSequenceStepJobData {
+  sequenceEnrollmentId: string;
+  campaignId: string;
+  stepNumber: number;
+  enqueuedAt: string;
+  correlationId?: string;
+  forceRerun?: boolean;
+}
+
+export interface OutboundComposerOutput {
+  subjectRendered: string;
+  bodyRendered: string;
+  personalizationSummary: string | null;
+  factsUsed: string[];
+  warnings: string[];
+  confidence: number;
 }
 
 export interface RenderedOutboundArtifactView {
@@ -93,6 +114,7 @@ export interface OutboundCompositionRunView {
   compositionMode: OutboundCompositionMode;
   status: OutboundCompositionRunStatus;
   fallbackReason?: string | null;
+  factsHash?: string | null;
   renderedArtifactId?: string | null;
 }
 

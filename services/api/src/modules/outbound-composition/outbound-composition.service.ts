@@ -4,14 +4,12 @@ import type { TenantRequestContext } from "../../common/types/request-context.ty
 import { CandidateCompositionService } from "./candidate-composition.service";
 import { CompositionArtifactService } from "./composition-artifact.service";
 import { CompositionContextResolverService } from "./composition-context-resolver.service";
-import { CompositionSafeguardService } from "./composition-safeguard.service";
 
 @Injectable()
 export class OutboundCompositionService {
   constructor(
     private readonly contextResolver: CompositionContextResolverService,
     private readonly candidateComposition: CandidateCompositionService,
-    private readonly safeguardService: CompositionSafeguardService,
     private readonly artifactService: CompositionArtifactService
   ) {}
 
@@ -48,56 +46,43 @@ export class OutboundCompositionService {
   }
 
   async ensureArtifactForEnrollmentStep(
-    input: { sequenceEnrollmentId: string; stepNumber: number },
+    input: { sequenceEnrollmentId: string; stepNumber: number; forceRerun?: boolean },
     context: TenantRequestContext
   ) {
     const envelope = await this.getContextEnvelope(input, context);
-
-    const composed = this.candidateComposition.compose({
-      firstName: this.readString(envelope.candidateContext.canonicalContact, "firstName", "there"),
-      accountName: this.readString(envelope.candidateContext.canonicalAccount, "accountName", "your team"),
-      stepNumber: envelope.systemContext.stepNumber,
-      subjectFramework: envelope.stepContext.selectedTemplateFramework?.subjectFramework,
-      bodyFramework: envelope.stepContext.selectedTemplateFramework?.bodyFramework
-    });
-
-    const safeguards = this.safeguardService.validate(composed);
-
-    const saved = await this.artifactService.ensureArtifactForStep({
-      campaignId: envelope.campaignContext.campaignId,
-      sequenceEnrollmentId: input.sequenceEnrollmentId,
-      contactId: envelope.candidateContext.contactId,
-      accountId: envelope.candidateContext.accountId,
-      stepNumber: envelope.systemContext.stepNumber,
-      mode: envelope.systemContext.compositionMode,
-      templateId: envelope.stepContext.selectedTemplateId,
-      sequencePresetId: envelope.stepContext.sequencePresetId,
-      offerProfileId: envelope.campaignContext.offerProfileId,
-      clientProfileId: envelope.campaignContext.clientProfileId,
-      fallbackReason:
-        envelope.stepContext.resolutionSource === "unresolved"
-          ? "template_resolution_unresolved"
-          : envelope.stepContext.resolutionSource,
-      subjectRendered: composed.subjectRendered,
-      bodyRendered: composed.bodyRendered,
-      plainTextRendered: composed.bodyRendered,
-      personalizationRichness: envelope.candidateContext.personalizationRichness,
-      guardrailOutcome: safeguards.guardrailOutcome,
-      reviewRequired: safeguards.reviewRequired,
-      compositionWarnings: safeguards.compositionWarnings,
-      factUsageSummary: {
-        verifiedFactCount: envelope.candidateContext.verifiedFacts.length,
-        inferredFactCount: envelope.candidateContext.inferredFacts.length,
-        missingFacts: envelope.candidateContext.missingFacts,
-        evidenceRefsCount: envelope.candidateContext.evidenceRefs.length,
-        templateResolutionSource: envelope.stepContext.resolutionSource
-      }
-    });
+    const saved = await this.composeFromEnvelope(input, envelope);
 
     return {
       ...saved,
       envelope
     };
+  }
+
+  async ensureArtifactForEnrollmentStepWorker(input: {
+    sequenceEnrollmentId: string;
+    stepNumber: number;
+    forceRerun?: boolean;
+  }) {
+    const envelope = await this.contextResolver.resolveEnrollmentStepContext(input.sequenceEnrollmentId, input.stepNumber);
+    const saved = await this.composeFromEnvelope(input, envelope);
+
+    return {
+      ...saved,
+      envelope
+    };
+  }
+
+  private composeFromEnvelope(
+    input: { sequenceEnrollmentId: string; stepNumber: number; forceRerun?: boolean },
+    envelope: Awaited<ReturnType<CompositionContextResolverService["resolveEnrollmentStepContext"]>>
+  ) {
+    return this.candidateComposition.composeForEnrollmentStep({
+      sequenceEnrollmentId: input.sequenceEnrollmentId,
+      campaignId: envelope.campaignContext.campaignId,
+      stepNumber: envelope.systemContext.stepNumber,
+      envelope,
+      forceRerun: input.forceRerun
+    });
   }
 
   private async assertCampaignReadable(campaignId: string, context: TenantRequestContext) {
@@ -122,14 +107,5 @@ export class OutboundCompositionService {
     }
   }
 
-  private readString(value: unknown, key: string, fallback: string): string {
-    if (typeof value === "object" && value !== null) {
-      const read = (value as Record<string, unknown>)[key];
-      if (typeof read === "string" && read.trim().length > 0) {
-        return read;
-      }
-    }
-    return fallback;
-  }
 }
 

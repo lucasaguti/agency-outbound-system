@@ -5,8 +5,11 @@ import { CompositionFactAssemblerService } from "./composition-fact-assembler.se
 import { CompositionContextResolverService } from "./composition-context-resolver.service";
 import { CompositionPolicyService } from "./composition-policy.service";
 import { CompositionSafeguardService } from "./composition-safeguard.service";
+import { DeterministicTemplateComposer } from "./deterministic-template-composer.service";
+import { LlmOutboundComposer } from "./llm-outbound-composer.service";
 import { OutboundCompositionController } from "./outbound-composition.controller";
 import { OutboundCompositionService } from "./outbound-composition.service";
+import { RenderedArtifactValidator } from "./rendered-artifact-validator.service";
 import { TemplateResolutionService } from "./template-resolution.service";
 
 @Module({
@@ -17,6 +20,9 @@ import { TemplateResolutionService } from "./template-resolution.service";
     CompositionFactAssemblerService,
     TemplateResolutionService,
     CandidateCompositionService,
+    DeterministicTemplateComposer,
+    LlmOutboundComposer,
+    RenderedArtifactValidator,
     CompositionSafeguardService,
     CompositionArtifactService,
     CompositionPolicyService

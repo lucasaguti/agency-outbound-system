@@ -1,5 +1,7 @@
-import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, Headers, Param, Post, Query, UnauthorizedException } from "@nestjs/common";
+import { loadAppEnv } from "@repo/config";
 import { PrincipalTypes } from "../../common/decorators/principal-types.decorator";
+import { Public } from "../../common/decorators/public.decorator";
 import { RequestContext } from "../../common/decorators/request-context.decorator";
 import { TenantScoped } from "../../common/decorators/tenant-scoped.decorator";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
@@ -9,6 +11,12 @@ import { OutboundCompositionService } from "./outbound-composition.service";
 @PrincipalTypes("operator", "client")
 @Controller("outbound-composition")
 export class OutboundCompositionController {
+  private readonly env = loadAppEnv();
+  private readonly outboundCompositionToken =
+    process.env.OUTBOUND_COMPOSITION_INTERNAL_TOKEN ||
+    (this.env as Record<string, unknown>).OUTBOUND_COMPOSITION_INTERNAL_TOKEN ||
+    "dev-outbound-composition-worker-token";
+
   constructor(private readonly outboundCompositionService: OutboundCompositionService) {}
 
   @Get("runs")
@@ -28,6 +36,23 @@ export class OutboundCompositionController {
     );
   }
 
+  @Public()
+  @Post("process")
+  processForWorker(
+    @Body() body: { sequenceEnrollmentId?: string; stepNumber?: number; forceRerun?: boolean },
+    @Headers("x-outbound-composition-token") compositionToken?: string
+  ) {
+    if (!compositionToken || compositionToken !== this.outboundCompositionToken) {
+      throw new UnauthorizedException("invalid_outbound_composition_token");
+    }
+
+    return this.outboundCompositionService.ensureArtifactForEnrollmentStepWorker({
+      sequenceEnrollmentId: String(body.sequenceEnrollmentId ?? ""),
+      stepNumber: Number(body.stepNumber ?? 0),
+      forceRerun: Boolean(body.forceRerun)
+    });
+  }
+
   @Get("runs/:runId")
   getRun(@Param("runId") runId: string, @RequestContext() context: TenantRequestContext) {
     return this.outboundCompositionService.getRun(runId, context);
@@ -35,13 +60,14 @@ export class OutboundCompositionController {
 
   @Post("compose")
   composeForEnrollmentStep(
-    @Body() body: { sequenceEnrollmentId?: string; stepNumber?: number },
+    @Body() body: { sequenceEnrollmentId?: string; stepNumber?: number; forceRerun?: boolean },
     @RequestContext() context: TenantRequestContext
   ) {
     return this.outboundCompositionService.ensureArtifactForEnrollmentStep(
       {
         sequenceEnrollmentId: String(body.sequenceEnrollmentId ?? ""),
-        stepNumber: Number(body.stepNumber ?? 0)
+        stepNumber: Number(body.stepNumber ?? 0),
+        forceRerun: Boolean(body.forceRerun)
       },
       context
     );

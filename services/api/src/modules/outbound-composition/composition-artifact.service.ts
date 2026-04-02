@@ -9,6 +9,33 @@ type PersonalizationRichnessClass = "R0_MINIMAL" | "R1_LIGHT" | "R2_STANDARD" | 
 
 @Injectable()
 export class CompositionArtifactService {
+  async findReusableArtifactByFingerprint(input: { sequenceEnrollmentId: string; stepNumber: number; factsHash: string }) {
+    const run = await prisma.outboundCompositionRun.findFirst({
+      where: {
+        sequenceEnrollmentId: input.sequenceEnrollmentId,
+        stepNumber: input.stepNumber,
+        factsHash: input.factsHash,
+        status: {
+          in: ["READY_TO_SEND", "FALLBACK_READY"]
+        }
+      },
+      include: {
+        renderedArtifact: true
+      },
+      orderBy: [{ createdAt: "desc" }]
+    });
+
+    if (!run?.renderedArtifact) {
+      return null;
+    }
+
+    return {
+      run,
+      artifact: run.renderedArtifact,
+      reused: true
+    };
+  }
+
   async listRuns(input: { campaignId?: string; sequenceEnrollmentId?: string; limit?: number }) {
     return prisma.outboundCompositionRun.findMany({
       where: {
@@ -56,6 +83,11 @@ export class CompositionArtifactService {
     offerProfileId?: string | null;
     clientProfileId?: string | null;
     fallbackReason?: string | null;
+    factsHash?: string | null;
+    promptVersion?: string | null;
+    schemaVersion?: string | null;
+    providerName?: string | null;
+    providerModel?: string | null;
     subjectRendered: string;
     bodyRendered: string;
     plainTextRendered?: string | null;
@@ -68,7 +100,15 @@ export class CompositionArtifactService {
     const existing = await prisma.outboundCompositionRun.findFirst({
       where: {
         sequenceEnrollmentId: input.sequenceEnrollmentId,
-        stepNumber: input.stepNumber
+        stepNumber: input.stepNumber,
+        ...(input.factsHash
+          ? {
+              factsHash: input.factsHash,
+              status: {
+                in: ["READY_TO_SEND", "FALLBACK_READY"]
+              }
+            }
+          : {})
       },
       include: {
         renderedArtifact: true
@@ -95,12 +135,19 @@ export class CompositionArtifactService {
           compositionMode: input.mode,
           status: input.reviewRequired
             ? "REVIEW_REQUIRED"
-            : "READY_TO_SEND",
+            : input.fallbackReason
+              ? "FALLBACK_READY"
+              : "READY_TO_SEND",
           templateId: input.templateId ?? null,
           sequencePresetId: input.sequencePresetId ?? null,
           offerProfileId: input.offerProfileId ?? null,
           clientProfileId: input.clientProfileId ?? null,
+          promptVersion: input.promptVersion ?? null,
+          schemaVersion: input.schemaVersion ?? null,
+          providerName: input.providerName ?? null,
+          providerModel: input.providerModel ?? null,
           fallbackReason: input.fallbackReason ?? null,
+          factsHash: input.factsHash ?? null,
           completedAt: new Date()
         }
       });
