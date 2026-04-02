@@ -255,6 +255,13 @@ export function ClientDetailScreen({ clientId }: { clientId: string }) {
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                 <Link href="/admin/campaigns/new">Create campaign</Link>
                 <Link href="/admin/campaigns">View campaigns</Link>
+                {recentCampaign.id ? (
+                  <>
+                    <Link href={`/admin/campaigns/${encodeURIComponent(asString(recentCampaign.id, ""))}`}>Open most recent campaign</Link>
+                    <Link href={`/admin/sequence-enrollments?campaignId=${encodeURIComponent(asString(recentCampaign.id, ""))}`}>View enrollments</Link>
+                    <Link href={`/admin/campaigns/${encodeURIComponent(asString(recentCampaign.id, ""))}/economics`}>View economics</Link>
+                  </>
+                ) : null}
               </div>
             </article>
           </article>

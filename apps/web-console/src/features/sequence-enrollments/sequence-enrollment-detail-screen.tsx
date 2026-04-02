@@ -111,6 +111,11 @@ export function SequenceEnrollmentDetailScreen({
             <div>Contact timezone: {asString(contact.timezone, "n/a")}</div>
             <div>Sending identity: {asString(sendingIdentity.fromEmail, asString(record.sendingIdentityId, "n/a"))}</div>
             <div>Sending identity status: {asString(sendingIdentity.status, "n/a")}</div>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <Link href={`/admin/campaigns/${encodeURIComponent(asString(record.campaignId, ""))}`}>Open campaign detail</Link>
+              <Link href={`/admin/campaigns/${encodeURIComponent(asString(record.campaignId, ""))}/economics`}>Open campaign economics</Link>
+              <Link href={`/admin/suppressions?campaignId=${encodeURIComponent(asString(record.campaignId, ""))}&contactId=${encodeURIComponent(asString(record.contactId, ""))}`}>Open suppressions for campaign/contact</Link>
+            </div>
           </article>
 
           <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>

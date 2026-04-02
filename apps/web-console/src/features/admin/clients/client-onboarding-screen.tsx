@@ -27,7 +27,7 @@ function stepTone(status: string): { border: string; background: string } {
 
 function hrefForStep(key: string): string {
   if (key === "CLIENT_RECORD") return "/admin/clients";
-  if (key === "CLIENT_PROFILE") return "/admin/campaigns/new";
+  if (key === "CLIENT_PROFILE") return "/admin/client-profiles";
   if (key === "SENDING_IDENTITY") return "/admin/sending-identities";
   if (key === "QUALIFICATION_MAPPING") return "/admin/qualification";
   return "/admin/campaigns";
@@ -261,6 +261,13 @@ export function ClientOnboardingScreen({ clientId }: { clientId: string }) {
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <Link href="/admin/campaigns/new">Create campaign</Link>
                 <Link href="/admin/campaigns">View campaigns</Link>
+                {mostRecentCampaign.id ? (
+                  <>
+                    <Link href={`/admin/campaigns/${encodeURIComponent(asString(mostRecentCampaign.id, ""))}`}>Open most recent campaign</Link>
+                    <Link href={`/admin/sequence-enrollments?campaignId=${encodeURIComponent(asString(mostRecentCampaign.id, ""))}`}>View enrollments</Link>
+                    <Link href={`/admin/campaigns/${encodeURIComponent(asString(mostRecentCampaign.id, ""))}/economics`}>View economics</Link>
+                  </>
+                ) : null}
               </div>
             </article>
           </article>

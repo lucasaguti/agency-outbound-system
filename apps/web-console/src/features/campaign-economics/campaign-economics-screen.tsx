@@ -89,6 +89,10 @@ export function CampaignEconomicsScreen({ campaignId, basePath }: { campaignId: 
         <small>
           campaignId: {campaignId} · <Link href={`/admin/campaigns/${encodeURIComponent(campaignId)}`}>Back to campaign detail</Link>
         </small>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <Link href={`/admin/sequence-enrollments?campaignId=${encodeURIComponent(campaignId)}`}>View sequence enrollments</Link>
+          <Link href={`/admin/suppressions?campaignId=${encodeURIComponent(campaignId)}`}>View campaign suppressions</Link>
+        </div>
       </header>
 
       <MutationStatus error={error} notice={notice} onRetry={() => void load()} guidance={guidance} evidence={evidence} />

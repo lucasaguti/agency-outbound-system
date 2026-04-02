@@ -45,6 +45,9 @@ export default function AdminSurfacePage() {
             <div style={{ display: "grid", gap: 6 }}>
               <Link href="/admin/campaigns">Open campaigns</Link>
               <Link href="/admin/sequence-enrollments">Open sequence enrollments</Link>
+              <small>
+                Campaign economics is linked from campaign detail and onboarding runtime context.
+              </small>
             </div>
           </article>
 
