@@ -13,6 +13,11 @@ import { useApi } from "@/providers/api-provider";
 
 type CampaignRecord = Record<string, unknown>;
 type LaunchCheckRecord = Record<string, unknown>;
+type CompositionRunRecord = Record<string, unknown>;
+
+function asBoolean(value: unknown, fallback = false): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
 
 export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
   const api = useApi();
@@ -25,6 +30,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
   const [copyReviews, setCopyReviews] = useState<CampaignRecord[]>([]);
   const [economicsSnapshots, setEconomicsSnapshots] = useState<CampaignEconomicsSnapshotRecord[]>([]);
   const [lastLaunchChecks, setLastLaunchChecks] = useState<LaunchCheckRecord | null>(null);
+  const [compositionRuns, setCompositionRuns] = useState<CompositionRunRecord[]>([]);
 
   const [campaignName, setCampaignName] = useState("");
   const [icpSummary, setIcpSummary] = useState("");
@@ -48,10 +54,13 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
     setLoading(true);
     setError(null);
     try {
-      const [detail, window, reviews] = await Promise.all([
+      const [detail, window, reviews, runs] = await Promise.all([
         campaignsApi.get(campaignId),
         campaignsApi.getEvaluationWindow(campaignId).catch(() => null),
-        campaignsApi.listCopyReviews(campaignId)
+        campaignsApi.listCopyReviews(campaignId),
+        api<CompositionRunRecord[]>(
+          `/outbound-composition/runs?campaignId=${encodeURIComponent(campaignId)}&limit=10`
+        ).catch(() => [])
       ]);
 
       const economics = await economicsApi.listByCampaign(campaignId, 5).catch(() => []);
@@ -59,6 +68,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
       setCampaign(detail);
       setEvaluationWindow(window as CampaignRecord | null);
       setCopyReviews(reviews);
+      setCompositionRuns(asArray(runs));
       setEconomicsSnapshots(economics);
       setCampaignName(asString(detail.campaignName, ""));
       setIcpSummary(asString(detail.icpSummary, ""));
@@ -79,7 +89,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
     } finally {
       setLoading(false);
     }
-  }, [campaignId, campaignsApi, economicsApi, observabilityApi]);
+  }, [api, campaignId, campaignsApi, economicsApi, observabilityApi]);
 
   const latestEconomics = economicsSnapshots[0] ?? null;
 
@@ -154,6 +164,42 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
               <Link href={`/admin/sequence-enrollments?campaignId=${encodeURIComponent(campaignId)}`}>View sequence enrollments</Link>
               <Link href={`/admin/campaigns/${encodeURIComponent(campaignId)}/economics`}>Open campaign economics</Link>
             </div>
+          </article>
+
+          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
+            <h2 style={{ marginTop: 0 }}>Composer configuration visibility</h2>
+            <div>Composer mode policy: {asString(campaign.compositionPolicy, "TEMPLATE_ONLY")}</div>
+            <div>Deterministic fallback enabled: {String(asBoolean(campaign.allowDeterministicFallback, true))}</div>
+            <div>Max personalization depth: {asString(campaign.maxPersonalizationDepth, "n/a")}</div>
+            <div>Copy-review requirement for premium: {String(asBoolean(campaign.requireHumanReviewForPremium, false))}</div>
+            <div>
+              Selected template strategy: {Array.isArray((campaign.templateSet as Record<string, unknown> | null)?.primaryTemplateIds)
+                ? "campaign_primary"
+                : "auto_resolution"}
+            </div>
+            {!!lastLaunchChecks ? (
+              <ul style={{ margin: 0, paddingLeft: 18 }}>
+                {asArray(lastLaunchChecks.checks)
+                  .filter((check) => {
+                    const key = asString(check.key);
+                    return (
+                      key === "composer_policy_configured" ||
+                      key === "composer_template_resolution" ||
+                      key === "composer_provider_ready" ||
+                      key === "composer_fallback_ready"
+                    );
+                  })
+                  .map((check, index) => (
+                    <li key={`${asString(check.key, "composer-check")}-${index}`}>
+                      {asString(check.key)} · passed:{String(Boolean(check.passed))} · {asString(check.details)}
+                    </li>
+                  ))}
+              </ul>
+            ) : (
+              <small style={{ color: "#4b5563" }}>
+                Run launch checks in this session to inspect composer readiness keys.
+              </small>
+            )}
           </article>
 
           <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 6 }}>
@@ -309,6 +355,29 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
                   {asString(review.reviewStatus)} · {asString(review.reviewerNotes, "no notes")} · id:{asString(review.id)}
                 </li>
               ))}
+            </ul>
+          </article>
+
+          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
+            <h2 style={{ marginTop: 0 }}>Recent composition runs ({compositionRuns.length})</h2>
+            {compositionRuns.length === 0 ? <p>No composition runs recorded yet.</p> : null}
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {asArray(compositionRuns).map((run, index) => {
+                const renderedArtifact =
+                  run.renderedArtifact && typeof run.renderedArtifact === "object"
+                    ? (run.renderedArtifact as Record<string, unknown>)
+                    : null;
+                const template = run.template && typeof run.template === "object" ? (run.template as Record<string, unknown>) : null;
+                return (
+                  <li key={asString(run.id, `composition-run-${index}`)}>
+                    status:{asString(run.status)} · mode:{asString(run.compositionMode)} · fallback:
+                    {asString(run.fallbackReason, "none")} · review:{asString(run.reviewReason, "none")} · provider:
+                    {asString(run.providerName, "n/a")}/{asString(run.providerModel, "n/a")} · template:
+                    {asString(template?.templateName, asString(run.templateId, "n/a"))} · guardrail:
+                    {asString(renderedArtifact?.guardrailOutcome, "n/a")} · created:{asString(run.createdAt, "n/a")}
+                  </li>
+                );
+              })}
             </ul>
           </article>
 

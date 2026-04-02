@@ -63,6 +63,7 @@
     "step54:template-resolution-composition-context-and-candidate-fact-assembly": "node scripts/step54-template-resolution-composition-context-and-candidate-fact-assembly.js",
     "step55:persisted-composition-artifacts-llm-personalization-modes-and-worker-send-path-integration": "node scripts/step55-persisted-composition-artifacts-llm-personalization-modes-and-worker-send-path-integration.js",
     "step56:composition-safeguards-fact-gating-fallbacks-and-review-controls": "node scripts/step56-composition-safeguards-fact-gating-fallbacks-and-review-controls.js",
+    "step57:outbound-composer-observability-control-plane-and-runtime-verification": "node scripts/step57-outbound-composer-observability-control-plane-and-runtime-verification.js",
     "release:go-live-readiness": "pnpm step37:runtime-evidence-bundle",
     "typecheck": "turbo typecheck",
     "lint": "turbo lint",

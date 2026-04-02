@@ -1,7 +1,13 @@
 import { Injectable } from "@nestjs/common";
 import { QUEUE_NAMES } from "@repo/contracts";
 import { loadAppEnv } from "@repo/config";
-import { LlmAssistFailureClass, LlmAssistExecutionStatus } from "@repo/db";
+import {
+  CampaignCompositionPolicy,
+  LlmAssistFailureClass,
+  LlmAssistExecutionStatus,
+  TemplateStatus,
+  TemplateType
+} from "@repo/db";
 import Redis from "ioredis";
 import { Queue } from "bullmq";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
@@ -88,6 +94,7 @@ type LlmPreflightEnvShape = ReturnType<typeof loadAppEnv> & {
   LLM_CIRCUIT_BREAKER_FAILURE_THRESHOLD: number;
   LLM_CIRCUIT_BREAKER_WINDOW_MS: number;
   LLM_CIRCUIT_BREAKER_OPEN_MS: number;
+  OUTBOUND_COMPOSITION_QUEUE_ENABLED: boolean;
   WEEKLY_REPORT_STALE_THRESHOLD_HOURS: number;
   PREFLIGHT_STALE_THRESHOLD_HOURS: number;
 };
@@ -102,6 +109,11 @@ export class SystemOperationsService {
     }
   });
   private readonly weeklyReportQueue = new Queue(QUEUE_NAMES.GENERATE_WEEKLY_REPORT, {
+    connection: {
+      url: this.env.REDIS_URL
+    }
+  });
+  private readonly outboundCompositionQueue = new Queue(QUEUE_NAMES.OUTBOUND_COMPOSITION, {
     connection: {
       url: this.env.REDIS_URL
     }
@@ -513,6 +525,7 @@ export class SystemOperationsService {
     const llmExecutionHealth = await this.collectLlmExecutionHealth();
     const llmControlPlaneHealth = await this.collectLlmControlPlaneHealth();
     const weeklyReportHealth = await this.collectWeeklyReportHealth();
+    const composerChecks = await this.collectComposerPreflightChecks();
 
     const checks: PreflightCheckResult[] = [
       {
@@ -590,7 +603,8 @@ export class SystemOperationsService {
         status: weeklyReportHealth.status === "ok" ? "passed" : "warn",
         details: weeklyReportHealth.details,
         observedAt: weeklyReportHealth.observedAt
-      }
+      },
+      ...composerChecks
     ];
 
     return checks;
@@ -906,6 +920,150 @@ export class SystemOperationsService {
       ].join("; "),
       observedAt
     };
+  }
+
+  private async collectComposerPreflightChecks(): Promise<PreflightCheckResult[]> {
+    const observedAt = new Date().toISOString();
+
+    const llmRequiredCampaigns = await this.prismaService.client.campaign.count({
+      where: {
+        compositionPolicy: {
+          in: [CampaignCompositionPolicy.LLM_BOUNDED, CampaignCompositionPolicy.LLM_PREMIUM]
+        }
+      }
+    });
+    const providerReadiness = this.collectLlmProviderReadiness();
+    const providerCheck: PreflightCheckResult = {
+      checkKey: "composer_provider_configured",
+      label: "Outbound composer provider configuration",
+      status:
+        llmRequiredCampaigns > 0 && !providerReadiness.ok
+          ? "failed"
+          : providerReadiness.ok
+            ? "passed"
+            : "warn",
+      details:
+        llmRequiredCampaigns > 0
+          ? `llmRequiredCampaigns=${llmRequiredCampaigns}; ${providerReadiness.details}`
+          : `No campaigns currently require LLM composition; ${providerReadiness.details}`,
+      observedAt
+    };
+
+    const queueCounts = await this.outboundCompositionQueue.getJobCounts("wait", "active", "delayed", "failed");
+    const workerLastSeen = await this.findRuntimeHeartbeat("worker");
+    const workerRecord = this.toRuntimeRecord("worker", workerLastSeen);
+    const queuePathCheck: PreflightCheckResult = {
+      checkKey: "composer_queue_worker_path",
+      label: "Outbound composition queue and worker path",
+      status:
+        this.env.OUTBOUND_COMPOSITION_QUEUE_ENABLED && workerRecord.status !== "online"
+          ? "warn"
+          : "passed",
+      details: `queueEnabled=${String(this.env.OUTBOUND_COMPOSITION_QUEUE_ENABLED)}; queueDepth=${(queueCounts.wait ?? 0) + (queueCounts.active ?? 0) + (queueCounts.delayed ?? 0)}; failed=${queueCounts.failed ?? 0}; workerStatus=${workerRecord.status}; workerLastSeen=${workerRecord.lastSeenAt ?? "none"}`,
+      observedAt
+    };
+
+    const latestRun = await this.prismaService.client.outboundCompositionRun.findFirst({
+      orderBy: [{ createdAt: "desc" }],
+      select: {
+        promptVersion: true,
+        schemaVersion: true
+      }
+    });
+    const versionCheck: PreflightCheckResult = {
+      checkKey: "composer_prompt_schema_versions",
+      label: "Outbound composer prompt/schema versions",
+      status: latestRun ? "passed" : "warn",
+      details: latestRun
+        ? `promptVersion=${latestRun.promptVersion ?? "n/a"}; schemaVersion=${latestRun.schemaVersion ?? "n/a"}`
+        : "No composition runs yet; runtime will use envelope defaults when composing",
+      observedAt
+    };
+
+    const templateDryRunCampaign = await this.prismaService.client.campaign.findFirst({
+      select: {
+        id: true,
+        playbookVersion: {
+          select: {
+            playbookId: true,
+            status: true
+          }
+        }
+      },
+      orderBy: [{ updatedAt: "desc" }]
+    });
+    const templateDryRunOk =
+      templateDryRunCampaign?.playbookVersion?.status === "APPROVED"
+        ? await this.prismaService.client.template.findFirst({
+            where: {
+              playbookId: templateDryRunCampaign.playbookVersion.playbookId,
+              status: TemplateStatus.APPROVED
+            },
+            select: { id: true }
+          })
+        : null;
+    const templateResolutionCheck: PreflightCheckResult = {
+      checkKey: "composer_template_resolution_dry_run",
+      label: "Outbound composer template-resolution dry run",
+      status: templateDryRunOk ? "passed" : "warn",
+      details: templateDryRunOk
+        ? `Dry-run resolved approved template ${templateDryRunOk.id}`
+        : "No approved template resolution path found during dry run",
+      observedAt
+    };
+
+    const guardrailPolicyRecord = await this.prismaService.client.campaign.findFirst({
+      select: {
+        id: true,
+        compositionPolicy: true,
+        allowDeterministicFallback: true,
+        maxPersonalizationDepth: true,
+        bannedClaimClasses: true
+      },
+      orderBy: [{ updatedAt: "desc" }]
+    });
+    const guardrailPolicyCheck: PreflightCheckResult = {
+      checkKey: "composer_guardrail_policy_load",
+      label: "Outbound composer guardrail policy load",
+      status: guardrailPolicyRecord ? "passed" : "warn",
+      details: guardrailPolicyRecord
+        ? `campaignId=${guardrailPolicyRecord.id}; policy=${guardrailPolicyRecord.compositionPolicy}; fallback=${String(guardrailPolicyRecord.allowDeterministicFallback)}; maxDepth=${guardrailPolicyRecord.maxPersonalizationDepth ?? "n/a"}`
+        : "No campaign record available for guardrail policy load",
+      observedAt
+    };
+
+    const fallbackTemplate = await this.prismaService.client.template.findFirst({
+      where: {
+        status: TemplateStatus.APPROVED,
+        templateType: TemplateType.FIRST_TOUCH
+      },
+      select: {
+        id: true,
+        subjectFramework: true,
+        bodyFramework: true
+      }
+    });
+    const fallbackRenderCheck: PreflightCheckResult = {
+      checkKey: "composer_deterministic_fallback_render",
+      label: "Outbound composer deterministic fallback render sample",
+      status:
+        fallbackTemplate && fallbackTemplate.bodyFramework.trim().length > 0
+          ? "passed"
+          : "warn",
+      details: fallbackTemplate
+        ? `fallbackTemplate=${fallbackTemplate.id}; subjectPresent=${String(Boolean(fallbackTemplate.subjectFramework?.trim()))}; bodyPresent=${String(fallbackTemplate.bodyFramework.trim().length > 0)}`
+        : "No approved FIRST_TOUCH template available for deterministic fallback sample",
+      observedAt
+    };
+
+    return [
+      providerCheck,
+      queuePathCheck,
+      versionCheck,
+      templateResolutionCheck,
+      guardrailPolicyCheck,
+      fallbackRenderCheck
+    ];
   }
 
   private async findOldestWeeklyReportJob() {

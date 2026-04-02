@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import {
+  CampaignCompositionPolicy,
   CampaignStatus,
   ClientStatus,
   CopyReviewStatus,
@@ -12,9 +13,11 @@ import {
   SendingIdentityStatus,
   SequencePresetStatus,
   TemplateStatus,
+  TemplateType,
   WarmupState,
   prisma
 } from "@repo/db";
+import { loadAppEnv } from "@repo/config";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { moduleScope } from "../../common/utils/module-scope.util";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
@@ -24,6 +27,8 @@ import { UpdateCampaignDto } from "./dto/update-campaign.dto";
 
 @Injectable()
 export class CampaignsService {
+  private readonly env = loadAppEnv();
+
   constructor(private readonly eventLedgerService: EventLedgerService) {}
 
   async listCampaigns() {
@@ -46,6 +51,14 @@ export class CampaignsService {
         evaluationWindow: true,
         copyReviews: {
           orderBy: [{ createdAt: "desc" }]
+        },
+        outboundCompositionRuns: {
+          orderBy: [{ createdAt: "desc" }],
+          take: 10,
+          include: {
+            renderedArtifact: true,
+            template: true
+          }
         }
       }
     });
@@ -240,6 +253,35 @@ export class CampaignsService {
     ]);
 
     const latestCopyReview = campaign.copyReviews[0];
+    const selectedCompositionMode = this.resolveCompositionMode({
+      compositionPolicy: campaign.compositionPolicy,
+      personalizationMode: campaign.personalizationMode
+    });
+
+    const templateResolution =
+      playbookVersion && sequencePreset
+        ? await this.evaluateTemplateResolutionReadiness({
+            playbookId: playbookVersion.playbookId,
+            templateSet: campaign.templateSet,
+            stepDefinitions: sequencePreset.stepDefinitions
+          })
+        : {
+            passed: false,
+            details: "Template resolution cannot run without approved playbook version and sequence preset"
+          };
+
+    const providerReadiness = this.evaluateProviderReadiness(selectedCompositionMode);
+    const fallbackReadiness =
+      playbookVersion && campaign.allowDeterministicFallback
+        ? await this.evaluateFallbackTemplateReadiness(playbookVersion.playbookId)
+        : {
+            passed: !campaign.allowDeterministicFallback,
+            details: campaign.allowDeterministicFallback
+              ? "Deterministic fallback enabled but playbook version is unavailable"
+              : "Deterministic fallback disabled by campaign policy"
+          };
+
+    const policyConfigured = this.evaluateComposerPolicyConfigured(campaign);
 
     const checks = [
       {
@@ -275,14 +317,11 @@ export class CampaignsService {
       },
       {
         key: "copy_review_status",
-        passed:
-          latestCopyReview?.reviewStatus === CopyReviewStatus.PASS ||
-          latestCopyReview?.reviewStatus === CopyReviewStatus.WARNING,
+        passed: this.isCopyReviewValidForMode(latestCopyReview?.reviewStatus, selectedCompositionMode),
         details:
-          latestCopyReview?.reviewStatus === CopyReviewStatus.PASS ||
-          latestCopyReview?.reviewStatus === CopyReviewStatus.WARNING
-            ? `Latest copy review is ${latestCopyReview.reviewStatus}`
-            : "Latest copy review must be PASS or WARNING"
+          this.isCopyReviewValidForMode(latestCopyReview?.reviewStatus, selectedCompositionMode)
+            ? `Latest copy review is ${latestCopyReview?.reviewStatus ?? "unknown"} for ${selectedCompositionMode}`
+            : `Latest copy review must be PASS or WARNING for ${selectedCompositionMode}`
       },
       {
         key: "client_profile_send_controls",
@@ -296,6 +335,26 @@ export class CampaignsService {
           !!campaign.clientProfile.allowedSendWindowEndLocal
             ? "Client profile send controls are configured"
             : "Client profile allowed send days and time window are required"
+      },
+      {
+        key: "composer_policy_configured",
+        passed: policyConfigured.passed,
+        details: policyConfigured.details
+      },
+      {
+        key: "composer_template_resolution",
+        passed: templateResolution.passed,
+        details: templateResolution.details
+      },
+      {
+        key: "composer_provider_ready",
+        passed: providerReadiness.passed,
+        details: providerReadiness.details
+      },
+      {
+        key: "composer_fallback_ready",
+        passed: fallbackReadiness.passed,
+        details: fallbackReadiness.details
       }
     ];
 
@@ -673,5 +732,206 @@ export class CampaignsService {
 
   private isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
+  }
+
+  private resolveCompositionMode(input: {
+    compositionPolicy: CampaignCompositionPolicy;
+    personalizationMode: "MINIMAL" | "LIGHT" | "DEEP";
+  }): "DETERMINISTIC_TEMPLATE" | "LLM_BOUNDED_PERSONALIZATION" | "LLM_HIGH_PERSONALIZATION" {
+    if (input.compositionPolicy === CampaignCompositionPolicy.LLM_PREMIUM) {
+      return input.personalizationMode === "DEEP"
+        ? "LLM_HIGH_PERSONALIZATION"
+        : "LLM_BOUNDED_PERSONALIZATION";
+    }
+    if (input.compositionPolicy === CampaignCompositionPolicy.LLM_BOUNDED) {
+      return "LLM_BOUNDED_PERSONALIZATION";
+    }
+    return "DETERMINISTIC_TEMPLATE";
+  }
+
+  private isCopyReviewValidForMode(
+    status: CopyReviewStatus | undefined,
+    _mode: "DETERMINISTIC_TEMPLATE" | "LLM_BOUNDED_PERSONALIZATION" | "LLM_HIGH_PERSONALIZATION"
+  ) {
+    return status === CopyReviewStatus.PASS || status === CopyReviewStatus.WARNING;
+  }
+
+  private evaluateComposerPolicyConfigured(campaign: {
+    compositionPolicy: CampaignCompositionPolicy;
+    allowDeterministicFallback: boolean;
+    maxPersonalizationDepth: "MINIMAL" | "LIGHT" | "DEEP" | null;
+  }): { passed: boolean; details: string } {
+    const policySet = campaign.compositionPolicy !== CampaignCompositionPolicy.NONE;
+    if (!policySet) {
+      return {
+        passed: false,
+        details: "Campaign composition policy is NONE; outbound composer policy must be configured"
+      };
+    }
+
+    return {
+      passed: true,
+      details: `policy=${campaign.compositionPolicy}; fallback=${String(campaign.allowDeterministicFallback)}; maxDepth=${campaign.maxPersonalizationDepth ?? "n/a"}`
+    };
+  }
+
+  private evaluateProviderReadiness(
+    mode: "DETERMINISTIC_TEMPLATE" | "LLM_BOUNDED_PERSONALIZATION" | "LLM_HIGH_PERSONALIZATION"
+  ): { passed: boolean; details: string } {
+    if (mode === "DETERMINISTIC_TEMPLATE") {
+      return {
+        passed: true,
+        details: "Provider readiness not required for deterministic composition mode"
+      };
+    }
+
+    const llmMode = this.env.LLM_MODE;
+    const enabled = this.env.LLM_ENABLED;
+    if (!enabled || llmMode === "disabled") {
+      return {
+        passed: false,
+        details: `LLM provider disabled for ${mode} (mode=${llmMode}, enabled=${String(enabled)})`
+      };
+    }
+    if (llmMode === "mock") {
+      return {
+        passed: true,
+        details: `LLM mock mode ready for ${mode}`
+      };
+    }
+
+    const apiKey = this.env.LLM_OPENAI_API_KEY?.trim();
+    const model = this.env.LLM_OPENAI_MODEL?.trim();
+    const timeoutMs = this.env.LLM_OPENAI_TIMEOUT_MS;
+    const reasons: string[] = [];
+    if (!apiKey) reasons.push("missing_openai_api_key");
+    if (!model) reasons.push("missing_openai_model");
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) reasons.push("invalid_openai_timeout");
+
+    return {
+      passed: reasons.length === 0,
+      details:
+        reasons.length === 0
+          ? `LLM live provider ready (model=${model}, timeoutMs=${timeoutMs})`
+          : `LLM live provider not ready (${reasons.join(",")})`
+    };
+  }
+
+  private async evaluateTemplateResolutionReadiness(input: {
+    playbookId: string;
+    templateSet: unknown;
+    stepDefinitions: unknown;
+  }): Promise<{ passed: boolean; details: string }> {
+    const primaryTemplateIds = this.readPrimaryTemplateIds(input.templateSet);
+    if (primaryTemplateIds.length > 0) {
+      const primary = await prisma.template.findFirst({
+        where: {
+          id: { in: primaryTemplateIds },
+          playbookId: input.playbookId,
+          status: TemplateStatus.APPROVED
+        }
+      });
+      if (primary) {
+        return {
+          passed: true,
+          details: `Template resolution path ready via campaign_primary (${primary.id})`
+        };
+      }
+    }
+
+    const recommendedTypes = this.readRecommendedTemplateTypes(input.stepDefinitions);
+    const allowedTemplateTypes = recommendedTypes.filter((value): value is TemplateType =>
+      Object.values(TemplateType).includes(value as TemplateType)
+    );
+    if (allowedTemplateTypes.length > 0) {
+      const recommended = await prisma.template.findFirst({
+        where: {
+          playbookId: input.playbookId,
+          status: TemplateStatus.APPROVED,
+          templateType: { in: allowedTemplateTypes }
+        }
+      });
+      if (recommended) {
+        return {
+          passed: true,
+          details: `Template resolution path ready via step_recommended (${recommended.id})`
+        };
+      }
+    }
+
+    const anyApproved = await prisma.template.findFirst({
+      where: {
+        playbookId: input.playbookId,
+        status: TemplateStatus.APPROVED
+      }
+    });
+    if (anyApproved) {
+      return {
+        passed: true,
+        details: `Template resolution path ready via playbook_approved (${anyApproved.id})`
+      };
+    }
+
+    return {
+      passed: false,
+      details: "No approved template resolution path available for campaign"
+    };
+  }
+
+  private async evaluateFallbackTemplateReadiness(playbookId: string): Promise<{ passed: boolean; details: string }> {
+    const fallback = await prisma.template.findFirst({
+      where: {
+        playbookId,
+        status: TemplateStatus.APPROVED,
+        templateType: TemplateType.FIRST_TOUCH
+      }
+    });
+
+    if (!fallback) {
+      return {
+        passed: false,
+        details: "Deterministic fallback expected but no approved FIRST_TOUCH fallback template exists"
+      };
+    }
+
+    return {
+      passed: true,
+      details: `Deterministic fallback template ready (${fallback.id})`
+    };
+  }
+
+  private readPrimaryTemplateIds(templateSet: unknown): string[] {
+    if (!this.isRecord(templateSet)) {
+      return [];
+    }
+    const list = templateSet.primaryTemplateIds;
+    if (!Array.isArray(list)) {
+      return [];
+    }
+    return list.filter((value): value is string => typeof value === "string").map((value) => value.trim()).filter(Boolean);
+  }
+
+  private readRecommendedTemplateTypes(stepDefinitions: unknown): string[] {
+    if (!Array.isArray(stepDefinitions)) {
+      return [];
+    }
+
+    const types = new Set<string>();
+    for (const step of stepDefinitions) {
+      if (!this.isRecord(step)) {
+        continue;
+      }
+      const recommended = step.recommendedTemplateTypes;
+      if (!Array.isArray(recommended)) {
+        continue;
+      }
+      for (const value of recommended) {
+        if (typeof value === "string" && value.trim().length > 0) {
+          types.add(value.trim());
+        }
+      }
+    }
+
+    return [...types];
   }
 }
