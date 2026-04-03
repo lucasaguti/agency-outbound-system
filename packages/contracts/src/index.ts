@@ -92,6 +92,24 @@ export interface OutboundComposerOutput {
   factsUsed: string[];
   warnings: string[];
   confidence: number;
+  rationale?: string | null;
+  citationsUsed?: string[];
+  personalizationFieldsUsed?: string[];
+  providerMetadata?: {
+    provider: "openai" | "deterministic";
+    mode: "live" | "mock" | "disabled";
+    model: string;
+    requestId?: string;
+    responseId?: string;
+    promptVersion?: string;
+    latencyMs?: number;
+    tokenUsagePrompt?: number;
+    tokenUsageCompletion?: number;
+    totalTokens?: number;
+    validationStatus?: "valid" | "invalid";
+    failureClass?: string | null;
+    retryCount?: number;
+  };
 }
 
 export type CompositionGuardrailOutcome = "PASS" | "WARN" | "BLOCKED";

@@ -88,5 +88,25 @@ export class OutboundCompositionController {
       context
     );
   }
+
+  @Public()
+  @Post("preview")
+  previewForInternal(
+    @Body() body: { sequenceEnrollmentId?: string; stepNumber?: number; forceRerun?: boolean },
+    @Headers("x-outbound-composition-token") compositionToken?: string
+  ) {
+    if (!compositionToken) {
+      throw new UnauthorizedException("internal_token_missing");
+    }
+    if (compositionToken !== this.outboundCompositionToken) {
+      throw new UnauthorizedException("internal_token_invalid");
+    }
+
+    return this.outboundCompositionService.previewComposition({
+      sequenceEnrollmentId: String(body.sequenceEnrollmentId ?? ""),
+      stepNumber: Number(body.stepNumber ?? 0),
+      forceRerun: Boolean(body.forceRerun)
+    });
+  }
 }
 

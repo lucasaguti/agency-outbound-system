@@ -10,7 +10,10 @@ import { FactUsageGuardService } from "./fact-usage-guard.service";
 import { FallbackDecisionService } from "./fallback-decision.service";
 import { ClaimPolicyGuardService } from "./claim-policy-guard.service";
 import { LlmOutboundComposer } from "./llm-outbound-composer.service";
+import { OpenAiOutboundCompositionProvider } from "./openai-outbound-composition-provider.service";
 import { OutboundCompositionController } from "./outbound-composition.controller";
+import { OutboundCompositionOutputContractService } from "./outbound-composition-output-contract.service";
+import { OutboundCompositionPromptBuilder } from "./outbound-composition-prompt-builder.service";
 import { OutboundCompositionService } from "./outbound-composition.service";
 import { RenderedArtifactValidator } from "./rendered-artifact-validator.service";
 import { TemplateResolutionService } from "./template-resolution.service";
@@ -25,6 +28,9 @@ import { TemplateResolutionService } from "./template-resolution.service";
     CandidateCompositionService,
     DeterministicTemplateComposer,
     LlmOutboundComposer,
+    OpenAiOutboundCompositionProvider,
+    OutboundCompositionPromptBuilder,
+    OutboundCompositionOutputContractService,
     RenderedArtifactValidator,
     FactUsageGuardService,
     ClaimPolicyGuardService,

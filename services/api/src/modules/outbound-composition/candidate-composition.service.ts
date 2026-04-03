@@ -7,6 +7,7 @@ import type {
   OutboundCompositionMode
 } from "@repo/contracts";
 import { EventSource, Prisma, prisma } from "@repo/db";
+import { OutboundCompositionLlmError } from "./composition-provider";
 import { CompositionArtifactService } from "./composition-artifact.service";
 import { CompositionSafeguardService } from "./composition-safeguard.service";
 import { DeterministicTemplateComposer } from "./deterministic-template-composer.service";
@@ -15,6 +16,48 @@ import { LlmOutboundComposer } from "./llm-outbound-composer.service";
 @Injectable()
 export class CandidateCompositionService {
   private readonly env = loadAppEnv();
+
+  private asEnhancedOutput(output: OutboundComposerOutput): OutboundComposerOutput & {
+    rationale?: string | null;
+    citationsUsed?: string[];
+    personalizationFieldsUsed?: string[];
+    providerMetadata?: {
+      provider?: string;
+      mode?: string;
+      model?: string;
+      requestId?: string;
+      responseId?: string;
+      promptVersion?: string;
+      latencyMs?: number;
+      tokenUsagePrompt?: number;
+      tokenUsageCompletion?: number;
+      totalTokens?: number;
+      validationStatus?: string;
+      failureClass?: string | null;
+      retryCount?: number;
+    };
+  } {
+    return output as OutboundComposerOutput & {
+      rationale?: string | null;
+      citationsUsed?: string[];
+      personalizationFieldsUsed?: string[];
+      providerMetadata?: {
+        provider?: string;
+        mode?: string;
+        model?: string;
+        requestId?: string;
+        responseId?: string;
+        promptVersion?: string;
+        latencyMs?: number;
+        tokenUsagePrompt?: number;
+        tokenUsageCompletion?: number;
+        totalTokens?: number;
+        validationStatus?: string;
+        failureClass?: string | null;
+        retryCount?: number;
+      };
+    };
+  }
 
   constructor(
     private readonly artifactService: CompositionArtifactService,
@@ -66,11 +109,30 @@ export class CandidateCompositionService {
 
     try {
       generated = await this.generateByMode(mode, input.envelope);
+      const enhanced = this.asEnhancedOutput(generated);
       await this.writeCompositionEvent(input.sequenceEnrollmentId, "render_succeeded", {
         stepNumber: input.stepNumber,
-        mode
+        mode,
+        provider: enhanced.providerMetadata?.provider,
+        providerMode: enhanced.providerMetadata?.mode,
+        model: enhanced.providerMetadata?.model,
+        promptVersion: enhanced.providerMetadata?.promptVersion,
+        latencyMs: enhanced.providerMetadata?.latencyMs,
+        retryCount: enhanced.providerMetadata?.retryCount
       });
-    } catch {
+    } catch (error) {
+      const failureClass = error instanceof OutboundCompositionLlmError ? error.failureClass : "provider_invocation_failed";
+      const fallbackReasonCode = this.toFallbackReasonCode(error);
+
+      await this.writeCompositionEvent(input.sequenceEnrollmentId, "render_failed", {
+        stepNumber: input.stepNumber,
+        mode,
+        failureClass,
+        fallbackReason: fallbackReasonCode,
+        retryEligible: error instanceof OutboundCompositionLlmError ? error.retryable : false,
+        details: error instanceof OutboundCompositionLlmError ? error.details : undefined
+      });
+
       if (!this.shouldFallback(mode, input.envelope)) {
         throw new Error("llm_outbound_composition_failed_without_fallback");
       }
@@ -79,7 +141,7 @@ export class CandidateCompositionService {
       generated = await this.generateByMode(mode, input.envelope);
       await this.writeCompositionEvent(input.sequenceEnrollmentId, "render_fallback", {
         stepNumber: input.stepNumber,
-        reason: "llm_generation_failed_fallback_to_deterministic"
+        reason: fallbackReasonCode
       });
     }
 
@@ -206,6 +268,7 @@ export class CandidateCompositionService {
     factsHash: string;
     fallbackReason: string | null;
   }) {
+    const enhanced = this.asEnhancedOutput(input.output);
     return this.artifactService.ensureArtifactForStep({
       campaignId: input.campaignId,
       sequenceEnrollmentId: input.sequenceEnrollmentId,
@@ -218,10 +281,10 @@ export class CandidateCompositionService {
       offerProfileId: input.envelope.campaignContext.offerProfileId,
       clientProfileId: input.envelope.campaignContext.clientProfileId,
       fallbackReason: input.fallbackReason,
-      promptVersion: input.envelope.systemContext.promptVersion,
+      promptVersion: enhanced.providerMetadata?.promptVersion ?? input.envelope.systemContext.promptVersion,
       schemaVersion: input.envelope.systemContext.schemaVersion,
-      providerName: input.mode === "DETERMINISTIC_TEMPLATE" ? "deterministic" : "openai",
-      providerModel: input.mode === "DETERMINISTIC_TEMPLATE" ? "template" : this.env.LLM_OPENAI_MODEL,
+      providerName: enhanced.providerMetadata?.provider ?? (input.mode === "DETERMINISTIC_TEMPLATE" ? "deterministic" : "openai"),
+      providerModel: enhanced.providerMetadata?.model ?? (input.mode === "DETERMINISTIC_TEMPLATE" ? "template" : this.env.LLM_OPENAI_MODEL),
       subjectRendered: input.output.subjectRendered,
       bodyRendered: input.output.bodyRendered,
       plainTextRendered: input.output.bodyRendered,
@@ -232,16 +295,40 @@ export class CandidateCompositionService {
       blockedClaims: input.safeguard.blockedClaims,
       suppressedFacts: input.safeguard.suppressedFacts,
       compositionWarnings: [...input.output.warnings, ...input.safeguard.warnings],
+      tokenUsagePrompt: enhanced.providerMetadata?.tokenUsagePrompt,
+      tokenUsageCompletion: enhanced.providerMetadata?.tokenUsageCompletion,
+      latencyMs: enhanced.providerMetadata?.latencyMs,
       factUsageSummary: {
         factsUsed: input.output.factsUsed,
+        citationsUsed: enhanced.citationsUsed ?? [],
+        personalizationFieldsUsed: enhanced.personalizationFieldsUsed ?? [],
+        rationale: enhanced.rationale ?? null,
         blockedClaims: input.safeguard.blockedClaims,
         suppressedFacts: input.safeguard.suppressedFacts,
         personalizationSummary: input.output.personalizationSummary,
         confidence: input.output.confidence,
-        resolutionSource: input.envelope.stepContext.resolutionSource
+        resolutionSource: input.envelope.stepContext.resolutionSource,
+        providerMetadata: enhanced.providerMetadata ?? null
       },
       factsHash: input.factsHash
     });
+  }
+
+  private toFallbackReasonCode(error: unknown): string {
+    if (!(error instanceof OutboundCompositionLlmError)) {
+      return "provider_invocation_failed";
+    }
+
+    if (error.reasonCode === "llm_provider_not_configured") {
+      return "provider_not_configured";
+    }
+    if (error.reasonCode === "llm_provider_mode_disabled") {
+      return "provider_mode_disabled";
+    }
+    if (error.reasonCode === "llm_output_validation_failed") {
+      return "llm_structured_output_validation_failed";
+    }
+    return "provider_invocation_failed";
   }
 
   private async generateByMode(mode: OutboundCompositionMode, envelope: CompositionContextEnvelope): Promise<OutboundComposerOutput> {

@@ -33,6 +33,12 @@ export class RenderedArtifactValidator {
       warnings.push("unresolved_body_placeholder");
     }
 
+    const campaignContext = (envelope?.campaignContext ?? {}) as Record<string, unknown>;
+    const requireCta = campaignContext.requireCallToAction === true;
+    if (requireCta && !/(reply|call|meeting|chat|talk|discuss|book|schedule)/i.test(output.bodyRendered)) {
+      warnings.push("required_cta_missing");
+    }
+
     return {
       valid: warnings.length === 0,
       warnings

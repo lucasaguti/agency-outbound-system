@@ -1,57 +1,79 @@
 import { Injectable } from "@nestjs/common";
 import { loadAppEnv } from "@repo/config";
 import type { CompositionContextEnvelope, OutboundComposerOutput, OutboundCompositionMode } from "@repo/contracts";
-import { DeterministicTemplateComposer } from "./deterministic-template-composer.service";
+import { OutboundCompositionLlmError } from "./composition-provider";
+import { OpenAiOutboundCompositionProvider } from "./openai-outbound-composition-provider.service";
+import { OutboundCompositionOutputContractService } from "./outbound-composition-output-contract.service";
+import { OutboundCompositionPromptBuilder } from "./outbound-composition-prompt-builder.service";
 
 @Injectable()
 export class LlmOutboundComposer {
   private readonly env = loadAppEnv();
 
-  constructor(private readonly deterministicComposer: DeterministicTemplateComposer) {}
+  constructor(
+    private readonly provider: OpenAiOutboundCompositionProvider,
+    private readonly promptBuilder: OutboundCompositionPromptBuilder,
+    private readonly outputContract: OutboundCompositionOutputContractService
+  ) {}
 
   async compose(mode: OutboundCompositionMode, envelope: CompositionContextEnvelope): Promise<OutboundComposerOutput> {
     if (!this.env.LLM_ENABLED || this.env.LLM_MODE === "disabled") {
-      throw new Error("llm_outbound_composer_disabled");
+      throw new OutboundCompositionLlmError(
+        "llm_provider_mode_disabled",
+        "provider_mode_disabled",
+        false,
+        "llm_outbound_composer_disabled"
+      );
     }
 
-    const baseline = this.deterministicComposer.compose(envelope);
-    const opener = this.buildOpener(mode, envelope);
-    const bodyRendered = `${opener}\n\n${baseline.bodyRendered}`.trim();
+    const prompt = this.promptBuilder.build({ mode, envelope });
+    const generated = await this.provider.invoke({
+      mode,
+      envelope,
+      prompt
+    });
 
-    return {
-      subjectRendered: baseline.subjectRendered,
-      bodyRendered,
+    const validated = this.outputContract.validate({
+      subject: generated.subject,
+      body: generated.body,
+      rationale: generated.rationale,
+      citationsUsed: generated.citationsUsed,
+      personalizationFieldsUsed: generated.personalizationFieldsUsed
+    });
+
+    const output = {
+      subjectRendered: validated.subject,
+      bodyRendered: validated.body,
       personalizationSummary:
         mode === "LLM_HIGH_PERSONALIZATION"
           ? "high_personalization_generated"
           : "bounded_personalization_generated",
-      factsUsed: baseline.factsUsed,
+      factsUsed: validated.personalizationFieldsUsed,
       warnings:
-        this.env.LLM_MODE === "mock"
+        generated.providerMode === "mock"
           ? ["llm_mock_mode"]
           : [],
-      confidence: mode === "LLM_HIGH_PERSONALIZATION" ? 0.82 : 0.75
+      confidence: mode === "LLM_HIGH_PERSONALIZATION" ? 0.84 : 0.79,
+      rationale: validated.rationale,
+      citationsUsed: validated.citationsUsed,
+      personalizationFieldsUsed: validated.personalizationFieldsUsed,
+      providerMetadata: {
+        provider: generated.provider,
+        mode: generated.providerMode,
+        model: generated.model,
+        requestId: generated.requestId,
+        responseId: generated.responseId,
+        promptVersion: prompt.promptVersion,
+        latencyMs: generated.latencyMs,
+        tokenUsagePrompt: generated.tokenUsagePrompt,
+        tokenUsageCompletion: generated.tokenUsageCompletion,
+        totalTokens: generated.totalTokens,
+        validationStatus: "valid",
+        retryCount: generated.retryCount
+      }
     };
-  }
 
-  private buildOpener(mode: OutboundCompositionMode, envelope: CompositionContextEnvelope): string {
-    const account = this.asRecord(envelope.candidateContext.canonicalAccount);
-    const accountName = this.read(account, "accountName", "your team");
-
-    if (mode === "LLM_HIGH_PERSONALIZATION") {
-      return `I noticed a few signals suggesting ${accountName} may be prioritizing this quarter's pipeline quality.`;
-    }
-
-    return `Based on the available context, I thought this might be relevant for ${accountName}.`;
-  }
-
-  private asRecord(value: unknown): Record<string, unknown> {
-    return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
-  }
-
-  private read(record: Record<string, unknown>, key: string, fallback: string): string {
-    const value = record[key];
-    return typeof value === "string" && value.trim().length > 0 ? value : fallback;
+    return output as OutboundComposerOutput;
   }
 }
 

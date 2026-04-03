@@ -99,6 +99,9 @@ export class CompositionArtifactService {
     reviewRequired?: boolean;
     compositionWarnings?: string[];
     factUsageSummary?: Record<string, unknown>;
+    tokenUsagePrompt?: number | null;
+    tokenUsageCompletion?: number | null;
+    latencyMs?: number | null;
   }) {
     const existing = await prisma.outboundCompositionRun.findFirst({
       where: {
@@ -168,7 +171,10 @@ export class CompositionArtifactService {
           guardrailOutcome: input.guardrailOutcome ?? null,
           reviewRequired: input.reviewRequired ?? false,
           compositionWarnings: (input.compositionWarnings ?? []) as Prisma.InputJsonValue,
-          factUsageSummary: (input.factUsageSummary ?? {}) as Prisma.InputJsonValue
+          factUsageSummary: (input.factUsageSummary ?? {}) as Prisma.InputJsonValue,
+          tokenUsagePrompt: input.tokenUsagePrompt ?? null,
+          tokenUsageCompletion: input.tokenUsageCompletion ?? null,
+          latencyMs: input.latencyMs ?? null
         }
       });
 

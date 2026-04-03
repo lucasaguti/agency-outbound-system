@@ -72,6 +72,49 @@ export class OutboundCompositionService {
     };
   }
 
+  async previewComposition(input: {
+    sequenceEnrollmentId: string;
+    stepNumber: number;
+    forceRerun?: boolean;
+  }) {
+    const envelope = await this.contextResolver.resolveEnrollmentStepContext(input.sequenceEnrollmentId, input.stepNumber);
+    const result = await this.candidateComposition.composeForEnrollmentStep({
+      sequenceEnrollmentId: input.sequenceEnrollmentId,
+      campaignId: envelope.campaignContext.campaignId,
+      stepNumber: envelope.systemContext.stepNumber,
+      envelope,
+      forceRerun: input.forceRerun
+    });
+
+    return {
+      mode: result.mode,
+      reused: result.reused,
+      runId: result.run.id,
+      artifactId: result.artifact.id,
+      providerName: result.run.providerName,
+      providerModel: result.run.providerModel,
+      promptVersion: result.run.promptVersion,
+      fallbackReason: result.run.fallbackReason,
+      reviewReason: result.run.reviewReason,
+      warnings: result.artifact.compositionWarnings,
+      factUsageSummary: result.artifact.factUsageSummary,
+      tokenUsagePrompt: result.artifact.tokenUsagePrompt,
+      tokenUsageCompletion: result.artifact.tokenUsageCompletion,
+      latencyMs: result.artifact.latencyMs,
+      envelope: {
+        runId: envelope.systemContext.runId,
+        stepNumber: envelope.systemContext.stepNumber,
+        promptVersion: envelope.systemContext.promptVersion,
+        schemaVersion: envelope.systemContext.schemaVersion,
+        compositionMode: envelope.systemContext.compositionMode
+      },
+      rendered: {
+        subject: result.artifact.subjectRendered,
+        body: result.artifact.bodyRendered
+      }
+    };
+  }
+
   private composeFromEnvelope(
     input: { sequenceEnrollmentId: string; stepNumber: number; forceRerun?: boolean },
     envelope: Awaited<ReturnType<CompositionContextResolverService["resolveEnrollmentStepContext"]>>

@@ -162,7 +162,7 @@ export class CompositionContextResolverService {
       systemContext: {
         runId: `${enrollment.id}:${stepNumber}`,
         schemaVersion: "step54.v1",
-        promptVersion: "step54.context.v1",
+        promptVersion: "step65.outbound-composition.v1",
         compositionMode,
         stepNumber
       },
