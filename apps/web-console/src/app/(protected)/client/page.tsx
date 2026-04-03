@@ -49,17 +49,21 @@ export default function ClientSurfacePage() {
   return (
     <SurfaceGuard surface="client">
       <section style={{ display: "grid", gap: 12 }}>
+        <header style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+          <div>
+            <h1 style={{ margin: 0 }}>Client Transparency Portal</h1>
+            <p style={{ marginTop: 6, marginBottom: 0 }}>Progress, milestones, and reports in a read-only client-safe experience.</p>
+          </div>
+          <button type="button" onClick={() => void load()} disabled={loading}>
+            {loading ? "Refreshing…" : "Refresh"}
+          </button>
+        </header>
+
         <ClientSummaryHero
           title="Client Performance Overview"
           subtitle="Recent progress, handoff milestones, and report summaries in a read-only transparency portal."
           badge="Read-only visibility"
         />
-
-        <div style={{ display: "flex", justifyContent: "flex-end" }}>
-          <button type="button" onClick={() => void load()} disabled={loading}>
-            {loading ? "Refreshing…" : "Refresh"}
-          </button>
-        </div>
 
         {error ? (
           <article style={{ border: "1px solid #fecaca", background: "#fef2f2", color: "#991b1b", borderRadius: 10, padding: 12 }}>

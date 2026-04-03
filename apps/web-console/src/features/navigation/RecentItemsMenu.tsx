@@ -2,16 +2,19 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { canAccessPathname } from "@/lib/auth/route-access";
+import { useSession } from "@/providers/session-provider";
 import { listRecentItems, type RecentItem } from "@/features/navigation/recent-items-store";
 
 export function RecentItemsMenu() {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<RecentItem[]>([]);
+  const { session } = useSession();
 
   useEffect(() => {
     if (!open) return;
-    setItems(listRecentItems());
-  }, [open]);
+    setItems(listRecentItems().filter((item) => canAccessPathname(session, item.href)));
+  }, [open, session]);
 
   return (
     <div style={{ position: "relative" }}>

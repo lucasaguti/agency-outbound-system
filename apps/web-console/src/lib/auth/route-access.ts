@@ -50,3 +50,9 @@ export function getSurfaceFromPathname(pathname: string): RouteSurface | null {
   return null;
 }
 
+export function canAccessPathname(session: AuthSession | null, pathname: string): boolean {
+  const surface = getSurfaceFromPathname(pathname);
+  if (!surface) return true;
+  return canAccessSurface(session, surface);
+}
+

@@ -2,16 +2,19 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { canAccessPathname } from "@/lib/auth/route-access";
+import { useSession } from "@/providers/session-provider";
 import { listPinnedItems, type PinnedItem } from "@/features/navigation/recent-items-store";
 
 export function PinnedItemsMenu() {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<PinnedItem[]>([]);
+  const { session } = useSession();
 
   useEffect(() => {
     if (!open) return;
-    setItems(listPinnedItems());
-  }, [open]);
+    setItems(listPinnedItems().filter((item) => canAccessPathname(session, item.href)));
+  }, [open, session]);
 
   return (
     <div style={{ position: "relative" }}>

@@ -1,5 +1,7 @@
 "use client";
 
+import { getStatusPresentation } from "@/components/status/status-presentation";
+
 type HealthCheckMap = Record<string, unknown>;
 
 function bool(value: unknown): boolean {
@@ -26,14 +28,10 @@ export function HealthStatusBadge({
   reasonCodes?: string[];
   compact?: boolean;
 }) {
-  const normalized = status?.toLowerCase();
-  const down = normalized === "down";
-  const degraded = normalized === "degraded";
-  const warning = normalized === "warning" || normalized === "warn";
-  const ok = normalized === "ok";
-  const bg = down ? "#fef2f2" : degraded ? "#fff7ed" : warning ? "#fffbeb" : ok ? "#f0fdf4" : "#f8fafc";
-  const border = down ? "#fecaca" : degraded ? "#fdba74" : warning ? "#fcd34d" : ok ? "#86efac" : "#cbd5e1";
-  const tone = down ? "#991b1b" : degraded ? "#9a3412" : warning ? "#92400e" : ok ? "#166534" : "#334155";
+  const presentation = getStatusPresentation({ status, category: "health" });
+  const bg = presentation.tone.bg;
+  const border = presentation.tone.border;
+  const tone = presentation.tone.fg;
   const checkRows = checks ? Object.entries(checks) : [];
   const summaryRows = summary
     ? Object.entries(summary).filter(([, value]) => typeof value === "string")
