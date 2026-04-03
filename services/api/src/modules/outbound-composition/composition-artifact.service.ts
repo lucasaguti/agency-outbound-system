@@ -36,17 +36,72 @@ export class CompositionArtifactService {
     };
   }
 
-  async listRuns(input: { campaignId?: string; sequenceEnrollmentId?: string; limit?: number }) {
+  async listRuns(input: {
+    campaignId?: string;
+    sequenceEnrollmentId?: string;
+    status?: string;
+    compositionMode?: string;
+    providerName?: string;
+    fallbackUsed?: boolean;
+    reviewRequired?: boolean;
+    createdFrom?: string;
+    createdTo?: string;
+    limit?: number;
+  }) {
+    const createdAtFilter: Prisma.DateTimeFilter | undefined =
+      input.createdFrom || input.createdTo
+        ? {
+            ...(input.createdFrom ? { gte: new Date(input.createdFrom) } : {}),
+            ...(input.createdTo ? { lte: new Date(input.createdTo) } : {})
+          }
+        : undefined;
+
     return prisma.outboundCompositionRun.findMany({
       where: {
         ...(input.campaignId ? { campaignId: input.campaignId } : {}),
-        ...(input.sequenceEnrollmentId ? { sequenceEnrollmentId: input.sequenceEnrollmentId } : {})
+        ...(input.sequenceEnrollmentId ? { sequenceEnrollmentId: input.sequenceEnrollmentId } : {}),
+        ...(input.status ? { status: input.status as never } : {}),
+        ...(input.compositionMode ? { compositionMode: input.compositionMode as never } : {}),
+        ...(input.providerName ? { providerName: input.providerName } : {}),
+        ...(typeof input.fallbackUsed === "boolean"
+          ? input.fallbackUsed
+            ? { fallbackReason: { not: null } }
+            : { fallbackReason: null }
+          : {}),
+        ...(input.reviewRequired ? { status: "REVIEW_REQUIRED" } : {}),
+        ...(createdAtFilter ? { createdAt: createdAtFilter } : {})
       },
       include: {
         renderedArtifact: true
       },
       orderBy: [{ createdAt: "desc" }],
       take: Math.max(1, Math.min(input.limit ?? 25, 100))
+    });
+  }
+
+  async listRunHistory(runId: string, limit = 20) {
+    const run = await prisma.outboundCompositionRun.findUnique({
+      where: { id: runId },
+      select: {
+        sequenceEnrollmentId: true,
+        stepNumber: true
+      }
+    });
+
+    if (!run) {
+      throw new NotFoundException("Outbound composition run not found");
+    }
+
+    return prisma.outboundCompositionRun.findMany({
+      where: {
+        sequenceEnrollmentId: run.sequenceEnrollmentId,
+        stepNumber: run.stepNumber
+      },
+      include: {
+        renderedArtifact: true
+      },
+      orderBy: [{ createdAt: "desc" }],
+      take: Math.max(1, Math.min(limit, 50))
     });
   }
 

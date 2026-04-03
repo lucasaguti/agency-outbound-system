@@ -43,6 +43,7 @@ export const NAV_ITEMS: NavItem[] = [
   { key: "admin-ingestion-account-runs", label: "Ingestion Runs", href: "/admin/ingestion/account-runs", surface: "admin", group: "Data & Research", supportsRecent: true },
   { key: "admin-ingestion-research-runs", label: "Research Runs", href: "/admin/ingestion/research/runs", surface: "admin", group: "Data & Research", supportsRecent: true },
   { key: "admin-ingestion-exceptions", label: "LLM Exceptions", href: "/admin/ingestion-exceptions", surface: "admin", group: "Data & Research", supportsRecent: true },
+  { key: "admin-composition", label: "Composition Workbench", href: "/admin/composition", surface: "admin", group: "Data & Research", supportsRecent: true },
   { key: "admin-sendable-summary", label: "Sendable Summary", href: "/admin/ingestion/sendable-summary", surface: "admin", group: "Data & Research", supportsRecent: true },
 
   { key: "admin-suppressions", label: "Suppressions", href: "/admin/suppressions", surface: "admin", group: "Safety & Ops", supportsRecent: true },
@@ -63,6 +64,7 @@ export const NAV_ITEMS: NavItem[] = [
   { key: "operator-research-runs", label: "Research Runs", href: "/operator/ingestion/research/runs", surface: "operator", group: "Research & Intake", supportsRecent: true },
   { key: "operator-sendable-summary", label: "Sendable Summary", href: "/operator/ingestion/sendable-summary", surface: "operator", group: "Research & Intake", supportsRecent: true },
   { key: "operator-llm-exception-queue", label: "LLM Exception Queue", href: "/operator/ingestion-exceptions", surface: "operator", group: "Research & Intake", supportsRecent: true },
+  { key: "operator-composition", label: "Composition Workbench", href: "/operator/composition", surface: "operator", group: "Research & Intake", supportsRecent: true },
 
   { key: "operator-runtime-health", label: "Runtime Health", href: "/operator/system", surface: "operator", group: "Monitoring", supportsRecent: true },
   { key: "operator-suppressions", label: "Read-Only Suppressions", href: "/operator/suppressions", surface: "operator", group: "Monitoring", supportsRecent: true },
@@ -76,7 +78,9 @@ export const NAV_ITEMS: NavItem[] = [
   // Hidden detail routes for breadcrumb/recent support
   { key: "admin-campaign-detail", label: "Campaign Detail", href: "/admin/campaigns/", surface: "admin", group: "Campaigns", match: "prefix", hidden: true, supportsRecent: true },
   { key: "admin-client-detail", label: "Client Detail", href: "/admin/clients/", surface: "admin", group: "Onboarding", match: "prefix", hidden: true, supportsRecent: true },
+  { key: "admin-composition-run-detail", label: "Composition Run Detail", href: "/admin/composition/runs/", surface: "admin", group: "Data & Research", match: "prefix", hidden: true, supportsRecent: true },
   { key: "operator-thread-detail", label: "Thread Detail", href: "/operator/threads/", surface: "operator", group: "Execution", match: "prefix", hidden: true, supportsRecent: true },
+  { key: "operator-composition-run-detail", label: "Composition Run Detail", href: "/operator/composition/runs/", surface: "operator", group: "Research & Intake", match: "prefix", hidden: true, supportsRecent: true },
   { key: "client-report-detail", label: "Report Detail", href: "/client/reports/", surface: "client", group: "Overview", match: "prefix", hidden: true, supportsRecent: true }
 ];
 

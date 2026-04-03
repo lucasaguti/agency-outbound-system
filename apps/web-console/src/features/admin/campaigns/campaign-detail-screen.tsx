@@ -465,6 +465,9 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
 
           <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
             <h2 style={{ marginTop: 0 }}>Recent composition runs ({compositionRuns.length})</h2>
+            <p style={{ marginTop: 0 }}>
+              <Link href={`/admin/composition/runs?campaignId=${encodeURIComponent(campaignId)}`}>Open composition workbench for this campaign</Link>
+            </p>
             {compositionRuns.length === 0 ? <p>No composition runs recorded yet.</p> : null}
             <ul style={{ margin: 0, paddingLeft: 18 }}>
               {asArray(compositionRuns).map((run, index) => {
@@ -479,7 +482,8 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
                     {asString(run.fallbackReason, "none")} · review:{asString(run.reviewReason, "none")} · provider:
                     {asString(run.providerName, "n/a")}/{asString(run.providerModel, "n/a")} · template:
                     {asString(template?.templateName, asString(run.templateId, "n/a"))} · guardrail:
-                    {asString(renderedArtifact?.guardrailOutcome, "n/a")} · created:{asString(run.createdAt, "n/a")}
+                    {asString(renderedArtifact?.guardrailOutcome, "n/a")} · created:{asString(run.createdAt, "n/a")} ·{" "}
+                    <Link href={`/admin/composition/runs/${encodeURIComponent(asString(run.id, ""))}`}>open run</Link>
                   </li>
                 );
               })}

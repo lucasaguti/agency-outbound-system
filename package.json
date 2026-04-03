@@ -72,6 +72,7 @@
     "step63:ui-ux-consistency-rbac-experience-and-verification-rollout": "node scripts/step63-ui-ux-consistency-rbac-experience-and-verification-rollout.js",
     "verify:step64-runtime-hardening": "node scripts/verify-step-64-runtime-hardening.js",
     "verify:step65-true-llm-composition": "node scripts/verify-step-65-true-llm-composition.js",
+    "verify:step66-composition-workbench": "node scripts/verify-step-66-composition-workbench.js",
     "release:go-live-readiness": "pnpm step37:runtime-evidence-bundle",
     "typecheck": "turbo typecheck",
     "lint": "turbo lint",

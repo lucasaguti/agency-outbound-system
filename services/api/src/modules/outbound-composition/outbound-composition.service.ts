@@ -1,5 +1,5 @@
 import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
-import { prisma } from "@repo/db";
+import { EventSource, Prisma, prisma } from "@repo/db";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { CandidateCompositionService } from "./candidate-composition.service";
 import { CompositionArtifactService } from "./composition-artifact.service";
@@ -14,7 +14,18 @@ export class OutboundCompositionService {
   ) {}
 
   async listRuns(
-    input: { campaignId?: string; sequenceEnrollmentId?: string; limit?: number },
+    input: {
+      campaignId?: string;
+      sequenceEnrollmentId?: string;
+      status?: string;
+      compositionMode?: string;
+      providerName?: string;
+      fallbackUsed?: boolean;
+      reviewRequired?: boolean;
+      createdFrom?: string;
+      createdTo?: string;
+      limit?: number;
+    },
     context: TenantRequestContext
   ) {
     if (input.campaignId) {
@@ -28,6 +39,12 @@ export class OutboundCompositionService {
     const run = await this.artifactService.getRun(runId);
     this.assertClientReadable(run.campaign.clientId, context);
     return run;
+  }
+
+  async getRunHistory(runId: string, context: TenantRequestContext, limit?: number) {
+    const run = await this.artifactService.getRun(runId);
+    this.assertClientReadable(run.campaign.clientId, context);
+    return this.artifactService.listRunHistory(runId, limit ?? 20);
   }
 
   async getContextEnvelope(input: { sequenceEnrollmentId: string; stepNumber: number }, context: TenantRequestContext) {
@@ -115,6 +132,118 @@ export class OutboundCompositionService {
     };
   }
 
+  async retryRun(
+    runId: string,
+    input: { reason: string; forceRerun?: boolean; useLatestPromptVersion?: boolean; regenerateContext?: boolean },
+    context: TenantRequestContext
+  ) {
+    this.assertAdminWriteAccess(context);
+
+    const run = await this.artifactService.getRun(runId);
+    this.assertClientReadable(run.campaign.clientId, context);
+
+    const resolved = await this.contextResolver.resolveEnrollmentStepContext(run.sequenceEnrollmentId, run.stepNumber);
+    if (!input.useLatestPromptVersion) {
+      resolved.systemContext.promptVersion = run.promptVersion ?? resolved.systemContext.promptVersion;
+    }
+
+    const result = await this.candidateComposition.composeForEnrollmentStep({
+      sequenceEnrollmentId: run.sequenceEnrollmentId,
+      campaignId: run.campaignId,
+      stepNumber: run.stepNumber,
+      envelope: resolved,
+      forceRerun: input.forceRerun ?? true
+    });
+
+    await this.writeWorkbenchEvent(run.sequenceEnrollmentId, "retry_requested", context, {
+      sourceRunId: runId,
+      targetRunId: result.run.id,
+      reason: input.reason,
+      options: {
+        forceRerun: Boolean(input.forceRerun ?? true),
+        useLatestPromptVersion: Boolean(input.useLatestPromptVersion),
+        regenerateContext: Boolean(input.regenerateContext)
+      }
+    });
+
+    return {
+      retriedFromRunId: runId,
+      run: result.run,
+      artifact: result.artifact,
+      reused: result.reused,
+      mode: result.mode,
+      factsHash: result.factsHash
+    };
+  }
+
+  async overrideRun(
+    runId: string,
+    input: {
+      reason: string;
+      action: "accept_deterministic_fallback" | "approve_manual_edit" | "mark_approved";
+      subjectRendered?: string;
+      bodyRendered?: string;
+    },
+    context: TenantRequestContext
+  ) {
+    this.assertAdminWriteAccess(context);
+
+    const run = await this.artifactService.getRun(runId);
+    this.assertClientReadable(run.campaign.clientId, context);
+
+    const updatedArtifact = await prisma.renderedOutboundArtifact.update({
+      where: { sourceRunId: run.id },
+      data: {
+        ...(input.action === "approve_manual_edit" && input.subjectRendered
+          ? { subjectRendered: input.subjectRendered }
+          : {}),
+        ...(input.action === "approve_manual_edit" && input.bodyRendered
+          ? { bodyRendered: input.bodyRendered, plainTextRendered: input.bodyRendered }
+          : {}),
+        reviewRequired: false,
+        compositionWarnings: {
+          set: [
+            ...(Array.isArray(run.renderedArtifact?.compositionWarnings)
+              ? (run.renderedArtifact?.compositionWarnings as unknown[]).map((entry) => String(entry))
+              : []),
+            `override_action:${input.action}`
+          ] as unknown as Prisma.InputJsonValue
+        }
+      }
+    });
+
+    const updatedRun = await prisma.outboundCompositionRun.update({
+      where: { id: run.id },
+      data: {
+        status: "READY_TO_SEND",
+        reviewReason: null,
+        fallbackReason:
+          input.action === "accept_deterministic_fallback"
+            ? run.fallbackReason ?? "manual_override_accept_deterministic_fallback"
+            : run.fallbackReason
+      }
+    });
+
+    await this.writeWorkbenchEvent(run.sequenceEnrollmentId, "override_applied", context, {
+      runId,
+      action: input.action,
+      reason: input.reason,
+      updatedFields:
+        input.action === "approve_manual_edit"
+          ? {
+              subjectEdited: Boolean(input.subjectRendered),
+              bodyEdited: Boolean(input.bodyRendered)
+            }
+          : {}
+    });
+
+    return {
+      run: updatedRun,
+      artifact: updatedArtifact,
+      overrideApplied: true
+    };
+  }
+
   private composeFromEnvelope(
     input: { sequenceEnrollmentId: string; stepNumber: number; forceRerun?: boolean },
     envelope: Awaited<ReturnType<CompositionContextResolverService["resolveEnrollmentStepContext"]>>
@@ -148,6 +277,32 @@ export class OutboundCompositionService {
         throw new ForbiddenException("Cross-tenant access is forbidden");
       }
     }
+  }
+
+  private assertAdminWriteAccess(context: TenantRequestContext) {
+    if (context.principalType !== "operator" || context.role !== "ADMIN") {
+      throw new ForbiddenException("admin_write_access_required");
+    }
+  }
+
+  private async writeWorkbenchEvent(
+    entityId: string,
+    action: string,
+    context: TenantRequestContext,
+    payload: Record<string, unknown>
+  ) {
+    await prisma.eventLedgerEntry.create({
+      data: {
+        entityType: "outbound_composition",
+        entityId,
+        eventType: `outbound-composition.workbench.${action}`,
+        eventSource: EventSource.OPERATOR_ACTION,
+        normalizedPayload: ({
+          context,
+          payload
+        } as unknown) as Prisma.InputJsonValue
+      }
+    });
   }
 
 }

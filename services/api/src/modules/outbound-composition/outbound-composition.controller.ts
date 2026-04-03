@@ -1,14 +1,94 @@
 import { Body, Controller, Get, Headers, Param, Post, Query, UnauthorizedException } from "@nestjs/common";
+import { IsBooleanString, IsIn, IsOptional, IsString } from "class-validator";
 import { loadAppEnv } from "@repo/config";
 import { PrincipalTypes } from "../../common/decorators/principal-types.decorator";
 import { Public } from "../../common/decorators/public.decorator";
 import { RequestContext } from "../../common/decorators/request-context.decorator";
+import { Roles } from "../../common/decorators/roles.decorator";
 import { TenantScoped } from "../../common/decorators/tenant-scoped.decorator";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { OutboundCompositionService } from "./outbound-composition.service";
 
+class CompositionRunsQueryDto {
+  @IsOptional()
+  @IsString()
+  campaignId?: string;
+
+  @IsOptional()
+  @IsString()
+  sequenceEnrollmentId?: string;
+
+  @IsOptional()
+  @IsString()
+  status?: string;
+
+  @IsOptional()
+  @IsString()
+  compositionMode?: string;
+
+  @IsOptional()
+  @IsString()
+  providerName?: string;
+
+  @IsOptional()
+  @IsBooleanString()
+  fallbackUsed?: string;
+
+  @IsOptional()
+  @IsBooleanString()
+  reviewRequired?: string;
+
+  @IsOptional()
+  @IsString()
+  createdFrom?: string;
+
+  @IsOptional()
+  @IsString()
+  createdTo?: string;
+
+  @IsOptional()
+  @IsString()
+  limit?: string;
+}
+
+class CompositionRunHistoryQueryDto {
+  @IsOptional()
+  @IsString()
+  limit?: string;
+}
+
+class RetryRunDto {
+  @IsString()
+  reason!: string;
+
+  @IsOptional()
+  forceRerun?: boolean;
+
+  @IsOptional()
+  useLatestPromptVersion?: boolean;
+
+  @IsOptional()
+  regenerateContext?: boolean;
+}
+
+class OverrideRunDto {
+  @IsString()
+  reason!: string;
+
+  @IsIn(["accept_deterministic_fallback", "approve_manual_edit", "mark_approved"])
+  action!: "accept_deterministic_fallback" | "approve_manual_edit" | "mark_approved";
+
+  @IsOptional()
+  @IsString()
+  subjectRendered?: string;
+
+  @IsOptional()
+  @IsString()
+  bodyRendered?: string;
+}
+
 @TenantScoped()
-@PrincipalTypes("operator", "client")
+@PrincipalTypes("operator")
 @Controller("outbound-composition")
 export class OutboundCompositionController {
   private readonly env = loadAppEnv();
@@ -19,17 +99,21 @@ export class OutboundCompositionController {
   constructor(private readonly outboundCompositionService: OutboundCompositionService) {}
 
   @Get("runs")
-  listRuns(
-    @Query("campaignId") campaignId: string | undefined,
-    @Query("sequenceEnrollmentId") sequenceEnrollmentId: string | undefined,
-    @Query("limit") limit: string | undefined,
-    @RequestContext() context: TenantRequestContext
-  ) {
+  @Roles("ADMIN", "OPERATOR")
+  listRuns(@Query() query: CompositionRunsQueryDto, @RequestContext() context: TenantRequestContext) {
+    const parsedLimit = query?.limit ? Number(query.limit) : undefined;
     return this.outboundCompositionService.listRuns(
       {
-        campaignId,
-        sequenceEnrollmentId,
-        limit: limit ? Number(limit) : undefined
+        campaignId: query?.campaignId,
+        sequenceEnrollmentId: query?.sequenceEnrollmentId,
+        status: query?.status,
+        compositionMode: query?.compositionMode,
+        providerName: query?.providerName,
+        fallbackUsed: query?.fallbackUsed === undefined ? undefined : query.fallbackUsed === "true",
+        reviewRequired: query?.reviewRequired === undefined ? undefined : query.reviewRequired === "true",
+        createdFrom: query?.createdFrom,
+        createdTo: query?.createdTo,
+        limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined
       },
       context
     );
@@ -56,8 +140,36 @@ export class OutboundCompositionController {
   }
 
   @Get("runs/:runId")
+  @Roles("ADMIN", "OPERATOR")
   getRun(@Param("runId") runId: string, @RequestContext() context: TenantRequestContext) {
     return this.outboundCompositionService.getRun(runId, context);
+  }
+
+  @Get("runs/:runId/history")
+  @Roles("ADMIN", "OPERATOR")
+  getRunHistory(
+    @Param("runId") runId: string,
+    @Query() query: CompositionRunHistoryQueryDto,
+    @RequestContext() context: TenantRequestContext
+  ) {
+    const parsedLimit = query?.limit ? Number(query.limit) : undefined;
+    return this.outboundCompositionService.getRunHistory(
+      runId,
+      context,
+      Number.isFinite(parsedLimit) ? parsedLimit : undefined
+    );
+  }
+
+  @Post("runs/:runId/retry")
+  @Roles("ADMIN")
+  retryRun(@Param("runId") runId: string, @Body() body: RetryRunDto, @RequestContext() context: TenantRequestContext) {
+    return this.outboundCompositionService.retryRun(runId, body, context);
+  }
+
+  @Post("runs/:runId/override")
+  @Roles("ADMIN")
+  overrideRun(@Param("runId") runId: string, @Body() body: OverrideRunDto, @RequestContext() context: TenantRequestContext) {
+    return this.outboundCompositionService.overrideRun(runId, body, context);
   }
 
   @Post("compose")
