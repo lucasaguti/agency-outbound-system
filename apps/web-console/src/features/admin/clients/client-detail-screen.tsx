@@ -2,6 +2,12 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { DependencyListCard } from "@/components/detail/DependencyListCard";
+import { DetailPageHeader } from "@/components/detail/DetailPageHeader";
+import { DetailSummaryCard } from "@/components/detail/DetailSummaryCard";
+import { NextActionPanel } from "@/components/detail/NextActionPanel";
+import { RelatedObjectsPanel } from "@/components/detail/RelatedObjectsPanel";
+import { StatusFieldGrid } from "@/components/detail/StatusFieldGrid";
 import { MutationStatus } from "@/components/workflow/mutation-status";
 import { getMutationEvidence, type MutationEvidence } from "@/components/observability/evidence-utils";
 import { asArray, asObject, asString } from "@/features/admin/shared/value-utils";
@@ -58,6 +64,51 @@ export function ClientDetailScreen({ clientId }: { clientId: string }) {
   const dependencyCounts = asObject(dependencyImpact?.dependencyCounts);
   const guardedDelete = asObject(dependencyImpact?.guardedDelete);
 
+  const nextAction = activeProfile.id
+    ? {
+        label: "Create campaign",
+        reason: "Client profile linkage exists; campaign setup is the next lifecycle step.",
+        href: "/admin/campaigns/new",
+        blocked: false
+      }
+    : {
+        label: "Create client profile",
+        reason: "Client profile is required before launchable campaign configuration.",
+        href: `/admin/client-profiles/new?clientId=${encodeURIComponent(clientId)}`,
+        blocked: true,
+        blockers: ["No active client profile is currently linked"]
+      };
+
+  const relatedObjects = [
+    { type: "Client profile", label: asString(activeProfile.profileName, "Create profile"), href: "/admin/client-profiles", status: asString(activeProfile.readiness, "NOT_CONFIGURED") },
+    { type: "Campaigns", label: `${asString(campaignSummary.totalCampaigns, "0")} linked campaign(s)`, href: "/admin/campaigns", status: asString(campaignSummary.activeCampaignCount, "0") + " active" },
+    { type: "Reports", label: "Client reporting overview", href: "/client/reports" }
+  ];
+
+  const dependencyItems = [
+    {
+      id: "profile",
+      label: "Client profile linkage",
+      status: activeProfile.id ? ("ok" as const) : ("blocked" as const),
+      details: activeProfile.id ? "Profile is linked" : "Create a client profile to proceed",
+      href: "/admin/client-profiles"
+    },
+    {
+      id: "identity",
+      label: "Sending identities",
+      status: sendingIdentities.length > 0 ? ("ok" as const) : ("warn" as const),
+      details: `${sendingIdentities.length} linked identity records`,
+      href: "/admin/sending-identities"
+    },
+    {
+      id: "offers",
+      label: "Offer readiness",
+      status: offers.length > 0 ? ("ok" as const) : ("warn" as const),
+      details: `${offers.length} current offers`,
+      href: "/admin/offers"
+    }
+  ];
+
   async function onArchive() {
     if (mutating) return;
     setMutating(true);
@@ -95,23 +146,40 @@ export function ClientDetailScreen({ clientId }: { clientId: string }) {
 
   return (
     <section style={{ display: "grid", gap: 12 }}>
-      <header>
-        <h1 style={{ margin: 0 }}>Client detail</h1>
-        <small>
-          clientId: {clientId} · <Link href="/admin/clients">Back to clients</Link>
-        </small>
-      </header>
+      <DetailPageHeader
+        title={asString(client?.displayName, "Client detail")}
+        objectLabel="Client"
+        statuses={[asString(client?.status, "UNKNOWN")]}
+        parentContext={[{ label: "clientId", value: clientId, href: "/admin/clients" }]}
+        primaryAction={<Link href={`/admin/clients/${encodeURIComponent(clientId)}/edit`}>Edit client</Link>}
+        secondaryActions={<Link href="/admin/clients">Back to clients</Link>}
+        metadata={[
+          { label: "Onboarding state", value: asString(inferOnboardingState(client ?? {}), "UNKNOWN") },
+          { label: "Profiles", value: asString(profileSummary.totalProfiles, "0") },
+          { label: "Campaigns", value: asString(campaignSummary.totalCampaigns, "0") }
+        ]}
+      />
 
       <MutationStatus error={error} notice={notice} onRetry={() => void load()} evidence={evidence} />
       {loading ? <p>Loading client…</p> : null}
 
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
+        <NextActionPanel primary={nextAction} emptyLabel="No immediate action available." />
+        <RelatedObjectsPanel title="Related objects" items={relatedObjects} emptyLabel="No related objects." />
+        <DependencyListCard title="Dependencies" items={dependencyItems} emptyLabel="No dependency signals available." />
+      </div>
+
       {!loading && client ? (
         <>
-          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 6 }}>
-            <h2 style={{ marginTop: 0, marginBottom: 0 }}>Client summary</h2>
-            <div>Name: {asString(client.displayName)}</div>
-            <div>Legal name: {asString(client.legalName)}</div>
-            <div>Status: {asString(client.status)}</div>
+          <DetailSummaryCard title="Client summary">
+            <StatusFieldGrid
+              fields={[
+                { label: "Name", value: asString(client.displayName) },
+                { label: "Legal name", value: asString(client.legalName) },
+                { label: "Status", value: asString(client.status) },
+                { label: "Primary contact", value: `${asString(client.primaryContactName)} · ${asString(client.primaryContactEmail)}` }
+              ]}
+            />
             {asString(client.status) === "INACTIVE" ? (
               <div style={{ color: "#92400e", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 8, padding: 8 }}>
                 Archived client: hidden from default active selectors and blocked for new campaign dependency usage.
@@ -120,14 +188,13 @@ export function ClientDetailScreen({ clientId }: { clientId: string }) {
             <div>
               Onboarding state: <OnboardingStateBadge state={inferOnboardingState(client)} />
             </div>
-            <div>Primary contact: {asString(client.primaryContactName)} · {asString(client.primaryContactEmail)}</div>
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
               <Link href={`/admin/clients/${encodeURIComponent(clientId)}/edit`}>Edit client</Link>
               <Link href={`/admin/clients/${encodeURIComponent(clientId)}/onboarding`}>Open onboarding workspace</Link>
               <Link href={`/admin/client-profiles/new?clientId=${encodeURIComponent(clientId)}`}>Create client profile</Link>
               <Link href="/admin/client-profiles">Manage client profiles</Link>
             </div>
-          </article>
+          </DetailSummaryCard>
 
           <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
             <h2 style={{ marginTop: 0, marginBottom: 0 }}>Lifecycle controls</h2>

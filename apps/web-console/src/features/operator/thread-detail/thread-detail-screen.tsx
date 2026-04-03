@@ -2,6 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { DependencyListCard } from "@/components/detail/DependencyListCard";
+import { DetailPageHeader } from "@/components/detail/DetailPageHeader";
+import { NextActionPanel } from "@/components/detail/NextActionPanel";
+import { RelatedObjectsPanel } from "@/components/detail/RelatedObjectsPanel";
 import { ActionTimeline } from "@/components/observability/action-timeline";
 import { getMutationEvidence, type MutationEvidence } from "@/components/observability/evidence-utils";
 import { MutationStatus } from "@/components/workflow/mutation-status";
@@ -217,22 +221,89 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
       ? `/admin/suppressions/${encodeURIComponent(String(suppressionResult.id))}`
       : null;
 
+  const threadStatus = getString(detail?.threadStatus, "UNKNOWN");
+  const nextAction =
+    threadStatus === "OPEN"
+      ? {
+          label: "Send manual reply",
+          reason: "Open thread state requires direct operator response handling.",
+          href: "#manual-reply",
+          blocked: false
+        }
+      : {
+          label: "Review handoff status",
+          reason: "Non-open thread should be advanced through handoff or suppression workflows.",
+          href: "#handoff-status",
+          blocked: false
+        };
+
+  const relatedObjects = [
+    { type: "Campaign", label: getString(campaign.campaignName, "Campaign"), href: "/operator/reply-sla/queue", status: getString(campaign.id, "n/a") },
+    { type: "Contact", label: `${getString(contact.firstName, "")}`.trim() || getString(contact.email, "Contact"), href: "/operator/contacts", status: getString(contact.id, "n/a") },
+    { type: "Account", label: getString(account.accountName, "Account"), href: "/operator/accounts", status: getString(account.id, "n/a") },
+    { type: "Suppression", label: "Suppression controls", href: adminCreateSuppressionHref, status: suppressionResult ? "Created in session" : "Not created" }
+  ];
+
+  const dependencyItems = [
+    {
+      id: "assigned-operator",
+      label: "Operator ownership",
+      status: assignedOperator.email ? ("ok" as const) : ("warn" as const),
+      details: assignedOperator.email ? `Assigned to ${getString(assignedOperator.email)}` : "Thread is not assigned",
+      href: "#takeover"
+    },
+    {
+      id: "sla",
+      label: "SLA state",
+      status: getString(detail?.replySlaStatus).toUpperCase().includes("BREACH") ? ("blocked" as const) : ("warn" as const),
+      details: getString(detail?.replySlaStatus, "none"),
+      href: "#replies-sla"
+    },
+    {
+      id: "handoffs",
+      label: "Handoff records",
+      status: handoffs.length > 0 ? ("ok" as const) : ("info" as const),
+      details: `${handoffs.length} handoff record(s)`,
+      href: "#handoff-status"
+    }
+  ];
+
   return (
     <section style={{ display: "grid", gap: 14 }}>
-      <header style={{ display: "grid", gap: 6 }}>
-        <h1 style={{ margin: 0 }}>Thread detail</h1>
-        <small>
-          threadId: {threadId} · <Link href="/operator/reply-sla/queue">Back to queue</Link>
-        </small>
-      </header>
+      <DetailPageHeader
+        title={`Thread ${threadId}`}
+        objectLabel="Thread"
+        statuses={[threadStatus, `SLA:${getString(detail?.replySlaStatus, "none")}`]}
+        parentContext={[{ label: "threadId", value: threadId, href: "/operator/reply-sla/queue" }]}
+        primaryAction={<Link href="#manual-reply">Manual reply</Link>}
+        secondaryActions={<Link href="/operator/reply-sla/queue">Back to queue</Link>}
+        metadata={[
+          { label: "Ownership", value: getString(detail?.ownershipType, "n/a") },
+          { label: "Assigned", value: getString(assignedOperator.email, "Unassigned") },
+          { label: "Last activity", value: getString(detail?.lastActivityAt, "n/a") }
+        ]}
+      />
 
       {loading ? <p>Loading thread…</p> : null}
       <MutationStatus error={error} notice={notice} onRetry={() => void load()} guidance={guidance} evidence={evidence} />
 
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
+        <NextActionPanel
+          primary={nextAction}
+          secondary={[
+            { label: "Create handoff", href: "#create-handoff" },
+            { label: "Create suppression", href: "#create-suppression" }
+          ]}
+          emptyLabel="No immediate next action available."
+        />
+        <RelatedObjectsPanel title="Related objects" items={relatedObjects} emptyLabel="No related objects available." />
+        <DependencyListCard title="Dependencies" items={dependencyItems} emptyLabel="No dependency records available." />
+      </div>
+
       {!loading && detail ? (
         <>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(240px,1fr))", gap: 12 }}>
-            <article style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
+            <article id="takeover" style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
               <h2 style={{ marginTop: 0 }}>Context</h2>
               <div>Client: {getString(getObject(detail.client).displayName)}</div>
               <div>Campaign: {getString(campaign.campaignName)}</div>
@@ -254,7 +325,7 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
             </article>
           </div>
 
-          <article style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
+          <article id="replies-sla" style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
             <h2 style={{ marginTop: 0 }}>Message timeline</h2>
             {messages.length === 0 ? <p>No messages.</p> : null}
             <ul style={{ margin: 0, paddingLeft: 18 }}>
@@ -287,7 +358,7 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
           <ActionTimeline title="Action timeline" events={timeline} emptyMessage="No thread events recorded yet." />
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(260px,1fr))", gap: 12 }}>
-            <article style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
+            <article id="manual-reply" style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
               <h2 style={{ marginTop: 0 }}>Manual reply</h2>
               <ManualReplyForm
                 disabled={sendingReply}
@@ -295,7 +366,7 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
               />
             </article>
 
-            <article style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
+            <article id="create-handoff" style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
               <h2 style={{ marginTop: 0 }}>Create handoff</h2>
               <CreateHandoffForm
                 disabled={creatingHandoff}
@@ -307,7 +378,7 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
           </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(260px,1fr))", gap: 12 }}>
-            <article style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
+            <article id="handoff-status" style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
               <h2 style={{ marginTop: 0 }}>Update handoff status</h2>
               <UpdateHandoffForm
                 disabled={updatingHandoff}
@@ -321,7 +392,7 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
               />
             </article>
 
-            <article style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
+            <article id="create-suppression" style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
               <h2 style={{ marginTop: 0 }}>Create suppression</h2>
               <small>
                 Canonical suppression management: <Link href={adminCreateSuppressionHref}>open prefilled suppression surface</Link>

@@ -2,6 +2,11 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { DependencyListCard } from "@/components/detail/DependencyListCard";
+import { DetailPageHeader } from "@/components/detail/DetailPageHeader";
+import { NextActionPanel } from "@/components/detail/NextActionPanel";
+import { RelatedObjectsPanel } from "@/components/detail/RelatedObjectsPanel";
+import { StatusFieldGrid } from "@/components/detail/StatusFieldGrid";
 import { EvidenceReferenceList } from "@/components/observability/evidence-reference-list";
 import { getMutationEvidence, type MutationEvidence } from "@/components/observability/evidence-utils";
 import { MutationStatus } from "@/components/workflow/mutation-status";
@@ -85,28 +90,94 @@ export function ClientReportDetailScreen({ reportId }: { reportId: string }) {
 
   const summary = asObject(report?.summarySnapshot);
 
+  const reportStatus = asString(report?.deliveryStatus, "UNKNOWN");
+  const nextAction =
+    reportStatus === "DELIVERED"
+      ? {
+          label: "Review campaign progress",
+          reason: "Report is delivered and ready for campaign-level review.",
+          href: "/client/campaigns",
+          blocked: false
+        }
+      : {
+          label: "Retry CSV export",
+          reason: "Delivery/export artifacts may still be processing.",
+          href: "#report-export",
+          blocked: artifactUnavailable,
+          blockers: artifactUnavailable ? ["CSV artifact currently unavailable"] : []
+        };
+
+  const relatedObjects = [
+    {
+      type: "Client reports",
+      label: "Report history",
+      href: "/client/reports",
+      status: "Related reports"
+    },
+    {
+      type: "Campaign overview",
+      label: "Campaign status summary",
+      href: "/client/campaigns",
+      status: "Performance context"
+    }
+  ];
+
+  const dependencyItems = [
+    {
+      id: "delivery-status",
+      label: "Delivery status",
+      status: reportStatus === "DELIVERED" ? ("ok" as const) : ("warn" as const),
+      details: reportStatus,
+      href: "#report-export"
+    },
+    {
+      id: "artifact",
+      label: "CSV artifact",
+      status: artifactUnavailable ? ("blocked" as const) : ("ok" as const),
+      details: artifactUnavailable ? "Artifact unavailable" : "Artifact retrieval available",
+      href: "#report-export"
+    }
+  ];
+
   return (
     <section style={{ display: "grid", gap: 12 }}>
-      <header>
-        <h1 style={{ margin: 0 }}>Report detail</h1>
-        <small>
-          reportId: {reportId} · <Link href="/client/reports">Back to reports</Link>
-        </small>
-      </header>
+      <DetailPageHeader
+        title={`Report ${reportId}`}
+        objectLabel="Report"
+        statuses={[reportStatus, `scope:${asString(report?.scope, "n/a")}`]}
+        parentContext={[{ label: "reportId", value: reportId, href: "/client/reports" }]}
+        primaryAction={<Link href="#report-export">Export CSV</Link>}
+        secondaryActions={<Link href="/client/reports">Back to reports</Link>}
+        metadata={[
+          { label: "Period start", value: asString(report?.reportingPeriodStart, "n/a") },
+          { label: "Period end", value: asString(report?.reportingPeriodEnd, "n/a") },
+          { label: "Generated", value: asString(report?.generatedAt, asString(report?.createdAt, "n/a")) }
+        ]}
+      />
 
       <MutationStatus error={error} notice={notice} onRetry={() => void load()} guidance={guidance} evidence={evidence} />
       {loading ? <p>Loading report…</p> : null}
 
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
+        <NextActionPanel primary={nextAction} emptyLabel="No immediate next action available." />
+        <RelatedObjectsPanel title="Related objects" items={relatedObjects} emptyLabel="No related objects available." />
+        <DependencyListCard title="Dependencies" items={dependencyItems} emptyLabel="No dependency records." />
+      </div>
+
       {!loading && report ? (
         <>
-          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 4 }}>
+          <article id="report-export" style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
             <h2 style={{ marginTop: 0 }}>Report metadata</h2>
-            <div>periodStart: {asString(report.reportingPeriodStart)}</div>
-            <div>periodEnd: {asString(report.reportingPeriodEnd)}</div>
-            <div>generatedAt: {asString(report.generatedAt, asString(report.createdAt))}</div>
-            <div>deliveryStatus: {asString(report.deliveryStatus)}</div>
-            <div>scope: {asString(report.scope)}</div>
-            <div>artifactUrl: {asString(report.artifactUrl, "not provided")}</div>
+            <StatusFieldGrid
+              fields={[
+                { label: "periodStart", value: asString(report.reportingPeriodStart) },
+                { label: "periodEnd", value: asString(report.reportingPeriodEnd) },
+                { label: "generatedAt", value: asString(report.generatedAt, asString(report.createdAt)) },
+                { label: "deliveryStatus", value: asString(report.deliveryStatus) },
+                { label: "scope", value: asString(report.scope) },
+                { label: "artifactUrl", value: asString(report.artifactUrl, "not provided") }
+              ]}
+            />
             <button type="button" disabled={downloading} onClick={() => void onDownloadCsv()}>
               {downloading ? "Preparing download…" : "Download CSV"}
             </button>

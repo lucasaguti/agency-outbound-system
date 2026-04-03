@@ -2,6 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { DependencyListCard } from "@/components/detail/DependencyListCard";
+import { DetailPageHeader } from "@/components/detail/DetailPageHeader";
+import { NextActionPanel } from "@/components/detail/NextActionPanel";
+import { RelatedObjectsPanel } from "@/components/detail/RelatedObjectsPanel";
 import { ActionTimeline } from "@/components/observability/action-timeline";
 import { getMutationEvidence, type MutationEvidence } from "@/components/observability/evidence-utils";
 import { MutationStatus } from "@/components/workflow/mutation-status";
@@ -93,6 +97,87 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
 
   const latestEconomics = economicsSnapshots[0] ?? null;
 
+  const status = asString(campaign?.status, "UNKNOWN");
+  const nextAction =
+    status === "DRAFT"
+      ? {
+          label: "Run launch checks",
+          reason: "Campaign must pass launch checks before approval and activation.",
+          href: "#lifecycle-controls",
+          blocked: false
+        }
+      : status === "AWAITING_LAUNCH_CHECKS"
+        ? {
+            label: "Approve campaign",
+            reason: "Launch checks should be reviewed and approved for activation.",
+            href: "#lifecycle-controls",
+            blocked: false
+          }
+        : status === "APPROVED"
+          ? {
+              label: "Activate campaign",
+              reason: "Campaign is approved and ready for activation.",
+              href: "#lifecycle-controls",
+              blocked: false
+            }
+          : {
+              label: "Review campaign timeline",
+              reason: "Monitor runtime activity and operational evidence.",
+              href: "#campaign-timeline",
+              blocked: false
+            };
+
+  const relatedObjects = [
+    {
+      type: "Offer",
+      label: asString(campaign?.offerProfileId, "Open offers"),
+      href: "/admin/offers",
+      status: "Offer linkage"
+    },
+    {
+      type: "Sequence preset",
+      label: asString(campaign?.sequencePresetId, "Open sequence presets"),
+      href: "/admin/sequence-presets",
+      status: "Preset linkage"
+    },
+    {
+      type: "Enrollments",
+      label: "Campaign enrollments",
+      href: `/admin/sequence-enrollments?campaignId=${encodeURIComponent(campaignId)}`,
+      status: "Execution objects"
+    },
+    {
+      type: "Economics",
+      label: "Campaign economics",
+      href: `/admin/campaigns/${encodeURIComponent(campaignId)}/economics`,
+      status: latestEconomics ? "Snapshot available" : "No snapshot"
+    }
+  ];
+
+  const dependencyItems = [
+    {
+      id: "launch-checks",
+      label: "Launch checks",
+      status: lastLaunchChecks?.passed ? ("ok" as const) : ("warn" as const),
+      details: lastLaunchChecks ? `passed: ${String(Boolean(lastLaunchChecks.passed))}` : "Not run in this session",
+      href: "#lifecycle-controls"
+    },
+    {
+      id: "copy-reviews",
+      label: "Copy reviews",
+      status: copyReviews.length > 0 ? ("ok" as const) : ("warn" as const),
+      details: `${copyReviews.length} review record(s)`,
+      href: "#copy-reviews"
+    },
+    {
+      id: "composition-runs",
+      label: "Composition runs",
+      status: compositionRuns.length > 0 ? ("ok" as const) : ("info" as const),
+      details: `${compositionRuns.length} recent run(s)`,
+      href: "#composition-runs"
+    }
+  ];
+
   useEffect(() => {
     void load();
   }, [load]);
@@ -137,15 +222,35 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
 
   return (
     <section style={{ display: "grid", gap: 12 }}>
-      <header>
-        <h1 style={{ margin: 0 }}>Campaign detail</h1>
-        <small>
-          campaignId: {campaignId} · <Link href="/admin/campaigns">Back to campaigns</Link>
-        </small>
-      </header>
+      <DetailPageHeader
+        title={asString(campaign?.campaignName, "Campaign detail")}
+        objectLabel="Campaign"
+        statuses={[status, `handoff:${asString(campaign?.handoffType, "n/a")}`]}
+        parentContext={[{ label: "campaignId", value: campaignId, href: "/admin/campaigns" }]}
+        primaryAction={<Link href="#lifecycle-controls">Lifecycle controls</Link>}
+        secondaryActions={<Link href="/admin/campaigns">Back to campaigns</Link>}
+        metadata={[
+          { label: "Freeze until", value: asString(campaign?.freezeUntilAt, "n/a") },
+          { label: "Launch date", value: asString(campaign?.launchDate, "n/a") },
+          { label: "Updated", value: asString(campaign?.updatedAt, "n/a") }
+        ]}
+      />
 
       <MutationStatus error={error} notice={notice} onRetry={() => void load()} guidance={guidance} evidence={evidence} />
       {loading ? <p>Loading campaign…</p> : null}
+
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
+        <NextActionPanel
+          primary={nextAction}
+          secondary={[
+            { label: "Open enrollments", href: `/admin/sequence-enrollments?campaignId=${encodeURIComponent(campaignId)}` },
+            { label: "Open economics", href: `/admin/campaigns/${encodeURIComponent(campaignId)}/economics` }
+          ]}
+          emptyLabel="No immediate action available."
+        />
+        <RelatedObjectsPanel title="Related objects" items={relatedObjects} emptyLabel="No related objects." />
+        <DependencyListCard title="Dependencies" items={dependencyItems} emptyLabel="No dependency records yet." />
+      </div>
 
       {!loading && campaign ? (
         <>
@@ -166,7 +271,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
             </div>
           </article>
 
-          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
+          <article id="lifecycle-controls" style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
             <h2 style={{ marginTop: 0 }}>Composer configuration visibility</h2>
             <div>Composer mode policy: {asString(campaign.compositionPolicy, "TEMPLATE_ONLY")}</div>
             <div>Deterministic fallback enabled: {String(asBoolean(campaign.allowDeterministicFallback, true))}</div>
@@ -312,7 +417,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
             </button>
           </article>
 
-          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
+          <article id="copy-reviews" style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
             <h2 style={{ marginTop: 0 }}>Evaluation window</h2>
             {evaluationWindow ? (
               <div style={{ display: "grid", gap: 4 }}>
@@ -329,7 +434,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
             )}
           </article>
 
-          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
+          <article id="composition-runs" style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
             <h2 style={{ marginTop: 0 }}>Launch checks result</h2>
             {!lastLaunchChecks ? <p>No launch-check run in this session.</p> : null}
             {lastLaunchChecks ? (
@@ -382,7 +487,9 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
           </article>
 
           {timelineError ? <p style={{ margin: 0, color: "#92400e" }}>Timeline note: {timelineError}</p> : null}
-          <ActionTimeline title="Campaign action timeline" events={timeline} emptyMessage="No campaign events recorded yet." />
+          <div id="campaign-timeline">
+            <ActionTimeline title="Campaign action timeline" events={timeline} emptyMessage="No campaign events recorded yet." />
+          </div>
         </>
       ) : null}
     </section>
