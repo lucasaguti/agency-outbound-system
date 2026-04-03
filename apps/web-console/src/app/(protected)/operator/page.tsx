@@ -1,62 +1,107 @@
-import { SurfaceGuard } from "@/components/auth/surface-guard";
-import { SurfaceHealthBanner } from "@/components/observability/surface-health-banner";
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { SurfaceGuard } from "@/components/auth/surface-guard";
+import { DashboardMetricStrip } from "@/components/dashboard/DashboardMetricStrip";
+import { DashboardSection } from "@/components/dashboard/DashboardSection";
+import { DashboardWorkList } from "@/components/dashboard/DashboardWorkList";
+import { HealthSummaryPanel } from "@/components/dashboard/HealthSummaryPanel";
+import { QuickActionBar } from "@/components/dashboard/QuickActionBar";
+import { loadOperatorDashboard, type OperatorDashboardData } from "@/features/operator/operator-dashboard-api";
+import { useApi } from "@/providers/api-provider";
 
 export default function OperatorSurfacePage() {
+  const request = useApi();
+  const [dashboard, setDashboard] = useState<OperatorDashboardData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const next = await loadOperatorDashboard(request);
+      setDashboard(next);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load operator dashboard");
+      setDashboard(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [request]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
   return (
     <SurfaceGuard surface="operator">
       <section style={{ display: "grid", gap: 12 }}>
-        <h1 style={{ marginBottom: 0 }}>Operator Control Panel</h1>
-        <p style={{ marginTop: 0 }}>
-          Workflow loop: reply queue → thread detail → takeover/manual reply/handoff/suppression.
-        </p>
-        <SurfaceHealthBanner compact />
-        <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 14, background: "#ffffff", display: "grid", gap: 8 }}>
-          <Link href="/operator/reply-sla/queue">Open reply SLA queue</Link>
-          <small>Start with active SLA items prioritized by urgency and due time.</small>
-        </div>
+        <header style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+          <div>
+            <h1 style={{ marginBottom: 0 }}>Operator Work Queue</h1>
+            <p style={{ marginTop: 6, marginBottom: 0 }}>Immediate queue action, SLA risk, manual review, and runtime context.</p>
+          </div>
+          <button type="button" onClick={() => void load()} disabled={loading}>
+            {loading ? "Refreshing…" : "Refresh"}
+          </button>
+        </header>
 
-        <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 14, background: "#ffffff", display: "grid", gap: 8 }}>
-          <Link href="/operator/system">Open system operations</Link>
-          <small>Review runtime health, execute preflight, and inspect evidence history.</small>
-        </div>
+        {error ? (
+          <article style={{ border: "1px solid #fecaca", background: "#fef2f2", color: "#991b1b", borderRadius: 10, padding: 12 }}>
+            {error}
+          </article>
+        ) : null}
 
-        <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 14, background: "#ffffff", display: "grid", gap: 8 }}>
-          <Link href="/operator/contacts">Open contacts</Link>
-          <small>Inspect sendability, suppression, and qualification context directly.</small>
-          <Link href="/operator/suppressions">Open suppressions (read-only)</Link>
-        </div>
+        {dashboard?.degraded.length ? (
+          <article style={{ border: "1px solid #fde68a", background: "#fffbeb", color: "#92400e", borderRadius: 10, padding: 12, display: "grid", gap: 4 }}>
+            <strong>Partial data loaded</strong>
+            {dashboard.degraded.map((item, index) => (
+              <small key={`degraded-${index}`}>{item}</small>
+            ))}
+          </article>
+        ) : null}
 
-        <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 14, background: "#ffffff", display: "grid", gap: 8 }}>
-          <Link href="/operator/accounts">Open accounts</Link>
-          <small>Review fit status, linked contacts, and thread saturation signals.</small>
-        </div>
+        {loading && !dashboard ? <p>Loading operator dashboard…</p> : null}
 
-        <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 14, background: "#ffffff", display: "grid", gap: 8 }}>
-          <Link href="/operator/qualification">Open qualification queue</Link>
-          <small>Prioritize review-required records and apply deterministic review actions.</small>
-        </div>
+        {dashboard ? (
+          <>
+            <DashboardMetricStrip metrics={dashboard.metrics} />
 
-        <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 14, background: "#ffffff", display: "grid", gap: 8 }}>
-          <Link href="/operator/lead-pool">Open lead-pool snapshots</Link>
-          <small>Track exhaustion warning states and remaining reachable population.</small>
-        </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr", gap: 12 }}>
+              <DashboardSection title="My work now" description="Prioritized queue preview with next-best actions">
+                <DashboardWorkList items={dashboard.workNow} emptyLabel="No active reply queue items right now." />
+              </DashboardSection>
 
-        <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 14, background: "#ffffff", display: "grid", gap: 8 }}>
-          <strong>Ingestion control plane</strong>
-          <Link href="/operator/ingestion/account-runs">Account ingestion runs</Link>
-          <Link href="/operator/ingestion/contact-runs">Contact discovery runs</Link>
-          <Link href="/operator/ingestion/research/seed-profiles">Research seed profiles</Link>
-          <small>Step 40 hooks live in research run detail via duplicate/provenance/review API calls.</small>
-          <small>Step 41 hooks add geography verification mode and sendability blocker visibility plus handoff eligibility checks.</small>
-          <Link href="/operator/ingestion/sendable-summary">Sendable summary</Link>
-          <small>Run account/contact ingestion flow and inspect final sendable candidates.</small>
-        </div>
+              <DashboardSection title="Manual review / handoffs" description="Queues requiring operator decisions">
+                <DashboardWorkList items={dashboard.manualReview} emptyLabel="No manual review items waiting." />
+              </DashboardSection>
+            </div>
 
-        <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 14, background: "#ffffff", display: "grid", gap: 8 }}>
-          <Link href="/operator/ingestion-exceptions">Open LLM exception queue</Link>
-          <small>Review LLM-assist review-required candidates with evidence-backed allow/deny controls.</small>
-        </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <DashboardSection title="Runtime visibility" description="Operational health context for today">
+                <HealthSummaryPanel metrics={dashboard.metrics.filter((item) => item.key === "runtime")} />
+              </DashboardSection>
+
+              <DashboardSection title="Quick actions" description="Jump into highest-priority queues">
+                <QuickActionBar actions={dashboard.quickActions} />
+              </DashboardSection>
+            </div>
+          </>
+        ) : null}
+
+        <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, background: "#ffffff", display: "grid", gap: 6 }}>
+          <strong>Supporting navigation</strong>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+            <Link href="/operator/reply-sla/queue">Reply SLA queue</Link>
+            <Link href="/operator/qualification">Qualification</Link>
+            <Link href="/operator/ingestion-exceptions">LLM exceptions</Link>
+            <Link href="/operator/system">System operations</Link>
+            <Link href="/operator/contacts">Contacts</Link>
+            <Link href="/operator/accounts">Accounts</Link>
+          </div>
+        </article>
       </section>
     </SurfaceGuard>
   );

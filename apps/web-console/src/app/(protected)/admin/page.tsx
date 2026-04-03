@@ -1,104 +1,118 @@
-import { SurfaceGuard } from "@/components/auth/surface-guard";
-import { SurfaceHealthBanner } from "@/components/observability/surface-health-banner";
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { SurfaceGuard } from "@/components/auth/surface-guard";
+import { BlockerSummaryPanel } from "@/components/dashboard/BlockerSummaryPanel";
+import { DashboardMetricStrip } from "@/components/dashboard/DashboardMetricStrip";
+import { DashboardSection } from "@/components/dashboard/DashboardSection";
+import { DashboardWorkList } from "@/components/dashboard/DashboardWorkList";
+import { HealthSummaryPanel } from "@/components/dashboard/HealthSummaryPanel";
+import { QuickActionBar } from "@/components/dashboard/QuickActionBar";
+import { RecentChangesPanel } from "@/components/dashboard/RecentChangesPanel";
+import { loadAdminDashboard, type AdminDashboardData } from "@/features/admin/admin-dashboard-api";
+import { useApi } from "@/providers/api-provider";
 
 export default function AdminSurfacePage() {
+  const request = useApi();
+  const [dashboard, setDashboard] = useState<AdminDashboardData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const next = await loadAdminDashboard(request);
+      setDashboard(next);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load admin dashboard");
+      setDashboard(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [request]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const healthMetrics = useMemo(
+    () => (dashboard?.metrics ?? []).filter((item) => item.key === "runtime-status" || item.key === "latest-preflight"),
+    [dashboard?.metrics]
+  );
+
   return (
     <SurfaceGuard surface="admin">
       <section style={{ display: "grid", gap: 12 }}>
-        <h1 style={{ margin: 0 }}>Admin Control Panel</h1>
-        <p style={{ margin: 0 }}>
-          Configuration and lifecycle workflows for playbooks, offers, campaigns, and sending identities.
-        </p>
-        <SurfaceHealthBanner compact />
+        <header style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+          <div>
+            <h1 style={{ margin: 0 }}>Admin Control Center</h1>
+            <p style={{ marginTop: 6, marginBottom: 0 }}>Prioritized blockers, readiness state, runtime health, and immediate actions.</p>
+          </div>
+          <button type="button" onClick={() => void load()} disabled={loading}>
+            {loading ? "Refreshing…" : "Refresh"}
+          </button>
+        </header>
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(260px,1fr))", gap: 12 }}>
-          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
-            <h2 style={{ marginTop: 0 }}>Clients</h2>
-            <p style={{ marginTop: 0 }}>First-class onboarding and dependency-readiness workspace for catalog/config operations.</p>
-            <div style={{ display: "grid", gap: 6 }}>
-              <Link href="/admin/clients">Open clients</Link>
-              <Link href="/admin/client-profiles">Open client profiles</Link>
-              <small>Step 43 adds list/detail/create/edit and onboarding workspace routing with readiness summary.</small>
+        {error ? (
+          <article style={{ border: "1px solid #fecaca", background: "#fef2f2", color: "#991b1b", borderRadius: 10, padding: 12 }}>
+            {error}
+          </article>
+        ) : null}
+
+        {dashboard?.degraded.length ? (
+          <article style={{ border: "1px solid #fde68a", background: "#fffbeb", color: "#92400e", borderRadius: 10, padding: 12, display: "grid", gap: 4 }}>
+            <strong>Partial data loaded</strong>
+            {dashboard.degraded.map((item, index) => (
+              <small key={`degraded-${index}`}>{item}</small>
+            ))}
+          </article>
+        ) : null}
+
+        {loading && !dashboard ? <p>Loading admin dashboard…</p> : null}
+
+        {dashboard ? (
+          <>
+            <DashboardMetricStrip metrics={dashboard.metrics} />
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(280px,1fr))", gap: 12 }}>
+              <DashboardSection title="Launch blockers" description="Campaigns and readiness issues blocking progress">
+                <BlockerSummaryPanel items={dashboard.blockers} emptyLabel="No launch blockers are currently visible." />
+              </DashboardSection>
+
+              <DashboardSection title="Runtime health" description="Current runtime and preflight posture">
+                <HealthSummaryPanel metrics={healthMetrics} />
+              </DashboardSection>
             </div>
-          </article>
 
-          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
-            <h2 style={{ marginTop: 0 }}>Playbooks / Templates / Presets</h2>
-            <p style={{ marginTop: 0 }}>Catalog and lifecycle management for reusable campaign configuration artifacts.</p>
-            <div style={{ display: "grid", gap: 6 }}>
-              <Link href="/admin/playbooks">Open catalog</Link>
-              <Link href="/admin/templates">Manage templates</Link>
-              <Link href="/admin/sequence-presets">Manage sequence presets</Link>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(280px,1fr))", gap: 12 }}>
+              <DashboardSection title="Operational attention" description="Queues and anomalies needing review">
+                <DashboardWorkList items={dashboard.attentionItems} emptyLabel="No operational attention items." />
+              </DashboardSection>
+
+              <DashboardSection title="Recent changes" description="Most recent timeline events and updates">
+                <RecentChangesPanel items={dashboard.recentChanges} emptyLabel="No recent changes available." />
+              </DashboardSection>
             </div>
-          </article>
 
-          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
-            <h2 style={{ marginTop: 0 }}>Offers</h2>
-            <p style={{ marginTop: 0 }}>Create, edit, and review readiness with auditable outcomes.</p>
-            <Link href="/admin/offers">Open offers</Link>
-          </article>
+            <DashboardSection title="Quick actions" description="Jump directly into high-value workflows">
+              <QuickActionBar actions={dashboard.quickActions} />
+            </DashboardSection>
+          </>
+        ) : null}
 
-          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
-            <h2 style={{ marginTop: 0 }}>Campaigns</h2>
-            <p style={{ marginTop: 0 }}>Launch checks, approvals, activation, pause, and override controls.</p>
-            <div style={{ display: "grid", gap: 6 }}>
-              <Link href="/admin/campaigns">Open campaigns</Link>
-              <Link href="/admin/sequence-enrollments">Open sequence enrollments</Link>
-              <small>
-                Campaign economics is linked from campaign detail and onboarding runtime context.
-              </small>
-            </div>
-          </article>
-
-          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
-            <h2 style={{ marginTop: 0 }}>Sending identities</h2>
-            <p style={{ marginTop: 0 }}>Status evidence and lifecycle actions (activate, pause, fail).</p>
-            <Link href="/admin/sending-identities">Open sending identities</Link>
-          </article>
-
-          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
-            <h2 style={{ marginTop: 0 }}>System operations</h2>
-            <p style={{ marginTop: 0 }}>Runtime health, preflight execution, recent history, and evidence.</p>
-            <Link href="/admin/system">Open system operations</Link>
-            <div style={{ marginTop: 6 }}>
-              <Link href="/admin/llm">Open LLM control plane</Link>
-            </div>
-          </article>
-
-          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
-            <h2 style={{ marginTop: 0 }}>Contacts / Accounts</h2>
-            <p style={{ marginTop: 0 }}>Direct read surfaces for sendability, fit, provenance, and linked activity.</p>
-            <div style={{ display: "grid", gap: 6 }}>
-              <Link href="/admin/contacts">Open contacts</Link>
-              <Link href="/admin/accounts">Open accounts</Link>
-            </div>
-          </article>
-
-          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
-            <h2 style={{ marginTop: 0 }}>Qualification / Lead-pool</h2>
-            <p style={{ marginTop: 0 }}>Review queue controls and exhaustion monitoring for in-flight operations.</p>
-            <div style={{ display: "grid", gap: 6 }}>
-              <Link href="/admin/qualification">Open qualification queue</Link>
-              <Link href="/admin/lead-pool">Open lead-pool snapshots</Link>
-              <Link href="/admin/suppressions">Open suppressions</Link>
-              <Link href="/admin/ingestion-exceptions">Open LLM exception queue</Link>
-            </div>
-          </article>
-
-          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
-            <h2 style={{ marginTop: 0 }}>Operator-led ingestion</h2>
-            <p style={{ marginTop: 0 }}>Start and review account/contact ingestion, then inspect final sendable summary.</p>
-            <div style={{ display: "grid", gap: 6 }}>
-              <Link href="/admin/ingestion/account-runs">Open account ingestion runs</Link>
-              <Link href="/admin/ingestion/contact-runs">Open contact discovery runs</Link>
-              <Link href="/admin/ingestion/research/seed-profiles">Open research seed profiles</Link>
-              <small>Step 40 duplicate/merge/provenance hooks are available through research run detail and API client actions.</small>
-              <small>Step 41 adds geography verification and sendability blocker visibility for outbound handoff readiness.</small>
-              <Link href="/admin/ingestion/sendable-summary">Open sendable summary</Link>
-            </div>
-          </article>
-        </div>
+        <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, background: "#ffffff", display: "grid", gap: 6 }}>
+          <strong>Supporting navigation</strong>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+            <Link href="/admin/clients">Clients</Link>
+            <Link href="/admin/campaigns">Campaigns</Link>
+            <Link href="/admin/templates">Templates</Link>
+            <Link href="/admin/sequence-presets">Sequence presets</Link>
+            <Link href="/admin/system">System operations</Link>
+            <Link href="/admin/llm">LLM control plane</Link>
+          </div>
+        </article>
       </section>
     </SurfaceGuard>
   );
