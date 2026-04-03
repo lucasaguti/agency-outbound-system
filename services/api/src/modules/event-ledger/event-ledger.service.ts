@@ -54,10 +54,4 @@ export class EventLedgerService {
     });
   }
 
-  async getPlaceholder() {
-    return {
-      module: "event-ledger",
-      status: "ok"
-    };
-  }
 }

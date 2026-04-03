@@ -1,25 +1,7 @@
-import { Body, Controller, Get, Post, Query } from "@nestjs/common";
-import { IsNotEmpty, IsObject, IsOptional, IsString } from "class-validator";
+import { Controller, Get, Query } from "@nestjs/common";
+import { IsOptional, IsString } from "class-validator";
 import { PrincipalTypes } from "../../common/decorators/principal-types.decorator";
 import { EventLedgerService } from "./event-ledger.service";
-
-class EventLedgerPlaceholderWriteDto {
-  @IsString()
-  @IsNotEmpty()
-  entityType!: string;
-
-  @IsString()
-  @IsNotEmpty()
-  entityId!: string;
-
-  @IsString()
-  @IsNotEmpty()
-  eventType!: string;
-
-  @IsOptional()
-  @IsObject()
-  normalizedPayload?: Record<string, unknown>;
-}
 
 class EventTimelineQueryDto {
   @IsOptional()
@@ -43,11 +25,6 @@ class EventTimelineQueryDto {
 export class EventLedgerController {
   constructor(private readonly eventLedgerService: EventLedgerService) {}
 
-  @Get("placeholder")
-  getPlaceholder() {
-    return this.eventLedgerService.getPlaceholder();
-  }
-
   @PrincipalTypes("operator")
   @Get("timeline")
   listTimeline(@Query() query: EventTimelineQueryDto) {
@@ -60,14 +37,4 @@ export class EventLedgerController {
     });
   }
 
-  @Post("placeholder-write")
-  writePlaceholder(@Body() dto: EventLedgerPlaceholderWriteDto) {
-    return this.eventLedgerService.writeNormalizedEvent({
-      entityType: dto.entityType,
-      entityId: dto.entityId,
-      eventType: dto.eventType,
-      normalizedPayload: dto.normalizedPayload,
-      eventSource: "SYSTEM_RULE"
-    });
-  }
 }

@@ -40,8 +40,4 @@ export class CampaignEconomicsController {
     );
   }
 
-  @Post("placeholder-write")
-  writePlaceholder(@Body() dto: BaseWriteDto, @RequestContext() context: TenantRequestContext) {
-    return this.campaignEconomicsService.writePlaceholder(dto, context);
-  }
 }

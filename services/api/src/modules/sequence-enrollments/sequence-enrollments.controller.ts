@@ -2,7 +2,6 @@ import { Body, Controller, Get, Post } from "@nestjs/common";
 import { Param, Query } from "@nestjs/common";
 import { PrincipalTypes } from "../../common/decorators/principal-types.decorator";
 import { RequestContext } from "../../common/decorators/request-context.decorator";
-import { BaseWriteDto } from "../../common/dto";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { EnqueueDueWorkDto } from "./dto/enqueue-due-work.dto";
 import { EnrollSequenceContactDto } from "./dto/enroll-sequence-contact.dto";
@@ -39,18 +38,8 @@ export class SequenceEnrollmentsController {
     return this.sequenceEnrollmentsService.enqueueDueWork(context, dto.reason);
   }
 
-  @Get("placeholder")
-  getPlaceholder() {
-    return this.sequenceEnrollmentsService.getPlaceholder();
-  }
-
   @Get(":enrollmentId")
   getSequenceEnrollment(@Param("enrollmentId") enrollmentId: string) {
     return this.sequenceEnrollmentsService.getSequenceEnrollment(enrollmentId);
-  }
-
-  @Post("placeholder-write")
-  writePlaceholder(@Body() dto: BaseWriteDto, @RequestContext() context: TenantRequestContext) {
-    return this.sequenceEnrollmentsService.writePlaceholder(dto, context);
   }
 }

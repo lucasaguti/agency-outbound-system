@@ -6,9 +6,7 @@ import {
   ReplySlaStatus,
   prisma
 } from "@repo/db";
-import { BaseWriteDto } from "../../common/dto";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
-import { moduleScope } from "../../common/utils/module-scope.util";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
 import { NotificationsService } from "../notifications/notifications.service";
 
@@ -18,32 +16,6 @@ export class ReplySlaService {
     private readonly eventLedgerService: EventLedgerService,
     private readonly notificationsService: NotificationsService
   ) {}
-
-  async getPlaceholder() {
-    return {
-      module: "reply-sla",
-      status: "ok"
-    };
-  }
-
-  async writePlaceholder(dto: BaseWriteDto, context: TenantRequestContext) {
-    const event = await this.eventLedgerService.writeNormalizedEvent({
-      entityType: "reply-sla",
-      entityId: context.tenantId ?? "system",
-      eventType: moduleScope("reply-sla", dto.action),
-      eventSource: "OPERATOR_ACTION",
-      normalizedPayload: {
-        context,
-        payload: dto.payload ?? {}
-      }
-    });
-
-    return {
-      module: "reply-sla",
-      action: dto.action,
-      eventId: event.id
-    };
-  }
 
   async startSlaForReply(replyId: string, threadId: string, campaignId: string) {
     const campaign = await prisma.campaign.findUnique({
