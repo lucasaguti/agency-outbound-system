@@ -11,6 +11,12 @@ export interface SendGridSendResult {
   accepted: boolean;
   providerMessageId?: string;
   statusCode: number;
+  reasonCode?:
+    | "provider_config_missing"
+    | "provider_config_invalid"
+    | "mock_mode_forbidden"
+    | "runtime_policy_violation";
+  details?: string;
 }
 
 export interface SendGridWebhookEvent {

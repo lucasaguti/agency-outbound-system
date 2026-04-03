@@ -70,6 +70,7 @@
     "step61:operator-work-queue-thread-workbench-and-execution-flow-optimization": "node scripts/step61-operator-work-queue-thread-workbench-and-execution-flow-optimization.js",
     "step62:client-transparency-portal-refinement-and-reporting-storytelling": "node scripts/step62-client-transparency-portal-refinement-and-reporting-storytelling.js",
     "step63:ui-ux-consistency-rbac-experience-and-verification-rollout": "node scripts/step63-ui-ux-consistency-rbac-experience-and-verification-rollout.js",
+    "verify:step64-runtime-hardening": "node scripts/verify-step-64-runtime-hardening.js",
     "release:go-live-readiness": "pnpm step37:runtime-evidence-bundle",
     "typecheck": "turbo typecheck",
     "lint": "turbo lint",

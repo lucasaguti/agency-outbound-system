@@ -72,8 +72,11 @@ export class IngestionLlmAssistController {
     @Param("executionId") executionId: string,
     @Headers("x-llm-execution-token") executionToken?: string
   ) {
-    if (!executionToken || executionToken !== this.env.LLM_EXECUTION_INTERNAL_TOKEN) {
-      throw new UnauthorizedException("invalid_llm_execution_token");
+    if (!executionToken) {
+      throw new UnauthorizedException("internal_token_missing");
+    }
+    if (executionToken !== this.env.LLM_EXECUTION_INTERNAL_TOKEN) {
+      throw new UnauthorizedException("internal_token_invalid");
     }
     return this.ingestionLlmAssistService.processExecution(executionId);
   }

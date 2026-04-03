@@ -149,7 +149,7 @@ export class MessagesService {
     await this.eventLedgerService.writeNormalizedEvent({
       entityType: "message",
       entityId: message.id,
-      eventType: "messages.manual_reply_sent",
+      eventType: sendResult.accepted ? "messages.manual_reply_sent" : "messages.manual_reply_failed",
       eventSource: EventSource.OPERATOR_ACTION,
       normalizedPayload: {
         threadId: thread.id,
@@ -161,6 +161,8 @@ export class MessagesService {
         providerMessageId: sendResult.providerMessageId ?? null,
         accepted: sendResult.accepted,
         statusCode: sendResult.statusCode,
+        reasonCode: sendResult.reasonCode ?? null,
+        providerDetails: sendResult.details ?? null,
         context
       }
     });

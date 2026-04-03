@@ -642,8 +642,11 @@ export class CandidateResearchOrchestrationService {
   }
 
   async processRun(runId: string, executionToken?: string) {
-    if (!executionToken || executionToken !== this.env.LLM_EXECUTION_INTERNAL_TOKEN) {
-      throw new UnauthorizedException("invalid_candidate_research_token");
+    if (!executionToken) {
+      throw new UnauthorizedException("internal_token_missing");
+    }
+    if (executionToken !== this.env.LLM_EXECUTION_INTERNAL_TOKEN) {
+      throw new UnauthorizedException("internal_token_invalid");
     }
 
     const run = await prisma.researchRun.findUnique({

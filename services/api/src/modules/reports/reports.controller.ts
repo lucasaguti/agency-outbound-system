@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Headers, Param, Post, Query, UnauthorizedException } from "@nestjs/common";
+import { loadAppEnv } from "@repo/config";
 import { WeeklyReportScope } from "@repo/db";
 import { IsDateString, IsEnum, IsInt, IsOptional, IsString, Min } from "class-validator";
 import { PrincipalTypes } from "../../common/decorators/principal-types.decorator";
@@ -57,8 +58,9 @@ class ProcessQueuedWeeklyReportDto {
 @PrincipalTypes("operator", "client")
 @Controller("reports")
 export class ReportsController {
-  private readonly weeklyReportInternalToken =
-    process.env.WEEKLY_REPORT_INTERNAL_TOKEN?.trim() || "dev-weekly-report-worker-token";
+  private readonly weeklyReportInternalToken = String(
+    (loadAppEnv() as Record<string, unknown>).WEEKLY_REPORT_INTERNAL_TOKEN ?? ""
+  ).trim();
 
   constructor(private readonly reportsService: ReportsService) {}
 
@@ -112,8 +114,11 @@ export class ReportsController {
     @Body() dto: ProcessQueuedWeeklyReportDto,
     @Headers("x-weekly-report-token") executionToken?: string
   ) {
-    if (!executionToken || executionToken !== this.weeklyReportInternalToken) {
-      throw new UnauthorizedException("invalid_weekly_report_execution_token");
+    if (!executionToken) {
+      throw new UnauthorizedException("internal_token_missing");
+    }
+    if (executionToken !== this.weeklyReportInternalToken) {
+      throw new UnauthorizedException("internal_token_invalid");
     }
     return this.reportsService.processQueuedWeeklyReport(dto);
   }

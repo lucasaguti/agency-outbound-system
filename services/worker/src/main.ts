@@ -32,11 +32,9 @@ import { Queue, QueueEvents, Worker } from "bullmq";
 
 const env = loadAppEnv();
 assertCriticalEnv("worker", env);
-const weeklyReportInternalToken =
-  process.env.WEEKLY_REPORT_INTERNAL_TOKEN?.trim() || "dev-weekly-report-worker-token";
+const weeklyReportInternalToken = String((env as Record<string, unknown>).WEEKLY_REPORT_INTERNAL_TOKEN ?? "").trim();
 const WEEKLY_REPORT_PROCESS_JOB_NAME = "process-weekly-report-generation";
-const outboundCompositionInternalToken =
-  process.env.OUTBOUND_COMPOSITION_INTERNAL_TOKEN?.trim() || "dev-outbound-composition-worker-token";
+const outboundCompositionInternalToken = String((env as Record<string, unknown>).OUTBOUND_COMPOSITION_INTERNAL_TOKEN ?? "").trim();
 const outboundCompositionQueueEnabled =
   ["1", "true", "yes", "on"].includes((process.env.OUTBOUND_COMPOSITION_QUEUE_ENABLED || "").toLowerCase());
 
@@ -1047,7 +1045,38 @@ async function sendViaSendGrid(input: {
   subject: string;
   bodyRendered: string;
 }): Promise<{ accepted: true } | { accepted: false; reason: string }> {
-  if (!env.SENDGRID_API_KEY) {
+  const sendgridKey = env.SENDGRID_API_KEY?.trim();
+  const allowMockDelivery =
+    env.APP_ENV === "local" && (env as Record<string, unknown>).ALLOW_MOCK_EMAIL_DELIVERY === true;
+
+  if (!sendgridKey) {
+    const reason = allowMockDelivery ? "mock_delivery_enabled" : "provider_config_missing";
+    if (allowMockDelivery) {
+      await prisma.message.update({
+        where: { id: input.messageId },
+        data: {
+          status: MessageStatus.SENT,
+          providerMessageId: `mock-${Date.now()}`
+        }
+      });
+
+      await prisma.eventLedgerEntry.create({
+        data: {
+          entityType: "message",
+          entityId: input.messageId,
+          eventType: "messages.email_sent",
+          eventSource: EventSource.SYSTEM_RULE,
+          normalizedPayload: {
+            provider: "sendgrid",
+            mode: "mock",
+            reasonCode: reason
+          } as Prisma.InputJsonValue
+        }
+      });
+
+      return { accepted: true };
+    }
+
     await prisma.message.update({
       where: { id: input.messageId },
       data: { status: MessageStatus.FAILED }
@@ -1060,18 +1089,65 @@ async function sendViaSendGrid(input: {
         eventType: "messages.email_send_failed",
         eventSource: EventSource.SYSTEM_RULE,
         normalizedPayload: {
-          reason: "missing_sendgrid_api_key"
+          reason,
+          reasonCode: reason
         } as Prisma.InputJsonValue
       }
     });
 
-    return { accepted: false, reason: "missing_sendgrid_api_key" };
+    return { accepted: false, reason };
+  }
+
+  if (!sendgridKey.startsWith("SG.")) {
+    const reason = "provider_config_invalid";
+    await prisma.message.update({
+      where: { id: input.messageId },
+      data: { status: MessageStatus.FAILED }
+    });
+
+    await prisma.eventLedgerEntry.create({
+      data: {
+        entityType: "message",
+        entityId: input.messageId,
+        eventType: "messages.email_send_failed",
+        eventSource: EventSource.SYSTEM_RULE,
+        normalizedPayload: {
+          reason,
+          reasonCode: reason
+        } as Prisma.InputJsonValue
+      }
+    });
+
+    return { accepted: false, reason };
+  }
+
+  if (sendgridKey.startsWith("SG.TEST") && !allowMockDelivery) {
+    const reason = "mock_mode_forbidden";
+    await prisma.message.update({
+      where: { id: input.messageId },
+      data: { status: MessageStatus.FAILED }
+    });
+
+    await prisma.eventLedgerEntry.create({
+      data: {
+        entityType: "message",
+        entityId: input.messageId,
+        eventType: "messages.email_send_failed",
+        eventSource: EventSource.SYSTEM_RULE,
+        normalizedPayload: {
+          reason,
+          reasonCode: reason
+        } as Prisma.InputJsonValue
+      }
+    });
+
+    return { accepted: false, reason };
   }
 
   const response = await fetch("https://api.sendgrid.com/v3/mail/send", {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${env.SENDGRID_API_KEY}`,
+      Authorization: `Bearer ${sendgridKey}`,
       "Content-Type": "application/json"
     },
     body: JSON.stringify({

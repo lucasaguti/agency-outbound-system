@@ -31,19 +31,56 @@ export class SendGridService {
   ) {}
 
   async sendOutboundEmail(payload: SendGridOutboundPayload): Promise<SendGridSendResult> {
-    const testKey = !this.env.SENDGRID_API_KEY || this.env.SENDGRID_API_KEY.startsWith("SG.TEST");
-    if (testKey) {
+    const key = this.env.SENDGRID_API_KEY?.trim();
+    const allowMockDelivery = this.env.APP_ENV === "local" && (this.env as Record<string, unknown>).ALLOW_MOCK_EMAIL_DELIVERY === true;
+
+    if (!key) {
+      if (!allowMockDelivery) {
+        return {
+          accepted: false,
+          statusCode: 503,
+          reasonCode: "provider_config_missing",
+          details: "SENDGRID_API_KEY is missing and local mock delivery is not enabled"
+        };
+      }
       return {
         accepted: true,
         providerMessageId: `mock-${Date.now()}`,
-        statusCode: 202
+        statusCode: 202,
+        details: "mock_delivery_enabled"
+      };
+    }
+
+    if (!key.startsWith("SG.")) {
+      return {
+        accepted: false,
+        statusCode: 503,
+        reasonCode: "provider_config_invalid",
+        details: "SENDGRID_API_KEY must start with SG."
+      };
+    }
+
+    if (key.startsWith("SG.TEST")) {
+      if (!allowMockDelivery || this.env.APP_ENV !== "local") {
+        return {
+          accepted: false,
+          statusCode: 503,
+          reasonCode: "mock_mode_forbidden",
+          details: "Test SendGrid key is forbidden outside explicit local mock mode"
+        };
+      }
+      return {
+        accepted: true,
+        providerMessageId: `mock-${Date.now()}`,
+        statusCode: 202,
+        details: "mock_delivery_enabled"
       };
     }
 
     const response = await fetch("https://api.sendgrid.com/v3/mail/send", {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${this.env.SENDGRID_API_KEY}`,
+        Authorization: `Bearer ${key}`,
         "Content-Type": "application/json"
       },
       body: JSON.stringify({

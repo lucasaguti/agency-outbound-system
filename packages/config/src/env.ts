@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { evaluateRuntimeGuardrails } from "./runtime-policy";
 
 const booleanFromString = z
   .union([z.boolean(), z.string()])
@@ -31,6 +32,7 @@ export const appEnvSchema = z.object({
     SENDGRID_API_KEY: z.string().optional(),
     SENDGRID_EVENT_WEBHOOK_SIGNING_PUBLIC_KEY: z.string().optional(),
     SENDGRID_PARSE_WEBHOOK_TOKEN: z.string().optional(),
+    ALLOW_MOCK_EMAIL_DELIVERY: booleanFromString.default(false),
 
     TELEGRAM_BOT_TOKEN: z.string().optional(),
     TELEGRAM_ALERT_CHAT_ID: z.string().optional(),
@@ -69,14 +71,16 @@ export const appEnvSchema = z.object({
     LLM_EXECUTION_MAX_QUEUE_DEPTH: z.coerce.number().int().min(1).max(20000).default(1000),
     LLM_EXECUTION_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(50).default(5),
     LLM_EXECUTION_SYNC_BUDGET_MS: z.coerce.number().int().min(1000).max(120000).default(5000),
-    LLM_EXECUTION_INTERNAL_TOKEN: z.string().min(1).default("dev-llm-worker-token"),
+    LLM_EXECUTION_INTERNAL_TOKEN: z.string().min(1),
 
-    OUTBOUND_COMPOSITION_INTERNAL_TOKEN: z.string().min(1).default("dev-outbound-composition-worker-token"),
+    OUTBOUND_COMPOSITION_INTERNAL_TOKEN: z.string().min(1),
     OUTBOUND_COMPOSITION_QUEUE_ENABLED: booleanFromString.default(false),
 
-    WEEKLY_REPORT_INTERNAL_TOKEN: z.string().min(1).default("dev-weekly-report-worker-token"),
+    WEEKLY_REPORT_INTERNAL_TOKEN: z.string().min(1),
     WEEKLY_REPORT_STALE_THRESHOLD_HOURS: z.coerce.number().int().min(24).max(24 * 30).default(196),
     PREFLIGHT_STALE_THRESHOLD_HOURS: z.coerce.number().int().min(1).max(24 * 30).default(24),
+    ALLOW_DEV_INTERNAL_TOKENS: booleanFromString.default(false),
+    ALLOW_MOCK_LLM_RUNTIME: booleanFromString.default(false),
 
     LLM_FALLBACK_ENABLED: booleanFromString.default(false),
     LLM_FALLBACK_MODEL: z.string().min(1).default("gpt-5-mini"),
@@ -117,7 +121,20 @@ export function assertCriticalEnv(service: "api" | "worker" | "scheduler", env: 
   }
 
   if (service === "worker") {
-    requireValue("SENDGRID_API_KEY");
+    if (!(env.APP_ENV === "local" && env.ALLOW_MOCK_EMAIL_DELIVERY)) {
+      requireValue("SENDGRID_API_KEY");
+    }
+  }
+
+  if (service === "api" || service === "worker") {
+    requireValue("LLM_EXECUTION_INTERNAL_TOKEN");
+    requireValue("OUTBOUND_COMPOSITION_INTERNAL_TOKEN");
+    requireValue("WEEKLY_REPORT_INTERNAL_TOKEN");
+  }
+
+  const guardrailIssues = evaluateRuntimeGuardrails(env, service);
+  if (guardrailIssues.length > 0) {
+    missing.push(...guardrailIssues.map((issue) => `${issue.code}:${issue.field}`));
   }
 
   if (missing.length > 0) {

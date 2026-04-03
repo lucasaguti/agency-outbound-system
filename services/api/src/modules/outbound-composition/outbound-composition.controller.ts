@@ -12,10 +12,9 @@ import { OutboundCompositionService } from "./outbound-composition.service";
 @Controller("outbound-composition")
 export class OutboundCompositionController {
   private readonly env = loadAppEnv();
-  private readonly outboundCompositionToken =
-    process.env.OUTBOUND_COMPOSITION_INTERNAL_TOKEN ||
-    (this.env as Record<string, unknown>).OUTBOUND_COMPOSITION_INTERNAL_TOKEN ||
-    "dev-outbound-composition-worker-token";
+  private readonly outboundCompositionToken = String(
+    (this.env as Record<string, unknown>).OUTBOUND_COMPOSITION_INTERNAL_TOKEN ?? ""
+  ).trim();
 
   constructor(private readonly outboundCompositionService: OutboundCompositionService) {}
 
@@ -42,8 +41,11 @@ export class OutboundCompositionController {
     @Body() body: { sequenceEnrollmentId?: string; stepNumber?: number; forceRerun?: boolean },
     @Headers("x-outbound-composition-token") compositionToken?: string
   ) {
-    if (!compositionToken || compositionToken !== this.outboundCompositionToken) {
-      throw new UnauthorizedException("invalid_outbound_composition_token");
+    if (!compositionToken) {
+      throw new UnauthorizedException("internal_token_missing");
+    }
+    if (compositionToken !== this.outboundCompositionToken) {
+      throw new UnauthorizedException("internal_token_invalid");
     }
 
     return this.outboundCompositionService.ensureArtifactForEnrollmentStepWorker({

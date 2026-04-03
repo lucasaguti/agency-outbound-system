@@ -27,6 +27,18 @@ type OperationalReason = {
   suggestedAction: string;
 };
 
+type RuntimeGuardrailIssue = {
+  code:
+    | "provider_config_missing"
+    | "provider_config_invalid"
+    | "internal_token_missing"
+    | "internal_token_invalid"
+    | "mock_mode_forbidden"
+    | "runtime_policy_violation";
+  field: string;
+  message: string;
+};
+
 type PreflightCheckResult = {
   checkKey: string;
   label: string;
@@ -123,6 +135,89 @@ export class SystemOperationsService {
     private readonly prismaService: PrismaService,
     private readonly eventLedgerService: EventLedgerService
   ) {}
+
+  private evaluateRuntimeGuardrailsForApi(): RuntimeGuardrailIssue[] {
+    const issues: RuntimeGuardrailIssue[] = [];
+    const strict = this.env.APP_ENV === "staging" || this.env.APP_ENV === "production";
+
+    const allowMockDelivery =
+      this.env.APP_ENV === "local" && (this.env as Record<string, unknown>).ALLOW_MOCK_EMAIL_DELIVERY === true;
+    const allowDevInternalTokens = (this.env as Record<string, unknown>).ALLOW_DEV_INTERNAL_TOKENS === true;
+    const allowMockLlmRuntime = (this.env as Record<string, unknown>).ALLOW_MOCK_LLM_RUNTIME === true;
+
+    if (strict && (this.env.LLM_MODE === "mock" || allowMockLlmRuntime)) {
+      issues.push({
+        code: "runtime_policy_violation",
+        field: "LLM_MODE",
+        message: "Mock LLM runtime is forbidden in staging/production."
+      });
+    }
+
+    if (strict && allowDevInternalTokens) {
+      issues.push({
+        code: "runtime_policy_violation",
+        field: "ALLOW_DEV_INTERNAL_TOKENS",
+        message: "Dev internal token override is forbidden in staging/production."
+      });
+    }
+
+    const tokenChecks: Array<{ key: string; value: string }> = [
+      { key: "LLM_EXECUTION_INTERNAL_TOKEN", value: this.env.LLM_EXECUTION_INTERNAL_TOKEN },
+      {
+        key: "OUTBOUND_COMPOSITION_INTERNAL_TOKEN",
+        value: String((this.env as Record<string, unknown>).OUTBOUND_COMPOSITION_INTERNAL_TOKEN ?? "")
+      },
+      {
+        key: "WEEKLY_REPORT_INTERNAL_TOKEN",
+        value: String((this.env as Record<string, unknown>).WEEKLY_REPORT_INTERNAL_TOKEN ?? "")
+      }
+    ];
+
+    for (const token of tokenChecks) {
+      const trimmed = token.value.trim();
+      if (!trimmed) {
+        issues.push({
+          code: "internal_token_missing",
+          field: token.key,
+          message: `${token.key} is missing.`
+        });
+        continue;
+      }
+      const devLike = trimmed.toLowerCase().startsWith("dev-") || trimmed.toLowerCase().startsWith("dev_");
+      if (devLike && (strict || !allowDevInternalTokens)) {
+        issues.push({
+          code: "internal_token_invalid",
+          field: token.key,
+          message: `${token.key} uses a dev-like token in a restricted environment.`
+        });
+      }
+    }
+
+    const sendgridKey = this.env.SENDGRID_API_KEY?.trim();
+    if (!sendgridKey && !allowMockDelivery) {
+      issues.push({
+        code: "provider_config_missing",
+        field: "SENDGRID_API_KEY",
+        message: "SENDGRID_API_KEY is required unless local mock delivery is enabled."
+      });
+    }
+    if (sendgridKey && !sendgridKey.startsWith("SG.")) {
+      issues.push({
+        code: "provider_config_invalid",
+        field: "SENDGRID_API_KEY",
+        message: "SENDGRID_API_KEY format is invalid."
+      });
+    }
+    if (sendgridKey?.startsWith("SG.TEST") && !allowMockDelivery) {
+      issues.push({
+        code: "mock_mode_forbidden",
+        field: "SENDGRID_API_KEY",
+        message: "SG.TEST key is forbidden unless local mock delivery is explicitly enabled."
+      });
+    }
+
+    return issues;
+  }
 
   async getHealthSnapshot() {
     const dependencies = await this.collectDependencyChecks();
@@ -233,12 +328,14 @@ export class SystemOperationsService {
     ]);
 
     const sendgridConfigured = Boolean(this.env.SENDGRID_API_KEY && this.env.SENDGRID_API_KEY.trim().length > 0);
+    const runtimeGuardrailIssues = this.evaluateRuntimeGuardrailsForApi();
     const timelineRecentEventsAvailable = Boolean(latestTimelineEvent?.timestamp);
     const timelineRecentEventAt = latestTimelineEvent?.timestamp.toISOString() ?? null;
     const operationalStatus = this.aggregateStatus([
       preflightFreshness.stale ? "warning" : "ok",
       timelineRecentEventsAvailable ? "ok" : "warning",
-      sendgridConfigured ? "ok" : "warning"
+      sendgridConfigured ? "ok" : "warning",
+      runtimeGuardrailIssues.length > 0 ? "degraded" : "ok"
     ]);
     if (preflightFreshness.stale) {
       addReason({
@@ -265,6 +362,15 @@ export class SystemOperationsService {
         severity: "warning",
         summary: "SendGrid API key is not configured.",
         suggestedAction: "Configure SENDGRID_API_KEY before enabling outbound mail-dependent workflows."
+      });
+    }
+    for (const issue of runtimeGuardrailIssues) {
+      addReason({
+        code: issue.code,
+        area: "operational",
+        severity: issue.code === "runtime_policy_violation" || issue.code === "mock_mode_forbidden" ? "down" : "degraded",
+        summary: issue.message,
+        suggestedAction: `Fix ${issue.field} and restart API/worker with strict runtime policy-compliant settings.`
       });
     }
 
@@ -324,6 +430,7 @@ export class SystemOperationsService {
         timelineRecentEventAt,
         timelineRecentEventsAvailable,
         sendgridConfigured,
+        runtimeGuardrailIssueCodes: runtimeGuardrailIssues.map((issue) => issue.code),
         lastSuccessfulWeeklyReportAt: weeklyReports.lastScheduledSuccessAt
       },
       runtimes,
@@ -526,6 +633,7 @@ export class SystemOperationsService {
     const llmControlPlaneHealth = await this.collectLlmControlPlaneHealth();
     const weeklyReportHealth = await this.collectWeeklyReportHealth();
     const composerChecks = await this.collectComposerPreflightChecks();
+    const runtimeGuardrailIssues = this.evaluateRuntimeGuardrailsForApi();
 
     const checks: PreflightCheckResult[] = [
       {
@@ -574,6 +682,16 @@ export class SystemOperationsService {
           runtimeChecks.scheduler.lastSeenAt
             ? `scheduler last heartbeat at ${runtimeChecks.scheduler.lastSeenAt}`
             : "scheduler heartbeat not observed yet",
+        observedAt: new Date().toISOString()
+      },
+      {
+        checkKey: "runtime_environment_guardrails",
+        label: "Runtime environment guardrails",
+        status: runtimeGuardrailIssues.length > 0 ? "failed" : "passed",
+        details:
+          runtimeGuardrailIssues.length > 0
+            ? runtimeGuardrailIssues.map((issue) => `${issue.code}:${issue.field}`).join(",")
+            : "runtime guardrails satisfied",
         observedAt: new Date().toISOString()
       },
       {
