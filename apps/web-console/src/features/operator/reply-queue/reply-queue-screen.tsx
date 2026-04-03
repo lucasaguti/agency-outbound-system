@@ -1,9 +1,19 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { QueueFilterBar } from "@/features/operator-queues/QueueFilterBar";
+import { QueuePageHeader } from "@/features/operator-queues/QueuePageHeader";
+import { QueueSummaryStrip } from "@/features/operator-queues/QueueSummaryStrip";
+import { QueueTable } from "@/features/operator-queues/QueueTable";
+import {
+  applySavedView,
+  normalizeQueueRows,
+  type OperatorQueueRow,
+  type OperatorQueueSavedView
+} from "@/features/operator-queues/queue-view-model";
 import { useApi } from "@/providers/api-provider";
-import { createThreadsApi, type ThreadQueueRecord } from "@/features/threads/api/threads-api";
+import { useSession } from "@/providers/session-provider";
+import { createThreadsApi } from "@/features/threads/api/threads-api";
 
 type PriorityFilter = "ALL" | "URGENT" | "HIGH" | "NORMAL";
 type AssignmentFilter = "ALL" | "ASSIGNED" | "UNASSIGNED";
@@ -14,31 +24,26 @@ const PRIORITY_RANK: Record<string, number> = {
   NORMAL: 2
 };
 
-function formatMs(ms: number): string {
-  const mins = Math.floor(Math.abs(ms) / 60_000);
-  const hours = Math.floor(mins / 60);
-  const remMins = mins % 60;
-  const prefix = ms < 0 ? "OVERDUE " : "";
-  return `${prefix}${hours}h ${remMins}m`;
-}
-
 export function ReplyQueueScreen() {
+  const { session } = useSession();
   const api = useApi();
   const threadsApi = useMemo(() => createThreadsApi(api), [api]);
 
-  const [rows, setRows] = useState<ThreadQueueRecord[]>([]);
+  const [rows, setRows] = useState<OperatorQueueRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [savedView, setSavedView] = useState<OperatorQueueSavedView>("MINE");
   const [priority, setPriority] = useState<PriorityFilter>("ALL");
   const [assignment, setAssignment] = useState<AssignmentFilter>("ALL");
-  const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [slaStatus, setSlaStatus] = useState<string>("ALL");
+  const [search, setSearch] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const next = await threadsApi.listQueue();
-      setRows(next);
+      setRows(normalizeQueueRows(next));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load reply queue");
     } finally {
@@ -50,63 +55,77 @@ export function ReplyQueueScreen() {
     void load();
   }, [load]);
 
+  const currentOperatorId = session?.sub ?? null;
+
   const filtered = useMemo(() => {
-    return rows
+    const query = search.trim().toLowerCase();
+
+    return applySavedView(rows, savedView, currentOperatorId)
       .filter((row) => {
-        if (priority !== "ALL" && row.reply.priorityLevel !== priority) return false;
-        if (assignment === "ASSIGNED" && !row.thread.assignedOperatorId) return false;
-        if (assignment === "UNASSIGNED" && row.thread.assignedOperatorId) return false;
-        if (statusFilter !== "ALL" && row.thread.replySlaStatus !== statusFilter) return false;
+        if (priority !== "ALL" && row.priority !== priority) return false;
+        if (assignment === "ASSIGNED" && row.owner === "Unassigned") return false;
+        if (assignment === "UNASSIGNED" && row.owner !== "Unassigned") return false;
+        if (slaStatus !== "ALL" && row.slaStatus !== slaStatus) return false;
+        if (
+          query &&
+          ![row.contactLabel, row.contactEmail, row.accountLabel, row.campaignLabel, row.threadId]
+            .join(" ")
+            .toLowerCase()
+            .includes(query)
+        ) {
+          return false;
+        }
         return true;
       })
       .sort((a, b) => {
-        const pa = PRIORITY_RANK[a.reply.priorityLevel ?? "NORMAL"] ?? 3;
-        const pb = PRIORITY_RANK[b.reply.priorityLevel ?? "NORMAL"] ?? 3;
+        if (a.msRemaining <= 0 && b.msRemaining > 0) return -1;
+        if (a.msRemaining > 0 && b.msRemaining <= 0) return 1;
+
+        const pa = PRIORITY_RANK[a.priority ?? "NORMAL"] ?? 3;
+        const pb = PRIORITY_RANK[b.priority ?? "NORMAL"] ?? 3;
         if (pa !== pb) return pa - pb;
+
         return new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime();
       });
-  }, [rows, priority, assignment, statusFilter]);
+  }, [rows, savedView, currentOperatorId, priority, assignment, slaStatus, search]);
+
+  const summary = useMemo(() => {
+    const total = rows.length;
+    const overdue = rows.filter((row) => row.msRemaining <= 0).length;
+    const atRisk = rows.filter((row) => row.msRemaining > 0 && row.msRemaining <= 15 * 60_000).length;
+    const unassigned = rows.filter((row) => row.owner === "Unassigned").length;
+    return { total, overdue, atRisk, unassigned };
+  }, [rows]);
 
   return (
     <section style={{ display: "grid", gap: 12 }}>
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-        <div>
-          <h1 style={{ margin: 0 }}>Reply SLA Queue</h1>
-          <p style={{ marginTop: 6, marginBottom: 0 }}>Live operator queue sorted by priority then due time.</p>
-        </div>
-        <button type="button" onClick={() => void load()} disabled={loading}>
-          {loading ? "Refreshing…" : "Refresh"}
-        </button>
-      </header>
+      <QueuePageHeader
+        title="Reply SLA Queue"
+        description="Live operator queue sorted by urgency, priority, and due time"
+        count={filtered.length}
+        action={
+          <button type="button" onClick={() => void load()} disabled={loading}>
+            {loading ? "Refreshing…" : "Refresh"}
+          </button>
+        }
+      />
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-        <label>
-          Priority{" "}
-          <select value={priority} onChange={(e) => setPriority(e.target.value as PriorityFilter)}>
-            <option value="ALL">All</option>
-            <option value="URGENT">Urgent</option>
-            <option value="HIGH">High</option>
-            <option value="NORMAL">Normal</option>
-          </select>
-        </label>
-        <label>
-          Assignment{" "}
-          <select value={assignment} onChange={(e) => setAssignment(e.target.value as AssignmentFilter)}>
-            <option value="ALL">All</option>
-            <option value="ASSIGNED">Assigned</option>
-            <option value="UNASSIGNED">Unassigned</option>
-          </select>
-        </label>
-        <label>
-          SLA status{" "}
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-            <option value="ALL">All</option>
-            <option value="UNDER_SLA">UNDER_SLA</option>
-            <option value="NEARING_BREACH">NEARING_BREACH</option>
-            <option value="BREACHED">BREACHED</option>
-          </select>
-        </label>
-      </div>
+      <QueueSummaryStrip total={summary.total} overdue={summary.overdue} atRisk={summary.atRisk} unassigned={summary.unassigned} />
+
+      <QueueFilterBar
+        savedView={savedView}
+        onSavedViewChange={setSavedView}
+        priority={priority}
+        onPriorityChange={setPriority}
+        assignment={assignment}
+        onAssignmentChange={setAssignment}
+        slaStatus={slaStatus}
+        onSlaStatusChange={setSlaStatus}
+        search={search}
+        onSearchChange={setSearch}
+        onApply={() => void load()}
+        loading={loading}
+      />
 
       {loading ? <p>Loading queue…</p> : null}
       {error ? (
@@ -117,59 +136,8 @@ export function ReplyQueueScreen() {
           </button>
         </div>
       ) : null}
-      {!loading && !error && filtered.length === 0 ? <p>No queue items for selected filters.</p> : null}
 
-      {!loading && !error && filtered.length > 0 ? (
-        <div style={{ overflowX: "auto", border: "1px solid #e5e7eb", borderRadius: 8 }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 980 }}>
-            <thead>
-              <tr>
-                <th style={{ textAlign: "left", padding: 8 }}>Priority</th>
-                <th style={{ textAlign: "left", padding: 8 }}>Due</th>
-                <th style={{ textAlign: "left", padding: 8 }}>SLA</th>
-                <th style={{ textAlign: "left", padding: 8 }}>Contact</th>
-                <th style={{ textAlign: "left", padding: 8 }}>Account</th>
-                <th style={{ textAlign: "left", padding: 8 }}>Classification</th>
-                <th style={{ textAlign: "left", padding: 8 }}>Assigned</th>
-                <th style={{ textAlign: "left", padding: 8 }}>Evidence IDs</th>
-                <th style={{ textAlign: "left", padding: 8 }}>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((row) => {
-                const contactName = [row.thread.contact?.firstName, row.thread.contact?.lastName]
-                  .filter(Boolean)
-                  .join(" ");
-                return (
-                  <tr key={row.id} style={{ borderTop: "1px solid #f3f4f6" }}>
-                    <td style={{ padding: 8 }}>{row.reply.priorityLevel ?? "NORMAL"}</td>
-                    <td style={{ padding: 8 }}>
-                      <div>{new Date(row.dueAt).toLocaleString()}</div>
-                      <small>{formatMs(row.msRemaining)}</small>
-                    </td>
-                    <td style={{ padding: 8 }}>{row.thread.replySlaStatus ?? "UNDER_SLA"}</td>
-                    <td style={{ padding: 8 }}>
-                      <div>{contactName || "(no name)"}</div>
-                      <small>{row.thread.contact?.email}</small>
-                    </td>
-                    <td style={{ padding: 8 }}>{row.thread.account?.accountName ?? "—"}</td>
-                    <td style={{ padding: 8 }}>{row.reply.replyClassification ?? "—"}</td>
-                    <td style={{ padding: 8 }}>{row.thread.assignedOperatorId ?? "Unassigned"}</td>
-                    <td style={{ padding: 8 }}>
-                      <div>queue:{row.id}</div>
-                      <div>reply:{row.replyId}</div>
-                      <div>thread:{row.threadId}</div>
-                    </td>
-                    <td style={{ padding: 8 }}>
-                      <Link href={`/operator/threads/${row.threadId}`}>Open thread</Link>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      ) : null}
+      {!loading && !error ? <QueueTable rows={filtered} queueName="reply" savedView={savedView} emptyLabel="No queue items for selected filters." /> : null}
     </section>
   );
 }

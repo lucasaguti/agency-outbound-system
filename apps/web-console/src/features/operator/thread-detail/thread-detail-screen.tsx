@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DependencyListCard } from "@/components/detail/DependencyListCard";
 import { DetailPageHeader } from "@/components/detail/DetailPageHeader";
@@ -9,6 +10,9 @@ import { RelatedObjectsPanel } from "@/components/detail/RelatedObjectsPanel";
 import { ActionTimeline } from "@/components/observability/action-timeline";
 import { getMutationEvidence, type MutationEvidence } from "@/components/observability/evidence-utils";
 import { MutationStatus } from "@/components/workflow/mutation-status";
+import { QueueRowUrgencyBadge } from "@/features/operator-queues/QueueRowUrgencyBadge";
+import { formatRemaining } from "@/features/operator-queues/queue-utils";
+import { normalizeQueueRows, type OperatorQueueRow } from "@/features/operator-queues/queue-view-model";
 import { useApi } from "@/providers/api-provider";
 import { createHandoffsApi } from "@/features/handoffs/api/handoffs-api";
 import { createObservabilityApi, type TimelineEventRecord } from "@/features/observability/api/observability-api";
@@ -20,6 +24,11 @@ import { SuppressionForm } from "@/features/operator/suppressions/suppression-fo
 type ThreadDetail = Record<string, unknown>;
 type HandoffRecord = Record<string, unknown>;
 type SuppressionRecord = Record<string, unknown>;
+type QueueContext = {
+  queue?: string;
+  view?: string;
+  index?: number;
+};
 
 function getString(value: unknown, fallback = "—"): string {
   return typeof value === "string" && value.length > 0 ? value : fallback;
@@ -33,7 +42,8 @@ function getArray(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? (value as Record<string, unknown>[]) : [];
 }
 
-export function ThreadDetailScreen({ threadId }: { threadId: string }) {
+export function ThreadDetailScreen({ threadId, queueContext }: { threadId: string; queueContext?: QueueContext }) {
+  const router = useRouter();
   const api = useApi();
   const threadsApi = useMemo(() => createThreadsApi(api), [api]);
   const handoffsApi = useMemo(() => createHandoffsApi(api), [api]);
@@ -49,6 +59,8 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
   const [evidence, setEvidence] = useState<MutationEvidence | null>(null);
   const [timeline, setTimeline] = useState<TimelineEventRecord[]>([]);
   const [timelineError, setTimelineError] = useState<string | null>(null);
+  const [queueRows, setQueueRows] = useState<OperatorQueueRow[]>([]);
+  const [autoAdvance, setAutoAdvance] = useState(true);
 
   const [takingOver, setTakingOver] = useState(false);
   const [sendingReply, setSendingReply] = useState(false);
@@ -68,6 +80,12 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
       ]);
       setDetail(thread);
       setHandoffs(handoffRows);
+      try {
+        const queue = await threadsApi.listQueue();
+        setQueueRows(normalizeQueueRows(queue));
+      } catch {
+        setQueueRows([]);
+      }
       if (!selectedHandoffId && handoffRows[0] && typeof handoffRows[0].id === "string") {
         setSelectedHandoffId(handoffRows[0].id);
       }
@@ -97,7 +115,7 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
   const replies = getArray(detail?.replies);
   const assignedOperator = getObject(detail?.assignedOperator);
 
-  async function runMutation<T>(action: () => Promise<T>, successMessage: string) {
+  async function runMutation<T>(action: () => Promise<T>, successMessage: string, options?: { advanceToNext?: boolean }) {
     setNotice(null);
     setError(null);
     setGuidance(null);
@@ -108,6 +126,9 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
       setGuidance("Action accepted. Verify timeline and evidence IDs below if downstream state is still converging.");
       setEvidence(getMutationEvidence(result));
       await load();
+      if (options?.advanceToNext && autoAdvance && nextItemHref) {
+        router.push(nextItemHref);
+      }
       return result;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Mutation failed");
@@ -137,7 +158,8 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
             body: input.body
           }
         }),
-      "Manual reply sent. Timeline and SLA should now reflect the update."
+      "Manual reply sent. Timeline and SLA should now reflect the update.",
+      { advanceToNext: true }
     );
     setSendingReply(false);
   }
@@ -170,7 +192,8 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
         handoffsApi.update(input.handoffId, {
           status: input.status
         }),
-      "Handoff status updated."
+      "Handoff status updated.",
+      { advanceToNext: true }
     );
     setUpdatingHandoff(false);
   }
@@ -196,7 +219,8 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
             sourceThreadId: threadId
           }
         }),
-      "Suppression created. Eligibility-impacting change recorded."
+      "Suppression created. Eligibility-impacting change recorded.",
+      { advanceToNext: true }
     );
 
     if (created) {
@@ -222,6 +246,37 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
       : null;
 
   const threadStatus = getString(detail?.threadStatus, "UNKNOWN");
+  const activeQueue = queueContext?.queue ?? "reply";
+  const activeView = queueContext?.view ?? "MINE";
+
+  const backToQueueHref =
+    activeQueue === "reply"
+      ? "/operator/reply-sla/queue"
+      : activeQueue === "sla-risk"
+        ? "/operator/reply-sla/queue"
+        : activeQueue === "qualification"
+          ? "/operator/qualification"
+          : "/operator/reply-sla/queue";
+
+  const railRows = useMemo(
+    () => queueRows.slice().sort((a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime()),
+    [queueRows]
+  );
+
+  const computedIndex = useMemo(() => {
+    if (typeof queueContext?.index === "number" && queueContext.index >= 0) return queueContext.index;
+    return railRows.findIndex((row) => row.threadId === threadId);
+  }, [queueContext?.index, railRows, threadId]);
+
+  const nextItem = computedIndex >= 0 ? railRows[computedIndex + 1] : null;
+
+  const nextItemHref = nextItem
+    ? `/operator/threads/${encodeURIComponent(nextItem.threadId)}?queue=${encodeURIComponent(activeQueue)}&view=${encodeURIComponent(activeView)}&index=${Math.max(
+        0,
+        computedIndex + 1
+      )}`
+    : null;
+
   const nextAction =
     threadStatus === "OPEN"
       ? {
@@ -274,9 +329,9 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
         title={`Thread ${threadId}`}
         objectLabel="Thread"
         statuses={[threadStatus, `SLA:${getString(detail?.replySlaStatus, "none")}`]}
-        parentContext={[{ label: "threadId", value: threadId, href: "/operator/reply-sla/queue" }]}
+        parentContext={[{ label: "threadId", value: threadId, href: backToQueueHref }]}
         primaryAction={<Link href="#manual-reply">Manual reply</Link>}
-        secondaryActions={<Link href="/operator/reply-sla/queue">Back to queue</Link>}
+        secondaryActions={<Link href={backToQueueHref}>Back to queue</Link>}
         metadata={[
           { label: "Ownership", value: getString(detail?.ownershipType, "n/a") },
           { label: "Assigned", value: getString(assignedOperator.email, "Unassigned") },
@@ -301,10 +356,90 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
       </div>
 
       {!loading && detail ? (
-        <>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(240px,1fr))", gap: 12 }}>
-            <article id="takeover" style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
-              <h2 style={{ marginTop: 0 }}>Context</h2>
+        <div style={{ display: "grid", gridTemplateColumns: "280px minmax(0,1fr) 360px", gap: 12, alignItems: "start" }}>
+          <aside style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 10, background: "#ffffff", display: "grid", gap: 8, position: "sticky", top: 96 }}>
+            <header>
+              <h2 style={{ margin: 0, fontSize: 16 }}>Queue rail</h2>
+              <small style={{ color: "#4b5563" }}>Queue: {activeQueue} · View: {activeView}</small>
+            </header>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <Link href={backToQueueHref}>Open queue</Link>
+              {nextItemHref ? <Link href={nextItemHref}>Next item</Link> : null}
+            </div>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "#374151" }}>
+              <input type="checkbox" checked={autoAdvance} onChange={(event) => setAutoAdvance(event.target.checked)} />
+              Auto-open next item after reply/handoff/suppression
+            </label>
+            <div style={{ display: "grid", gap: 6, maxHeight: 520, overflowY: "auto" }}>
+              {railRows.slice(0, 25).map((row, index) => {
+                const isActive = row.threadId === threadId;
+                return (
+                  <article
+                    key={row.id}
+                    style={{
+                      border: `1px solid ${isActive ? "#3b82f6" : "#e5e7eb"}`,
+                      borderRadius: 8,
+                      padding: 8,
+                      background: isActive ? "#eff6ff" : "#ffffff",
+                      display: "grid",
+                      gap: 4
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                      <QueueRowUrgencyBadge msRemaining={row.msRemaining} priority={row.priority} />
+                      <small>{formatRemaining(row.msRemaining)}</small>
+                    </div>
+                    <small>{row.contactLabel}</small>
+                    <small style={{ color: "#4b5563" }}>{row.accountLabel}</small>
+                    <Link
+                      href={`/operator/threads/${encodeURIComponent(row.threadId)}?queue=${encodeURIComponent(activeQueue)}&view=${encodeURIComponent(activeView)}&index=${index}`}
+                    >
+                      {isActive ? "Current" : "Open"}
+                    </Link>
+                  </article>
+                );
+              })}
+              {railRows.length === 0 ? <small style={{ color: "#6b7280" }}>No queue context available.</small> : null}
+            </div>
+          </aside>
+
+          <section style={{ display: "grid", gap: 12 }}>
+            <article id="replies-sla" style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10, background: "#ffffff" }}>
+              <h2 style={{ marginTop: 0 }}>Message timeline</h2>
+              {messages.length === 0 ? <p>No messages.</p> : null}
+              <ul style={{ margin: 0, paddingLeft: 18 }}>
+                {messages.map((message) => (
+                  <li key={String(message.id)}>
+                    <strong>{getString(message.direction)}</strong> · {getString(message.subject)} · {getString(message.status)} · {" "}
+                    {getString(message.timestamp)} · messageId:{getString(message.id)} · provider:{getString(message.providerMessageId, "n/a")}
+                  </li>
+                ))}
+              </ul>
+            </article>
+
+            <article style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10, background: "#ffffff" }}>
+              <h2 style={{ marginTop: 0 }}>Replies and SLA evidence</h2>
+              {replies.length === 0 ? <p>No replies.</p> : null}
+              <ul style={{ margin: 0, paddingLeft: 18 }}>
+                {replies.map((reply) => {
+                  const sla = getObject(reply.replySlaRecord);
+                  return (
+                    <li key={String(reply.id)}>
+                      replyId:{getString(reply.id)} · class:{getString(reply.replyClassification)} · priority:{getString(reply.priorityLevel)} ·
+                      takeover:{getString(reply.takeoverStatus)} · slaStatus:{getString(sla.status, "n/a")} · dueAt:{getString(sla.dueAt, "n/a")}
+                    </li>
+                  );
+                })}
+              </ul>
+            </article>
+
+            {timelineError ? <p style={{ margin: 0, color: "#92400e" }}>Timeline note: {timelineError}</p> : null}
+            <ActionTimeline title="Action timeline" events={timeline} emptyMessage="No thread events recorded yet." />
+          </section>
+
+          <section style={{ display: "grid", gap: 12 }}>
+            <article id="takeover" style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10, background: "#ffffff" }}>
+              <h2 style={{ marginTop: 0 }}>Thread context</h2>
               <div>Client: {getString(getObject(detail.client).displayName)}</div>
               <div>Campaign: {getString(campaign.campaignName)}</div>
               <div>Account: {getString(account.accountName)}</div>
@@ -314,71 +449,27 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
               <div>Ownership: {getString(detail.ownershipType)}</div>
               <div>SLA: {getString(detail.replySlaStatus, "none")}</div>
               <div>Assigned operator: {getString(assignedOperator.email, "Unassigned")}</div>
+              <div style={{ marginTop: 8 }}>
+                <button type="button" disabled={takingOver} onClick={() => void onTakeover()}>
+                  {takingOver ? "Taking over…" : "Take over thread"}
+                </button>
+              </div>
             </article>
 
-            <article style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
-              <h2 style={{ marginTop: 0 }}>Takeover</h2>
-              <p>Claim this thread for deterministic operator ownership.</p>
-              <button type="button" disabled={takingOver} onClick={() => void onTakeover()}>
-                {takingOver ? "Taking over…" : "Take over thread"}
-              </button>
-            </article>
-          </div>
-
-          <article id="replies-sla" style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
-            <h2 style={{ marginTop: 0 }}>Message timeline</h2>
-            {messages.length === 0 ? <p>No messages.</p> : null}
-            <ul style={{ margin: 0, paddingLeft: 18 }}>
-              {messages.map((message) => (
-                <li key={String(message.id)}>
-                  <strong>{getString(message.direction)}</strong> · {getString(message.subject)} · {getString(message.status)} ·
-                  {" "}{getString(message.timestamp)} · messageId:{getString(message.id)} · provider:{getString(message.providerMessageId, "n/a")}
-                </li>
-              ))}
-            </ul>
-          </article>
-
-          <article style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
-            <h2 style={{ marginTop: 0 }}>Replies and SLA evidence</h2>
-            {replies.length === 0 ? <p>No replies.</p> : null}
-            <ul style={{ margin: 0, paddingLeft: 18 }}>
-              {replies.map((reply) => {
-                const sla = getObject(reply.replySlaRecord);
-                return (
-                  <li key={String(reply.id)}>
-                    replyId:{getString(reply.id)} · class:{getString(reply.replyClassification)} · priority:{getString(reply.priorityLevel)} ·
-                    takeover:{getString(reply.takeoverStatus)} · slaStatus:{getString(sla.status, "n/a")} · dueAt:{getString(sla.dueAt, "n/a")}
-                  </li>
-                );
-              })}
-            </ul>
-          </article>
-
-          {timelineError ? <p style={{ margin: 0, color: "#92400e" }}>Timeline note: {timelineError}</p> : null}
-          <ActionTimeline title="Action timeline" events={timeline} emptyMessage="No thread events recorded yet." />
-
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(260px,1fr))", gap: 12 }}>
-            <article id="manual-reply" style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
+            <article id="manual-reply" style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10, background: "#ffffff" }}>
               <h2 style={{ marginTop: 0 }}>Manual reply</h2>
-              <ManualReplyForm
-                disabled={sendingReply}
-                onSubmit={async ({ subject, body }) => sendManualReply({ subject, body })}
-              />
+              <ManualReplyForm disabled={sendingReply} onSubmit={async ({ subject, body }) => sendManualReply({ subject, body })} />
             </article>
 
-            <article id="create-handoff" style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
+            <article id="create-handoff" style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10, background: "#ffffff" }}>
               <h2 style={{ marginTop: 0 }}>Create handoff</h2>
               <CreateHandoffForm
                 disabled={creatingHandoff}
-                onSubmit={async ({ handoffType, qualificationStatus, notes }) =>
-                  createHandoff({ handoffType, qualificationStatus, notes })
-                }
+                onSubmit={async ({ handoffType, qualificationStatus, notes }) => createHandoff({ handoffType, qualificationStatus, notes })}
               />
             </article>
-          </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(260px,1fr))", gap: 12 }}>
-            <article id="handoff-status" style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
+            <article id="handoff-status" style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10, background: "#ffffff" }}>
               <h2 style={{ marginTop: 0 }}>Update handoff status</h2>
               <UpdateHandoffForm
                 disabled={updatingHandoff}
@@ -392,15 +483,12 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
               />
             </article>
 
-            <article id="create-suppression" style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
+            <article id="create-suppression" style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10, background: "#ffffff" }}>
               <h2 style={{ marginTop: 0 }}>Create suppression</h2>
               <small>
                 Canonical suppression management: <Link href={adminCreateSuppressionHref}>open prefilled suppression surface</Link>
               </small>
-              <SuppressionForm
-                disabled={creatingSuppression}
-                onSubmit={async ({ scope, reason }) => createSuppression({ scope, reason })}
-              />
+              <SuppressionForm disabled={creatingSuppression} onSubmit={async ({ scope, reason }) => createSuppression({ scope, reason })} />
               {suppressionResult ? (
                 <div style={{ marginTop: 10, background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 8, padding: 8 }}>
                   <div>suppressionId: {getString(suppressionResult.id)}</div>
@@ -411,8 +499,8 @@ export function ThreadDetailScreen({ threadId }: { threadId: string }) {
                 </div>
               ) : null}
             </article>
-          </div>
-        </>
+          </section>
+        </div>
       ) : null}
     </section>
   );
