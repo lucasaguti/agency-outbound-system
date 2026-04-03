@@ -24,7 +24,7 @@ const PRIORITY_RANK: Record<string, number> = {
   NORMAL: 2
 };
 
-export function ReplyQueueScreen() {
+export function ReplyQueueScreen({ initialSavedView }: { initialSavedView?: OperatorQueueSavedView }) {
   const { session } = useSession();
   const api = useApi();
   const threadsApi = useMemo(() => createThreadsApi(api), [api]);
@@ -32,7 +32,7 @@ export function ReplyQueueScreen() {
   const [rows, setRows] = useState<OperatorQueueRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [savedView, setSavedView] = useState<OperatorQueueSavedView>("MINE");
+  const [savedView, setSavedView] = useState<OperatorQueueSavedView>(initialSavedView ?? "MINE");
   const [priority, setPriority] = useState<PriorityFilter>("ALL");
   const [assignment, setAssignment] = useState<AssignmentFilter>("ALL");
   const [slaStatus, setSlaStatus] = useState<string>("ALL");

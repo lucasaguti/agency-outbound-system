@@ -10,6 +10,7 @@ export type OperatorQueueRow = {
   msRemaining: number;
   priority: string;
   slaStatus: string;
+  threadStatus: string;
   owner: string;
   contactLabel: string;
   contactEmail: string;
@@ -29,6 +30,7 @@ export function normalizeQueueRows(rows: ThreadQueueRecord[]): OperatorQueueRow[
     msRemaining: row.msRemaining,
     priority: row.reply.priorityLevel ?? "NORMAL",
     slaStatus: row.thread.replySlaStatus ?? "UNDER_SLA",
+    threadStatus: row.thread.threadStatus ?? "UNKNOWN",
     owner: row.thread.assignedOperatorId ?? "Unassigned",
     contactLabel: [row.thread.contact?.firstName, row.thread.contact?.lastName].filter(Boolean).join(" ") || "(no name)",
     contactEmail: row.thread.contact?.email ?? "",

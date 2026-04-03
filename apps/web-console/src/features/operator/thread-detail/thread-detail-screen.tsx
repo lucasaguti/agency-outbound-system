@@ -61,6 +61,7 @@ export function ThreadDetailScreen({ threadId, queueContext }: { threadId: strin
   const [timelineError, setTimelineError] = useState<string | null>(null);
   const [queueRows, setQueueRows] = useState<OperatorQueueRow[]>([]);
   const [autoAdvance, setAutoAdvance] = useState(true);
+  const [selectedRailIndex, setSelectedRailIndex] = useState(0);
 
   const [takingOver, setTakingOver] = useState(false);
   const [sendingReply, setSendingReply] = useState(false);
@@ -141,7 +142,7 @@ export function ThreadDetailScreen({ threadId, queueContext }: { threadId: strin
   async function onTakeover() {
     if (takingOver) return;
     setTakingOver(true);
-    await runMutation(() => threadsApi.takeover(threadId), "Thread takeover completed.");
+    await runMutation(() => threadsApi.takeover(threadId), "Thread takeover completed.", { advanceToNext: true });
     setTakingOver(false);
   }
 
@@ -258,6 +259,8 @@ export function ThreadDetailScreen({ threadId, queueContext }: { threadId: strin
           ? "/operator/qualification"
           : "/operator/reply-sla/queue";
 
+  const backToQueueHrefWithContext = `${backToQueueHref}?view=${encodeURIComponent(activeView)}`;
+
   const railRows = useMemo(
     () => queueRows.slice().sort((a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime()),
     [queueRows]
@@ -276,6 +279,45 @@ export function ThreadDetailScreen({ threadId, queueContext }: { threadId: strin
         computedIndex + 1
       )}`
     : null;
+
+  const visibleRailRows = useMemo(() => railRows.slice(0, 25), [railRows]);
+
+  useEffect(() => {
+    if (computedIndex >= 0) {
+      setSelectedRailIndex(Math.min(computedIndex, Math.max(0, visibleRailRows.length - 1)));
+    } else {
+      setSelectedRailIndex(0);
+    }
+  }, [computedIndex, visibleRailRows.length]);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      const tag = target.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable) return;
+
+      if (visibleRailRows.length === 0) return;
+
+      if (event.key === "j" || event.key === "ArrowDown") {
+        event.preventDefault();
+        setSelectedRailIndex((prev) => Math.min(prev + 1, visibleRailRows.length - 1));
+      } else if (event.key === "k" || event.key === "ArrowUp") {
+        event.preventDefault();
+        setSelectedRailIndex((prev) => Math.max(prev - 1, 0));
+      } else if (event.key === "Enter") {
+        const row = visibleRailRows[selectedRailIndex];
+        if (!row) return;
+        event.preventDefault();
+        router.push(
+          `/operator/threads/${encodeURIComponent(row.threadId)}?queue=${encodeURIComponent(activeQueue)}&view=${encodeURIComponent(activeView)}&index=${selectedRailIndex}`
+        );
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [visibleRailRows, selectedRailIndex, router, activeQueue, activeView]);
 
   const nextAction =
     threadStatus === "OPEN"
@@ -329,9 +371,9 @@ export function ThreadDetailScreen({ threadId, queueContext }: { threadId: strin
         title={`Thread ${threadId}`}
         objectLabel="Thread"
         statuses={[threadStatus, `SLA:${getString(detail?.replySlaStatus, "none")}`]}
-        parentContext={[{ label: "threadId", value: threadId, href: backToQueueHref }]}
+        parentContext={[{ label: "threadId", value: threadId, href: backToQueueHrefWithContext }]}
         primaryAction={<Link href="#manual-reply">Manual reply</Link>}
-        secondaryActions={<Link href={backToQueueHref}>Back to queue</Link>}
+        secondaryActions={<Link href={backToQueueHrefWithContext}>Back to queue</Link>}
         metadata={[
           { label: "Ownership", value: getString(detail?.ownershipType, "n/a") },
           { label: "Assigned", value: getString(assignedOperator.email, "Unassigned") },
@@ -363,24 +405,26 @@ export function ThreadDetailScreen({ threadId, queueContext }: { threadId: strin
               <small style={{ color: "#4b5563" }}>Queue: {activeQueue} · View: {activeView}</small>
             </header>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <Link href={backToQueueHref}>Open queue</Link>
+              <Link href={backToQueueHrefWithContext}>Open queue</Link>
               {nextItemHref ? <Link href={nextItemHref}>Next item</Link> : null}
             </div>
             <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "#374151" }}>
               <input type="checkbox" checked={autoAdvance} onChange={(event) => setAutoAdvance(event.target.checked)} />
               Auto-open next item after reply/handoff/suppression
             </label>
+            <small style={{ color: "#6b7280" }}>Keyboard: j/k or ↑/↓ to move, Enter to open selected queue item</small>
             <div style={{ display: "grid", gap: 6, maxHeight: 520, overflowY: "auto" }}>
-              {railRows.slice(0, 25).map((row, index) => {
+              {visibleRailRows.map((row, index) => {
                 const isActive = row.threadId === threadId;
+                const isKeyboardSelected = index === selectedRailIndex;
                 return (
                   <article
                     key={row.id}
                     style={{
-                      border: `1px solid ${isActive ? "#3b82f6" : "#e5e7eb"}`,
+                      border: `1px solid ${isActive ? "#3b82f6" : isKeyboardSelected ? "#93c5fd" : "#e5e7eb"}`,
                       borderRadius: 8,
                       padding: 8,
-                      background: isActive ? "#eff6ff" : "#ffffff",
+                      background: isActive ? "#eff6ff" : isKeyboardSelected ? "#f8fbff" : "#ffffff",
                       display: "grid",
                       gap: 4
                     }}

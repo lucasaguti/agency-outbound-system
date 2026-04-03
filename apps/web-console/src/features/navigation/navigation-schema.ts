@@ -51,7 +51,9 @@ export const NAV_ITEMS: NavItem[] = [
   // Operator
   { key: "operator-home", label: "Home", href: "/operator", surface: "operator", group: "My Work", match: "exact", supportsRecent: true },
   { key: "operator-reply-queue", label: "Reply Queue", href: "/operator/reply-sla/queue", surface: "operator", group: "My Work", supportsRecent: true },
-  { key: "operator-handoffs", label: "Handoffs", href: "/operator/threads", surface: "operator", group: "My Work", supportsRecent: true },
+  { key: "operator-handoffs", label: "Handoffs", href: "/operator/handoffs", surface: "operator", group: "My Work", supportsRecent: true },
+  { key: "operator-manual-review", label: "Manual Review", href: "/operator/manual-review", surface: "operator", group: "My Work", supportsRecent: true },
+  { key: "operator-sla-risk", label: "SLA At Risk", href: "/operator/reply-sla/risk", surface: "operator", group: "My Work", supportsRecent: true },
   { key: "operator-exceptions", label: "Exceptions", href: "/operator/ingestion-exceptions", surface: "operator", group: "My Work", supportsRecent: true },
 
   { key: "operator-threads", label: "Threads", href: "/operator/threads", surface: "operator", group: "Execution", supportsRecent: true },
