@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ClientSummaryHero } from "@/features/client-portal/ClientSummaryHero";
+import { buildClientReportStory } from "@/features/client-portal/client-reports-api";
 import { DependencyListCard } from "@/components/detail/DependencyListCard";
 import { DetailPageHeader } from "@/components/detail/DetailPageHeader";
 import { NextActionPanel } from "@/components/detail/NextActionPanel";
@@ -89,6 +91,7 @@ export function ClientReportDetailScreen({ reportId }: { reportId: string }) {
   }
 
   const summary = asObject(report?.summarySnapshot);
+  const story = report ? buildClientReportStory(report) : null;
 
   const reportStatus = asString(report?.deliveryStatus, "UNKNOWN");
   const nextAction =
@@ -141,6 +144,12 @@ export function ClientReportDetailScreen({ reportId }: { reportId: string }) {
 
   return (
     <section style={{ display: "grid", gap: 12 }}>
+      <ClientSummaryHero
+        title="Report summary"
+        subtitle="Story-first reporting with highlights first and exports second."
+        badge="Read-only report detail"
+      />
+
       <DetailPageHeader
         title={`Report ${reportId}`}
         objectLabel="Report"
@@ -166,6 +175,41 @@ export function ClientReportDetailScreen({ reportId }: { reportId: string }) {
 
       {!loading && report ? (
         <>
+          {story ? (
+            <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8, background: "#ffffff" }}>
+              <h2 style={{ marginTop: 0 }}>Top summary</h2>
+              <div>Reporting period: {story.periodLabel}</div>
+              <div>Generated: {story.generatedAt}</div>
+              <div>Scope: {story.scopeLabel}</div>
+              <p style={{ margin: 0, color: "#4b5563" }}>{story.shortNarrative}</p>
+            </article>
+          ) : null}
+
+          {story ? (
+            <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8, background: "#ffffff" }}>
+              <h2 style={{ marginTop: 0 }}>Highlights</h2>
+              <ul style={{ margin: 0, paddingLeft: 18 }}>
+                {story.highlights.map((item, index) => (
+                  <li key={`highlight-${index}`}>{item}</li>
+                ))}
+              </ul>
+            </article>
+          ) : null}
+
+          {story && story.campaignBreakdown.length > 0 ? (
+            <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8, background: "#ffffff" }}>
+              <h2 style={{ marginTop: 0 }}>Campaign breakdown</h2>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 8 }}>
+                {story.campaignBreakdown.map((item, index) => (
+                  <article key={`campaign-breakdown-${index}`} style={{ border: "1px solid #f3f4f6", borderRadius: 8, padding: 8 }}>
+                    <strong>{item.label}</strong>
+                    <div>{item.value}</div>
+                  </article>
+                ))}
+              </div>
+            </article>
+          ) : null}
+
           <article id="report-export" style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
             <h2 style={{ marginTop: 0 }}>Report metadata</h2>
             <StatusFieldGrid

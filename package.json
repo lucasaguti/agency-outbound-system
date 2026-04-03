@@ -68,6 +68,7 @@
     "step59:role-specific-workflow-dashboards-and-home-page-redesign": "node scripts/step59-role-specific-workflow-dashboards-and-home-page-redesign.js",
     "step60:object-centric-detail-pages-deep-linking-and-next-action-patterns": "node scripts/step60-object-centric-detail-pages-deep-linking-and-next-action-patterns.js",
     "step61:operator-work-queue-thread-workbench-and-execution-flow-optimization": "node scripts/step61-operator-work-queue-thread-workbench-and-execution-flow-optimization.js",
+    "step62:client-transparency-portal-refinement-and-reporting-storytelling": "node scripts/step62-client-transparency-portal-refinement-and-reporting-storytelling.js",
     "release:go-live-readiness": "pnpm step37:runtime-evidence-bundle",
     "typecheck": "turbo typecheck",
     "lint": "turbo lint",

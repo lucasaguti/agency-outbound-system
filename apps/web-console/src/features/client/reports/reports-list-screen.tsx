@@ -1,21 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { ClientSummaryHero } from "@/features/client-portal/ClientSummaryHero";
+import { loadClientReportsListView, type ClientReportRow } from "@/features/client-portal/client-reports-api";
 import { MutationStatus } from "@/components/workflow/mutation-status";
-import { asArray, asString } from "@/features/client/shared/value-utils";
-import { createReportsApi } from "@/features/reports/api/reports-api";
 import { useApi } from "@/providers/api-provider";
 import { useSession } from "@/providers/session-provider";
-
-type ReportRecord = Record<string, unknown>;
 
 export function ClientReportsListScreen() {
   const { session } = useSession();
   const api = useApi();
-  const reportsApi = useMemo(() => createReportsApi(api), [api]);
 
-  const [reports, setReports] = useState<ReportRecord[]>([]);
+  const [reports, setReports] = useState<ClientReportRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -26,13 +23,13 @@ export function ClientReportsListScreen() {
       if (!session?.clientId) {
         throw new Error("Client context missing. Please log in again.");
       }
-      setReports(await reportsApi.list({ clientId: session.clientId, limit: 50 }));
+      setReports(await loadClientReportsListView(api, session.clientId));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load reports");
     } finally {
       setLoading(false);
     }
-  }, [reportsApi, session?.clientId]);
+  }, [api, session?.clientId]);
 
   useEffect(() => {
     void load();
@@ -40,15 +37,17 @@ export function ClientReportsListScreen() {
 
   return (
     <section style={{ display: "grid", gap: 12 }}>
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-        <div>
-          <h1 style={{ margin: 0 }}>Weekly reports</h1>
-          <p style={{ marginTop: 6, marginBottom: 0 }}>Monday–Sunday report windows for your tenant.</p>
-        </div>
+      <ClientSummaryHero
+        title="Weekly reports"
+        subtitle="Summary-first reporting with clear status and downloadable artifacts."
+        badge="Read-only report center"
+      />
+
+      <div style={{ display: "flex", justifyContent: "flex-end" }}>
         <button type="button" onClick={() => void load()} disabled={loading}>
           {loading ? "Refreshing…" : "Refresh"}
         </button>
-      </header>
+      </div>
 
       <MutationStatus error={error} notice={null} onRetry={() => void load()} />
       {loading ? <p>Loading reports…</p> : null}
@@ -61,22 +60,22 @@ export function ClientReportsListScreen() {
               <tr>
                 <th style={{ textAlign: "left", padding: 8 }}>Period</th>
                 <th style={{ textAlign: "left", padding: 8 }}>Generated</th>
-                <th style={{ textAlign: "left", padding: 8 }}>Delivery status</th>
-                <th style={{ textAlign: "left", padding: 8 }}>Artifact availability</th>
+                <th style={{ textAlign: "left", padding: 8 }}>Summary status</th>
+                <th style={{ textAlign: "left", padding: 8 }}>CSV availability</th>
+                <th style={{ textAlign: "left", padding: 8 }}>Context</th>
                 <th style={{ textAlign: "left", padding: 8 }}>Action</th>
               </tr>
             </thead>
             <tbody>
-              {asArray(reports).map((report, index) => (
-                <tr key={asString(report.id, `report-${index}`)} style={{ borderTop: "1px solid #f3f4f6" }}>
+              {reports.map((report) => (
+                <tr key={report.id} style={{ borderTop: "1px solid #f3f4f6" }}>
+                  <td style={{ padding: 8 }}>{report.period}</td>
+                  <td style={{ padding: 8 }}>{report.generatedAt}</td>
+                  <td style={{ padding: 8 }}>{report.summaryStatus}</td>
+                  <td style={{ padding: 8 }}>{report.csvAvailable ? "Available" : "Not yet available"}</td>
+                  <td style={{ padding: 8 }}>{report.contextLabel}</td>
                   <td style={{ padding: 8 }}>
-                    {asString(report.reportingPeriodStart)} → {asString(report.reportingPeriodEnd)}
-                  </td>
-                  <td style={{ padding: 8 }}>{asString(report.generatedAt, asString(report.createdAt))}</td>
-                  <td style={{ padding: 8 }}>{asString(report.deliveryStatus)}</td>
-                  <td style={{ padding: 8 }}>{report.artifactUrl ? "Available" : "Unavailable / on-demand"}</td>
-                  <td style={{ padding: 8 }}>
-                    <Link href={`/client/reports/${asString(report.id, "")}`}>View report</Link>
+                    <Link href={`/client/reports/${report.id}`}>View report summary</Link>
                   </td>
                 </tr>
               ))}
