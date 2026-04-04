@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { EmptyStatePanel } from "@/components/data-ops/empty-state-panel";
 import { getMutationEvidence, type MutationEvidence } from "@/components/observability/evidence-utils";
 import { MutationStatus } from "@/components/workflow/mutation-status";
 import { asString } from "@/features/admin/shared/value-utils";
@@ -99,7 +100,15 @@ export function CampaignEconomicsScreen({ campaignId, basePath }: { campaignId: 
 
       <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
         <h2 style={{ margin: 0 }}>Economics summary</h2>
-        {!latest ? <p style={{ margin: 0 }}>No persisted snapshots yet.</p> : null}
+        {!latest ? (
+          <EmptyStatePanel
+            state="awaiting_first_run"
+            title="No persisted snapshots yet"
+            description="Campaign economics has no committed snapshot records yet."
+            whyNow="Snapshot generation is an explicit operation and this summary stays read-only until one is created."
+            whatChangesNext="After a non-dry-run snapshot succeeds, the latest economics summary appears here."
+          />
+        ) : null}
         {latest ? (
           <div style={{ display: "grid", gap: 4 }}>
             <div>Latest snapshot id: {asString(latest.id, "n/a")}</div>
@@ -138,7 +147,20 @@ export function CampaignEconomicsScreen({ campaignId, basePath }: { campaignId: 
       </article>
 
       {loading ? <p>Loading economics snapshots…</p> : null}
-      {!loading && rows.length === 0 ? <p>No persisted economics snapshots for this campaign yet.</p> : null}
+      {!loading && rows.length === 0 ? (
+        <EmptyStatePanel
+          state="no_data_yet"
+          title="No economics timeline yet"
+          description="No persisted economics snapshots are available for this campaign."
+          whyNow="Only non-dry-run snapshot generation persists records into history."
+          whatChangesNext="Generate a snapshot with dry-run disabled to initialize the campaign economics timeline."
+          nextSteps={[
+            "Set period start/end for the intended reporting window.",
+            "Disable dry-run when ready to persist.",
+            "Refresh after generation to view history and detail links."
+          ]}
+        />
+      ) : null}
 
       {!loading && rows.length > 0 ? (
         <div style={{ overflowX: "auto", border: "1px solid #e5e7eb", borderRadius: 10 }}>

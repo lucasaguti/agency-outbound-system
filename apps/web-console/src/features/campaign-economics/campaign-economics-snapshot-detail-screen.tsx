@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { EmptyStatePanel } from "@/components/data-ops/empty-state-panel";
 import { MutationStatus } from "@/components/workflow/mutation-status";
 import { asString } from "@/features/admin/shared/value-utils";
 import { useApi } from "@/providers/api-provider";
@@ -56,6 +57,15 @@ export function CampaignEconomicsSnapshotDetailScreen({
 
       <MutationStatus error={error} notice={null} onRetry={() => void load()} />
       {loading ? <p>Loading economics snapshot…</p> : null}
+      {!loading && !record ? (
+        <EmptyStatePanel
+          state="no_data_yet"
+          title="Snapshot detail is not available"
+          description="The requested economics snapshot is not currently visible on this surface."
+          whyNow="The snapshot may not exist yet, or visibility can be constrained by campaign/client scope."
+          whatChangesNext="Once a persisted snapshot exists and is visible, full metadata and metrics load automatically."
+        />
+      ) : null}
 
       {!loading && record ? (
         <>
@@ -67,6 +77,15 @@ export function CampaignEconomicsSnapshotDetailScreen({
             <div>Period end: {asString(record.periodEnd, "n/a")}</div>
             <div>Created at: {asString(record.createdAt, "n/a")}</div>
             <div>Dry run: {String(Boolean(record.dryRun))}</div>
+            {Boolean(record.dryRun) ? (
+              <EmptyStatePanel
+                state="read_only_canary"
+                title="Dry-run snapshot"
+                description="This record reflects analysis-first output and may not represent a persisted production baseline."
+                whyNow="Dry-run mode is used to validate assumptions before committing economics history."
+                whatChangesNext="Generate a non-dry-run snapshot to establish persisted baseline reporting."
+              />
+            ) : null}
           </article>
 
           <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 6 }}>

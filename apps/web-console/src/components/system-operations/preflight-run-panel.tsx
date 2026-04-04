@@ -1,4 +1,5 @@
 import type { PreflightRunDetail } from "@/features/system-operations/api/system-operations-api";
+import { EmptyStatePanel } from "@/components/data-ops/empty-state-panel";
 import { formatTime, toneForStatus } from "./system-ops-shared";
 
 function badge(status: string) {
@@ -59,7 +60,15 @@ export function PreflightRunPanel({
         </div>
       ) : null}
 
-      {!latest ? <p style={{ margin: 0 }}>No completed preflight run yet.</p> : null}
+      {!latest ? (
+        <EmptyStatePanel
+          state="awaiting_first_run"
+          title="No completed preflight run yet"
+          description="Operational readiness checks have not produced a completed run on this surface yet."
+          whyNow="Preflight runs are operator/admin-triggered and this panel remains read-only until first completion."
+          whatChangesNext="After the first completed run, status, request metadata, and warning/failure counts will appear here."
+        />
+      ) : null}
 
       {latest ? (
         <div style={{ display: "grid", gap: 8 }}>

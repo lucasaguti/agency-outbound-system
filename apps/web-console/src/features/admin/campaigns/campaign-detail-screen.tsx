@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { EmptyStatePanel } from "@/components/data-ops/empty-state-panel";
 import { DependencyListCard } from "@/components/detail/DependencyListCard";
 import { DetailPageHeader } from "@/components/detail/DetailPageHeader";
 import { NextActionPanel } from "@/components/detail/NextActionPanel";
@@ -309,7 +310,20 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
 
           <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 6 }}>
             <h2 style={{ marginTop: 0 }}>Economics summary</h2>
-            {!latestEconomics ? <p style={{ margin: 0 }}>No economics snapshots yet. Generate one from the economics view.</p> : null}
+            {!latestEconomics ? (
+              <EmptyStatePanel
+                state="awaiting_first_run"
+                title="No economics snapshots yet"
+                description="Campaign economics summary is not initialized on this campaign detail view."
+                whyNow="Economics snapshots are generated from the economics surface and then reflected here as read-only summary."
+                whatChangesNext="After the first persisted snapshot, latest cost and efficiency metrics appear in this panel."
+                nextSteps={[
+                  "Open campaign economics.",
+                  "Generate a non-dry-run snapshot.",
+                  "Return here to verify summary population."
+                ]}
+              />
+            ) : null}
             {latestEconomics ? (
               <>
                 <div>Latest snapshot id: {asString(latestEconomics.id, "n/a")}</div>
@@ -430,13 +444,27 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
                 <div>overrideReason: {asString(evaluationWindow.overrideReason, "n/a")}</div>
               </div>
             ) : (
-              <p>No evaluation window record yet.</p>
+              <EmptyStatePanel
+                state="no_data_yet"
+                title="No evaluation window record yet"
+                description="Evaluation window tracking has not been created or is not visible for this campaign."
+                whyNow="Evaluation windows are created only when campaign lifecycle and policy checks reach evaluation phase."
+                whatChangesNext="When evaluation begins, window status and thresholds will appear here automatically."
+              />
             )}
           </article>
 
           <article id="composition-runs" style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
             <h2 style={{ marginTop: 0 }}>Launch checks result</h2>
-            {!lastLaunchChecks ? <p>No launch-check run in this session.</p> : null}
+            {!lastLaunchChecks ? (
+              <EmptyStatePanel
+                state="awaiting_first_run"
+                title="No launch-check run in this session"
+                description="Composer and launch-check outcomes are not yet captured in the current session context."
+                whyNow="Launch checks are explicit operator/admin actions and are not auto-run on page load."
+                whatChangesNext="After running launch checks, detailed pass/fail keys populate this section."
+              />
+            ) : null}
             {lastLaunchChecks ? (
               <>
                 <div>passed: {String(Boolean(lastLaunchChecks.passed))}</div>
@@ -453,7 +481,15 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
 
           <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
             <h2 style={{ marginTop: 0 }}>Copy reviews ({copyReviews.length})</h2>
-            {copyReviews.length === 0 ? <p>No copy review records.</p> : null}
+            {copyReviews.length === 0 ? (
+              <EmptyStatePanel
+                state="no_data_yet"
+                title="No copy review records"
+                description="No copy review artifacts are currently attached to this campaign context."
+                whyNow="Review records appear only after review-required flows produce and store review decisions."
+                whatChangesNext="When review actions occur, this list will include reviewer status and notes."
+              />
+            ) : null}
             <ul style={{ margin: 0, paddingLeft: 18 }}>
               {asArray(copyReviews).map((review, index) => (
                 <li key={asString(review.id, `copy-review-${index}`)}>
@@ -468,7 +504,15 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
             <p style={{ marginTop: 0 }}>
               <Link href={`/admin/composition/runs?campaignId=${encodeURIComponent(campaignId)}`}>Open composition workbench for this campaign</Link>
             </p>
-            {compositionRuns.length === 0 ? <p>No composition runs recorded yet.</p> : null}
+            {compositionRuns.length === 0 ? (
+              <EmptyStatePanel
+                state="awaiting_first_run"
+                title="No composition runs recorded yet"
+                description="Campaign composition history has not been initialized with run records."
+                whyNow="Composition runs appear after enrollment/send paths trigger composer execution."
+                whatChangesNext="Once runs are executed, this panel will show mode, fallback, guardrail, and provider evidence."
+              />
+            ) : null}
             <ul style={{ margin: 0, paddingLeft: 18 }}>
               {asArray(compositionRuns).map((run, index) => {
                 const renderedArtifact =

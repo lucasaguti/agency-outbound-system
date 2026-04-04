@@ -75,6 +75,7 @@
     "verify:step66-composition-workbench": "node scripts/verify-step-66-composition-workbench.js",
     "verify:step67-placeholder-hardening": "node scripts/verify-step-67-placeholder-hardening.js",
     "verify:step68-llm-mode-governance": "node scripts/verify-step-68-llm-mode-governance.js",
+    "verify:step69-operational-depth-readiness": "node scripts/verify-step-69-operational-depth-readiness.js",
     "release:go-live-readiness": "pnpm step37:runtime-evidence-bundle",
     "typecheck": "turbo typecheck",
     "lint": "turbo lint",

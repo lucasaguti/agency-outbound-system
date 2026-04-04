@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { EmptyStatePanel } from "@/components/data-ops/empty-state-panel";
 import { ClientSummaryHero } from "@/features/client-portal/ClientSummaryHero";
 import { loadClientReportsListView, type ClientReportRow } from "@/features/client-portal/client-reports-api";
 import { MutationStatus } from "@/components/workflow/mutation-status";
@@ -51,7 +52,15 @@ export function ClientReportsListScreen() {
 
       <MutationStatus error={error} notice={null} onRetry={() => void load()} />
       {loading ? <p>Loading reports…</p> : null}
-      {!loading && reports.length === 0 ? <p>No reports available yet.</p> : null}
+      {!loading && reports.length === 0 ? (
+        <EmptyStatePanel
+          state="awaiting_first_run"
+          title="No reports available yet"
+          description="Weekly report records have not been published to this client workspace yet."
+          whyNow="This page is read-only and reflects report pipeline output only after generation and delivery windows complete."
+          whatChangesNext="After the first report cycle completes, entries appear automatically with summary and CSV availability."
+        />
+      ) : null}
 
       {!loading && reports.length > 0 ? (
         <div style={{ overflowX: "auto", border: "1px solid #e5e7eb", borderRadius: 10 }}>

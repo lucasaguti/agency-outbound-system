@@ -6,6 +6,7 @@ import {
   type LlmControlPlaneRuntimeRecord,
   type LlmUsageSummary
 } from "@/features/llm-control-plane/api/llm-control-plane-api";
+import { EmptyStatePanel } from "@/components/data-ops/empty-state-panel";
 import { useApi } from "@/providers/api-provider";
 
 export function LlmControlPlaneScreen() {
@@ -98,9 +99,18 @@ export function LlmControlPlaneScreen() {
         <p style={{ margin: 0 }}><strong>Policy compliant:</strong> {String(policy?.policyCompliant ?? "unknown")}</p>
         <p style={{ margin: 0 }}><strong>Production-live compliant:</strong> {String(policy?.productionLiveCompliant ?? "unknown")}</p>
         {!Boolean(policy?.productionLiveCompliant) ? (
-          <small style={{ color: "#92400e" }}>
-            Runtime can be wiring-ready while still not production-live compliant. Live-readiness is only true when policy explicitly passes.
-          </small>
+          <EmptyStatePanel
+            state="read_only_canary"
+            title="Live mode is intentionally constrained"
+            description="Runtime can be wiring-ready while still not production-live compliant."
+            whyNow="Policy allows safe wiring visibility before production-live compliance is explicitly satisfied."
+            whatChangesNext="Once policy turns production-live compliant, live execution can be enabled without changing this screen."
+            nextSteps={[
+              "Confirm provider policy posture in system operations.",
+              "Validate allowed modes include intended live mode.",
+              "Enable live only after compliance is explicitly true."
+            ]}
+          />
         ) : null}
       </article>
 
@@ -144,8 +154,16 @@ export function LlmControlPlaneScreen() {
 
       <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
         <h2 style={{ margin: 0 }}>Recent executions</h2>
-        {executions.length === 0 ? <p style={{ margin: 0 }}>No executions found.</p> : null}
-        {executions.length > 0 ? (
+        {executions.length === 0 ? (
+          <EmptyStatePanel
+            state="awaiting_first_run"
+            title="No executions recorded yet"
+            description="Execution history will appear after the first accepted assist run."
+            whyNow="This surface is read-only for execution evidence and does not create runs by itself."
+            whatChangesNext="After a run is accepted and processed, this table becomes available automatically."
+          />
+        ) : null}
+      {executions.length > 0 ? (
           <div style={{ overflowX: "auto", border: "1px solid #f3f4f6", borderRadius: 8 }}>
             <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 900 }}>
               <thead>

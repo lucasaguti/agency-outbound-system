@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { EmptyStatePanel } from "@/components/data-ops/empty-state-panel";
 import { ClientSummaryHero } from "@/features/client-portal/ClientSummaryHero";
 import { HandoffTimelineCard } from "@/features/client-portal/HandoffTimelineCard";
 import { loadClientHandoffMilestones, type ClientHandoffMilestone } from "@/features/client-portal/client-handoffs-api";
@@ -51,7 +52,20 @@ export function HandoffLogScreen() {
 
       <MutationStatus error={error} notice={null} onRetry={() => void load()} />
       {loading ? <p>Loading handoff timeline…</p> : null}
-      {!loading && items.length === 0 ? <p>No handoffs are currently visible for your campaigns.</p> : null}
+      {!loading && items.length === 0 ? (
+        <EmptyStatePanel
+          state="awaiting_first_run"
+          title="No handoff milestones visible yet"
+          description="Client handoff timeline is ready, but no milestones are currently published for your campaigns."
+          whyNow="Handoff timeline entries are emitted only after campaign progression reaches handoff-relevant states."
+          whatChangesNext="When the first handoff milestone is recorded, this timeline automatically switches to event cards."
+          nextSteps={[
+            "Monitor active campaigns for qualified-reply and handoff transitions.",
+            "Refresh after campaign status changes.",
+            "Use report and campaign screens for interim readiness context."
+          ]}
+        />
+      ) : null}
 
       {!loading && items.length > 0 ? (
         <div style={{ display: "grid", gap: 8 }}>

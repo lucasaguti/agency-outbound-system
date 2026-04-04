@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { EmptyStatePanel } from "@/components/data-ops/empty-state-panel";
 import { ClientSummaryHero } from "@/features/client-portal/ClientSummaryHero";
 import { buildClientReportStory } from "@/features/client-portal/client-reports-api";
 import { DependencyListCard } from "@/components/detail/DependencyListCard";
@@ -166,6 +167,15 @@ export function ClientReportDetailScreen({ reportId }: { reportId: string }) {
 
       <MutationStatus error={error} notice={notice} onRetry={() => void load()} guidance={guidance} evidence={evidence} />
       {loading ? <p>Loading report…</p> : null}
+      {!loading && !report ? (
+        <EmptyStatePanel
+          state="no_data_yet"
+          title="Report detail is not currently available"
+          description="The selected report is not visible on this client surface at the moment."
+          whyNow="Report delivery and visibility can lag generation, or the report may be outside current access scope."
+          whatChangesNext="When the report is visible, summary, highlights, and export controls populate automatically."
+        />
+      ) : null}
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
         <NextActionPanel primary={nextAction} emptyLabel="No immediate next action available." />
@@ -183,7 +193,15 @@ export function ClientReportDetailScreen({ reportId }: { reportId: string }) {
               <div>Scope: {story.scopeLabel}</div>
               <p style={{ margin: 0, color: "#4b5563" }}>{story.shortNarrative}</p>
             </article>
-          ) : null}
+          ) : (
+            <EmptyStatePanel
+              state="awaiting_first_run"
+              title="Summary narrative pending"
+              description="Narrative-friendly summary content is not available yet for this report."
+              whyNow="Structured report metadata may arrive before narrative synthesis is finalized."
+              whatChangesNext="Refresh after generation/delivery completion to view top summary and highlights."
+            />
+          )}
 
           {story ? (
             <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8, background: "#ffffff" }}>
@@ -226,14 +244,18 @@ export function ClientReportDetailScreen({ reportId }: { reportId: string }) {
               {downloading ? "Preparing download…" : "Download CSV"}
             </button>
             {artifactUnavailable ? (
-              <p style={{ margin: 0, color: "#92400e" }}>
-                CSV artifact is currently unavailable. Try again later or contact support.
-              </p>
-            ) : null}
-            {artifactUnavailable ? (
-              <p style={{ margin: 0, color: "#7c2d12" }}>
-                Incident-aware state: request may have been accepted while export processing is still pending.
-              </p>
+              <EmptyStatePanel
+                state="degraded_dependency"
+                title="CSV export dependency is not ready"
+                description="CSV artifact is currently unavailable even though report metadata may be present."
+                whyNow="Export processing and report summary publication can complete at different times."
+                whatChangesNext="Retry export after processing catches up; this panel clears when artifact retrieval succeeds."
+                nextSteps={[
+                  "Retry download shortly.",
+                  "Use summary view while export catches up.",
+                  "Escalate with request/evidence references if delay persists."
+                ]}
+              />
             ) : null}
           </article>
 
