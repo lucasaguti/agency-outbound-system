@@ -2,7 +2,17 @@ import type { ApiRequest } from "@/lib/api-client";
 
 export type LlmControlPlaneRuntimeRecord = {
   persisted: Record<string, unknown>;
-  effective: Record<string, unknown>;
+  effective: Record<string, unknown> & {
+    mode?: "mock" | "live" | "disabled";
+    policy?: {
+      allowedModes?: Array<"mock" | "live" | "disabled">;
+      wiringReady?: boolean;
+      policyCompliant?: boolean;
+      productionLiveCompliant?: boolean;
+      liveRequired?: boolean;
+      summary?: string;
+    };
+  };
 };
 
 export type LlmUsageSummary = {

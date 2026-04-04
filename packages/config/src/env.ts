@@ -81,6 +81,10 @@ export const appEnvSchema = z.object({
     PREFLIGHT_STALE_THRESHOLD_HOURS: z.coerce.number().int().min(1).max(24 * 30).default(24),
     ALLOW_DEV_INTERNAL_TOKENS: booleanFromString.default(false),
     ALLOW_MOCK_LLM_RUNTIME: booleanFromString.default(false),
+    LLM_PROD_ALLOW_MOCK_ASSIST: booleanFromString.default(false),
+    LLM_PROD_ALLOW_MOCK_ASSIST_REASON: z.string().optional(),
+    LLM_PROD_ALLOW_MOCK_COMPOSITION: booleanFromString.default(false),
+    LLM_PROD_ALLOW_MOCK_COMPOSITION_REASON: z.string().optional(),
 
     LLM_FALLBACK_ENABLED: booleanFromString.default(false),
     LLM_FALLBACK_MODEL: z.string().min(1).default("gpt-5-mini"),

@@ -11,6 +11,7 @@ import {
 import Redis from "ioredis";
 import { Queue } from "bullmq";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
+import { evaluateLlmModePolicy } from "../llm-governance/llm-mode-policy";
 import { PrismaService } from "../../infrastructure/prisma/prisma.service";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 
@@ -73,6 +74,14 @@ type LlmControlPlaneHealthSnapshot = {
   runtimeSettingsPresent: boolean;
   enabled: boolean;
   mode: string | null;
+  allowedModes: Array<"mock" | "live" | "disabled">;
+  policyCompliant: boolean;
+  productionLiveCompliant: boolean;
+  wiringReady: boolean;
+  liveRequired: boolean;
+  mockOverrideActive: boolean;
+  mockOverrideReason: string | null;
+  violations: string[];
   killSwitchEnabled: boolean;
   details: string;
   observedAt: string;
@@ -145,11 +154,29 @@ export class SystemOperationsService {
     const allowDevInternalTokens = (this.env as Record<string, unknown>).ALLOW_DEV_INTERNAL_TOKENS === true;
     const allowMockLlmRuntime = (this.env as Record<string, unknown>).ALLOW_MOCK_LLM_RUNTIME === true;
 
-    if (strict && (this.env.LLM_MODE === "mock" || allowMockLlmRuntime)) {
+    if (strict && allowMockLlmRuntime) {
+      issues.push({
+        code: "runtime_policy_violation",
+        field: "ALLOW_MOCK_LLM_RUNTIME",
+        message: "Global mock LLM runtime override is forbidden in staging/production."
+      });
+    }
+
+    const assistPolicy = evaluateLlmModePolicy({ env: this.env, domain: "assist", mode: this.env.LLM_MODE });
+    const compositionPolicy = evaluateLlmModePolicy({ env: this.env, domain: "composition", mode: this.env.LLM_MODE });
+
+    if (!assistPolicy.policyCompliant) {
       issues.push({
         code: "runtime_policy_violation",
         field: "LLM_MODE",
-        message: "Mock LLM runtime is forbidden in staging/production."
+        message: `Assist domain policy violation (${assistPolicy.violations.join(",")})`
+      });
+    }
+    if (!compositionPolicy.policyCompliant) {
+      issues.push({
+        code: "runtime_policy_violation",
+        field: "LLM_MODE",
+        message: `Composition domain policy violation (${compositionPolicy.violations.join(",")})`
       });
     }
 
@@ -329,13 +356,17 @@ export class SystemOperationsService {
 
     const sendgridConfigured = Boolean(this.env.SENDGRID_API_KEY && this.env.SENDGRID_API_KEY.trim().length > 0);
     const runtimeGuardrailIssues = this.evaluateRuntimeGuardrailsForApi();
+    const assistPolicy = evaluateLlmModePolicy({ env: this.env, domain: "assist", mode: this.env.LLM_MODE });
+    const compositionPolicy = evaluateLlmModePolicy({ env: this.env, domain: "composition", mode: this.env.LLM_MODE });
     const timelineRecentEventsAvailable = Boolean(latestTimelineEvent?.timestamp);
     const timelineRecentEventAt = latestTimelineEvent?.timestamp.toISOString() ?? null;
     const operationalStatus = this.aggregateStatus([
       preflightFreshness.stale ? "warning" : "ok",
       timelineRecentEventsAvailable ? "ok" : "warning",
       sendgridConfigured ? "ok" : "warning",
-      runtimeGuardrailIssues.length > 0 ? "degraded" : "ok"
+      runtimeGuardrailIssues.length > 0 ? "degraded" : "ok",
+      !assistPolicy.policyCompliant || !compositionPolicy.policyCompliant ? "degraded" : "ok",
+      !assistPolicy.productionLiveCompliant || !compositionPolicy.productionLiveCompliant ? "warning" : "ok"
     ]);
     if (preflightFreshness.stale) {
       addReason({
@@ -371,6 +402,24 @@ export class SystemOperationsService {
         severity: issue.code === "runtime_policy_violation" || issue.code === "mock_mode_forbidden" ? "down" : "degraded",
         summary: issue.message,
         suggestedAction: `Fix ${issue.field} and restart API/worker with strict runtime policy-compliant settings.`
+      });
+    }
+    if (!assistPolicy.productionLiveCompliant) {
+      addReason({
+        code: "assist_not_production_live_compliant",
+        area: "operational",
+        severity: "warning",
+        summary: assistPolicy.summary,
+        suggestedAction: "Switch assist domain to live mode for production-live posture, or keep explicit emergency override documented."
+      });
+    }
+    if (!compositionPolicy.productionLiveCompliant) {
+      addReason({
+        code: "composition_not_production_live_compliant",
+        area: "operational",
+        severity: "warning",
+        summary: compositionPolicy.summary,
+        suggestedAction: "Switch composition domain to live mode for production-live posture, or keep explicit emergency override documented."
       });
     }
 
@@ -430,6 +479,10 @@ export class SystemOperationsService {
         timelineRecentEventAt,
         timelineRecentEventsAvailable,
         sendgridConfigured,
+        llmModePolicy: {
+          assist: assistPolicy,
+          composition: compositionPolicy
+        },
         runtimeGuardrailIssueCodes: runtimeGuardrailIssues.map((issue) => issue.code),
         lastSuccessfulWeeklyReportAt: weeklyReports.lastScheduledSuccessAt
       },
@@ -728,23 +781,42 @@ export class SystemOperationsService {
     return checks;
   }
 
-  private collectLlmProviderReadiness(): { ok: boolean; details: string } {
+  private collectLlmProviderReadiness(domain: "assist" | "composition" = "assist"): {
+    ok: boolean;
+    details: string;
+    policyCompliant: boolean;
+    productionLiveCompliant: boolean;
+  } {
     const mode = this.env.LLM_MODE;
     const enabled = this.env.LLM_ENABLED;
     const model = this.env.LLM_OPENAI_MODEL?.trim();
     const timeoutMs = this.env.LLM_OPENAI_TIMEOUT_MS;
+    const policy = evaluateLlmModePolicy({ env: this.env, domain, mode });
+
+    if (!policy.policyCompliant) {
+      return {
+        ok: false,
+        policyCompliant: false,
+        productionLiveCompliant: policy.productionLiveCompliant,
+        details: `${policy.summary}; violations=${policy.violations.join(",")}`
+      };
+    }
 
     if (!enabled || mode === "disabled") {
       return {
-        ok: true,
-        details: `llm disabled (mode=${mode}, enabled=${String(enabled)})`
+        ok: !policy.liveRequired,
+        policyCompliant: policy.policyCompliant,
+        productionLiveCompliant: policy.productionLiveCompliant,
+        details: `llm disabled (mode=${mode}, enabled=${String(enabled)}); ${policy.summary}`
       };
     }
 
     if (mode === "mock") {
       return {
         ok: true,
-        details: `llm mock mode active (modelAlias=${model || "unset"})`
+        policyCompliant: policy.policyCompliant,
+        productionLiveCompliant: policy.productionLiveCompliant,
+        details: `llm mock mode active (modelAlias=${model || "unset"}); ${policy.summary}`
       };
     }
 
@@ -762,10 +834,12 @@ export class SystemOperationsService {
 
     return {
       ok: reasons.length === 0,
+      policyCompliant: policy.policyCompliant,
+      productionLiveCompliant: policy.productionLiveCompliant,
       details:
         reasons.length === 0
-          ? `live mode ready (modelAlias=${model}, timeoutMs=${timeoutMs})`
-          : `live mode degraded (${reasons.join(",")})`
+          ? `live mode ready (modelAlias=${model}, timeoutMs=${timeoutMs}); ${policy.summary}`
+          : `live mode degraded (${reasons.join(",")}); ${policy.summary}`
     };
   }
 
@@ -950,20 +1024,41 @@ export class SystemOperationsService {
         runtimeSettingsPresent: false,
         enabled: false,
         mode: null,
+        allowedModes: [],
+        policyCompliant: false,
+        productionLiveCompliant: false,
+        wiringReady: false,
+        liveRequired: this.env.APP_ENV === "production",
+        mockOverrideActive: false,
+        mockOverrideReason: null,
+        violations: ["runtime_settings_missing"],
         killSwitchEnabled: false,
         details: "runtime_settings_missing",
         observedAt
       };
     }
 
-    const status: "ok" | "degraded" = settings.killSwitchEnabled ? "degraded" : "ok";
+    const policy = evaluateLlmModePolicy({
+      env: this.env,
+      domain: "assist",
+      mode: settings.mode as "mock" | "live" | "disabled"
+    });
+    const status: "ok" | "degraded" = settings.killSwitchEnabled || !policy.policyCompliant ? "degraded" : "ok";
     return {
       status,
       runtimeSettingsPresent: true,
       enabled: settings.enabled,
       mode: settings.mode,
+      allowedModes: policy.allowedModes,
+      policyCompliant: policy.policyCompliant,
+      productionLiveCompliant: policy.productionLiveCompliant,
+      wiringReady: policy.wiringReady,
+      liveRequired: policy.liveRequired,
+      mockOverrideActive: policy.mockOverrideActive,
+      mockOverrideReason: policy.mockOverrideReason,
+      violations: policy.violations,
       killSwitchEnabled: settings.killSwitchEnabled,
-      details: `mode=${settings.mode}; enabled=${String(settings.enabled)}; killSwitch=${String(settings.killSwitchEnabled)}`,
+      details: `mode=${settings.mode}; enabled=${String(settings.enabled)}; killSwitch=${String(settings.killSwitchEnabled)}; ${policy.summary}`,
       observedAt
     };
   }
@@ -1050,7 +1145,7 @@ export class SystemOperationsService {
         }
       }
     });
-    const providerReadiness = this.collectLlmProviderReadiness();
+    const providerReadiness = this.collectLlmProviderReadiness("composition");
     const providerCheck: PreflightCheckResult = {
       checkKey: "composer_provider_configured",
       label: "Outbound composer provider configuration",

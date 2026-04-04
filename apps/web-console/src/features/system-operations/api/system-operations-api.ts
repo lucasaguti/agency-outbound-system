@@ -23,6 +23,35 @@ export type SystemHealthSnapshot = {
     operational: "ok" | "warning" | "degraded" | "down";
   };
   reasonCodes?: string[];
+  operational?: {
+    status: "ok" | "warning" | "degraded" | "down";
+    llmModePolicy?: {
+      assist?: {
+        mode: "mock" | "live" | "disabled";
+        allowedModes: Array<"mock" | "live" | "disabled">;
+        wiringReady: boolean;
+        policyCompliant: boolean;
+        productionLiveCompliant: boolean;
+        liveRequired: boolean;
+      };
+      composition?: {
+        mode: "mock" | "live" | "disabled";
+        allowedModes: Array<"mock" | "live" | "disabled">;
+        wiringReady: boolean;
+        policyCompliant: boolean;
+        productionLiveCompliant: boolean;
+        liveRequired: boolean;
+      };
+    };
+  };
+  llmControlPlane?: {
+    mode: string | null;
+    allowedModes: Array<"mock" | "live" | "disabled">;
+    wiringReady: boolean;
+    policyCompliant: boolean;
+    productionLiveCompliant: boolean;
+    liveRequired: boolean;
+  };
   dependencies: Record<string, { ok: boolean; observedAt: string; details?: string }>;
   runtimes: Record<RuntimeService, RuntimeHealthRecord>;
   weeklyReports?: {

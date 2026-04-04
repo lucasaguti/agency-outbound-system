@@ -1,4 +1,5 @@
 import type { AppEnv } from "./env";
+import { evaluateLlmModePolicy } from "./llm-mode-policy";
 
 export type RuntimeGuardrailCode =
   | "provider_config_missing"
@@ -52,11 +53,46 @@ export function evaluateRuntimeGuardrails(
     });
   }
 
-  if (strict && (env.ALLOW_MOCK_LLM_RUNTIME || env.LLM_MODE === "mock")) {
+  if (strict && env.ALLOW_MOCK_LLM_RUNTIME) {
+    issues.push({
+      code: "runtime_policy_violation",
+      field: "ALLOW_MOCK_LLM_RUNTIME",
+      message: "Global mock LLM runtime override is forbidden in staging/production."
+    });
+  }
+
+  const assistPolicy = evaluateLlmModePolicy({ env, domain: "assist", mode: env.LLM_MODE });
+  const compositionPolicy = evaluateLlmModePolicy({ env, domain: "composition", mode: env.LLM_MODE });
+
+  if (!assistPolicy.policyCompliant) {
     issues.push({
       code: "runtime_policy_violation",
       field: "LLM_MODE",
-      message: "Mock LLM runtime is forbidden in staging/production."
+      message: `Assist domain policy violation (${assistPolicy.violations.join(",")})`
+    });
+  }
+
+  if (!compositionPolicy.policyCompliant) {
+    issues.push({
+      code: "runtime_policy_violation",
+      field: "LLM_MODE",
+      message: `Composition domain policy violation (${compositionPolicy.violations.join(",")})`
+    });
+  }
+
+  if (strict && env.LLM_MODE === "mock" && env.LLM_PROD_ALLOW_MOCK_ASSIST && !env.LLM_PROD_ALLOW_MOCK_ASSIST_REASON?.trim()) {
+    issues.push({
+      code: "runtime_policy_violation",
+      field: "LLM_PROD_ALLOW_MOCK_ASSIST_REASON",
+      message: "Assist mock override in strict environments requires an explicit reason."
+    });
+  }
+
+  if (strict && env.LLM_MODE === "mock" && env.LLM_PROD_ALLOW_MOCK_COMPOSITION && !env.LLM_PROD_ALLOW_MOCK_COMPOSITION_REASON?.trim()) {
+    issues.push({
+      code: "runtime_policy_violation",
+      field: "LLM_PROD_ALLOW_MOCK_COMPOSITION_REASON",
+      message: "Composition mock override in strict environments requires an explicit reason."
     });
   }
 

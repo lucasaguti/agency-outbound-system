@@ -63,6 +63,7 @@ export function LlmControlPlaneScreen() {
 
   const effective = runtime?.effective ?? {};
   const persisted = runtime?.persisted ?? {};
+  const policy = typeof effective.policy === "object" && effective.policy ? (effective.policy as Record<string, unknown>) : null;
   const approved = Array.isArray(persisted.approvedPromptVersions)
     ? persisted.approvedPromptVersions.filter((item): item is string => typeof item === "string")
     : [];
@@ -92,6 +93,15 @@ export function LlmControlPlaneScreen() {
         <p style={{ margin: 0 }}><strong>Kill switch:</strong> {String(effective.killSwitchEnabled ?? "unknown")}</p>
         <p style={{ margin: 0 }}><strong>Prompt version:</strong> {String(effective.promptVersion ?? "n/a")}</p>
         <p style={{ margin: 0 }}><strong>Canary percent (read-only):</strong> {String(effective.canaryPercent ?? 0)}%</p>
+        <p style={{ margin: 0 }}><strong>Allowed modes:</strong> {Array.isArray(policy?.allowedModes) ? policy?.allowedModes.join(", ") : "unknown"}</p>
+        <p style={{ margin: 0 }}><strong>Wiring ready:</strong> {String(policy?.wiringReady ?? "unknown")}</p>
+        <p style={{ margin: 0 }}><strong>Policy compliant:</strong> {String(policy?.policyCompliant ?? "unknown")}</p>
+        <p style={{ margin: 0 }}><strong>Production-live compliant:</strong> {String(policy?.productionLiveCompliant ?? "unknown")}</p>
+        {!Boolean(policy?.productionLiveCompliant) ? (
+          <small style={{ color: "#92400e" }}>
+            Runtime can be wiring-ready while still not production-live compliant. Live-readiness is only true when policy explicitly passes.
+          </small>
+        ) : null}
       </article>
 
       <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>

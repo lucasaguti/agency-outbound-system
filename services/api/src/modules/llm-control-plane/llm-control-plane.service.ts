@@ -10,6 +10,7 @@ import {
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { moduleScope } from "../../common/utils/module-scope.util";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
+import { evaluateLlmModePolicy } from "../llm-governance/llm-mode-policy";
 import { UpdateLlmRuntimeSettingsDto } from "./dto/update-runtime-settings.dto";
 
 export type EffectiveLlmRuntimeSettings = {
@@ -31,6 +32,20 @@ export type EffectiveLlmRuntimeSettings = {
   canaryPercent: number;
   canaryWritable: false;
   freezeWrites: boolean;
+  policy: {
+    domain: "assist";
+    environment: string;
+    allowedModes: Array<"mock" | "live" | "disabled">;
+    modeAllowed: boolean;
+    wiringReady: boolean;
+    policyCompliant: boolean;
+    productionLiveCompliant: boolean;
+    liveRequired: boolean;
+    mockOverrideActive: boolean;
+    mockOverrideReason: string | null;
+    violations: string[];
+    summary: string;
+  };
 };
 
 @Injectable()
@@ -233,6 +248,14 @@ export class LlmControlPlaneService {
     campaignId?: string | null;
   }): Promise<{ allowed: boolean; reason?: string; settings: EffectiveLlmRuntimeSettings }> {
     const settings = await this.resolveEffectiveSettings();
+    if (!settings.policy.policyCompliant || !settings.policy.modeAllowed) {
+      return {
+        allowed: false,
+        reason: settings.policy.violations[0] ?? "llm_mode_policy_violation",
+        settings
+      };
+    }
+
     if (settings.killSwitchEnabled) {
       return { allowed: false, reason: "kill_switch_enabled", settings };
     }
@@ -320,6 +343,12 @@ export class LlmControlPlaneService {
 
   private toEffectiveSettings(record: LlmAssistRuntimeSettings): EffectiveLlmRuntimeSettings {
     const mode = (record.mode as "disabled" | "mock" | "live") ?? this.env.LLM_MODE;
+    const policy = evaluateLlmModePolicy({
+      env: this.env,
+      domain: "assist",
+      mode
+    });
+
     return {
       enabled: record.enabled,
       mode,
@@ -338,7 +367,21 @@ export class LlmControlPlaneService {
       allowlistCampaignIds: this.readStringArray(record.allowlistCampaignIds),
       canaryPercent: record.canaryPercent ?? 0,
       canaryWritable: false,
-      freezeWrites: record.freezeWrites
+      freezeWrites: record.freezeWrites,
+      policy: {
+        domain: "assist",
+        environment: policy.environment,
+        allowedModes: policy.allowedModes,
+        modeAllowed: policy.modeAllowed,
+        wiringReady: policy.wiringReady,
+        policyCompliant: policy.policyCompliant,
+        productionLiveCompliant: policy.productionLiveCompliant,
+        liveRequired: policy.liveRequired,
+        mockOverrideActive: policy.mockOverrideActive,
+        mockOverrideReason: policy.mockOverrideReason,
+        violations: policy.violations,
+        summary: policy.summary
+      }
     };
   }
 

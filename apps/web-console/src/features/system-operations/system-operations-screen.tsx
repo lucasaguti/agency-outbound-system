@@ -106,6 +106,30 @@ export function SystemOperationsScreen({ surface }: { surface: "admin" | "operat
 
       <DependencyStatusCards health={health} />
       <RuntimeStatusGrid health={health} />
+      {health?.operational?.llmModePolicy ? (
+        <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
+          <h2 style={{ margin: 0 }}>LLM mode policy posture</h2>
+          <small>
+            Wiring readiness and production-live readiness are tracked separately to prevent mock mode from masquerading as live readiness.
+          </small>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(240px,1fr))", gap: 10 }}>
+            {(["assist", "composition"] as const).map((domain) => {
+              const row = health.operational?.llmModePolicy?.[domain];
+              if (!row) return null;
+              return (
+                <section key={domain} style={{ border: "1px solid #f3f4f6", borderRadius: 8, padding: 10, display: "grid", gap: 4 }}>
+                  <strong style={{ textTransform: "capitalize" }}>{domain}</strong>
+                  <small>Mode: {row.mode}</small>
+                  <small>Allowed: {row.allowedModes.join(", ")}</small>
+                  <small>Wiring ready: {row.wiringReady ? "yes" : "no"}</small>
+                  <small>Policy compliant: {row.policyCompliant ? "yes" : "no"}</small>
+                  <small>Production-live compliant: {row.productionLiveCompliant ? "yes" : "no"}</small>
+                </section>
+              );
+            })}
+          </div>
+        </article>
+      ) : null}
       <PreflightRunPanel latest={selectedRun} running={running} runError={runError} onRun={() => void runPreflight()} />
       {freshness ? (
         <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 6 }}>

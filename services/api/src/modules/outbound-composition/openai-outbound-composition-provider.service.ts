@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import OpenAI from "openai";
 import { loadAppEnv } from "@repo/config";
+import { evaluateLlmModePolicy } from "../llm-governance/llm-mode-policy";
 import type {
   OutboundCompositionProvider,
   OutboundCompositionProviderRequest,
@@ -37,6 +38,20 @@ export class OpenAiOutboundCompositionProvider implements OutboundCompositionPro
 
   async invoke(input: OutboundCompositionProviderRequest): Promise<OutboundCompositionProviderResult> {
     const requestId = randomUUID();
+    const policy = evaluateLlmModePolicy({
+      env: this.env,
+      domain: "composition",
+      mode: this.env.LLM_MODE
+    });
+
+    if (!policy.policyCompliant || !policy.modeAllowed) {
+      throw new OutboundCompositionLlmError(
+        "llm_provider_mode_disabled",
+        "provider_mode_disabled",
+        false,
+        `composition_mode_policy_violation:${policy.violations.join(",")}`
+      );
+    }
 
     if (!this.env.LLM_ENABLED || this.env.LLM_MODE === "disabled") {
       throw new OutboundCompositionLlmError(

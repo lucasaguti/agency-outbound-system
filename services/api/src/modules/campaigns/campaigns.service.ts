@@ -21,6 +21,7 @@ import { loadAppEnv } from "@repo/config";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { moduleScope } from "../../common/utils/module-scope.util";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
+import { evaluateLlmModePolicy } from "../llm-governance/llm-mode-policy";
 import { CreateCampaignDto } from "./dto/create-campaign.dto";
 import { OverrideCampaignProtectedFieldsDto } from "./dto/override-campaign-protected-fields.dto";
 import { UpdateCampaignDto } from "./dto/update-campaign.dto";
@@ -786,17 +787,34 @@ export class CampaignsService {
     }
 
     const llmMode = this.env.LLM_MODE;
+    const policy = evaluateLlmModePolicy({
+      env: this.env,
+      domain: "composition",
+      mode: llmMode
+    });
     const enabled = this.env.LLM_ENABLED;
+    if (!policy.policyCompliant) {
+      return {
+        passed: false,
+        details: `LLM mode policy violation for ${mode} (${policy.violations.join(",")}); ${policy.summary}`
+      };
+    }
     if (!enabled || llmMode === "disabled") {
       return {
         passed: false,
-        details: `LLM provider disabled for ${mode} (mode=${llmMode}, enabled=${String(enabled)})`
+        details: `LLM provider disabled for ${mode} (mode=${llmMode}, enabled=${String(enabled)}); ${policy.summary}`
       };
     }
     if (llmMode === "mock") {
+      if (!policy.productionLiveCompliant) {
+        return {
+          passed: false,
+          details: `LLM mock mode is wiring-ready but not production-live compliant for ${mode}; ${policy.summary}`
+        };
+      }
       return {
         passed: true,
-        details: `LLM mock mode ready for ${mode}`
+        details: `LLM mock mode ready for ${mode}; ${policy.summary}`
       };
     }
 
@@ -812,8 +830,8 @@ export class CampaignsService {
       passed: reasons.length === 0,
       details:
         reasons.length === 0
-          ? `LLM live provider ready (model=${model}, timeoutMs=${timeoutMs})`
-          : `LLM live provider not ready (${reasons.join(",")})`
+          ? `LLM live provider ready (model=${model}, timeoutMs=${timeoutMs}); ${policy.summary}`
+          : `LLM live provider not ready (${reasons.join(",")}); ${policy.summary}`
     };
   }
 
