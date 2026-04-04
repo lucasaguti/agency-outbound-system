@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import {
   CampaignCompositionPolicy,
   CampaignStatus,
@@ -29,20 +29,46 @@ import { UpdateCampaignDto } from "./dto/update-campaign.dto";
 @Injectable()
 export class CampaignsService {
   private readonly env = loadAppEnv();
+  private readonly logger = new Logger(CampaignsService.name);
 
   constructor(private readonly eventLedgerService: EventLedgerService) {}
 
   async listCampaigns() {
-    return prisma.campaign.findMany({
-      orderBy: [{ createdAt: "desc" }],
-      include: {
-        evaluationWindow: true,
-        copyReviews: {
-          orderBy: [{ createdAt: "desc" }],
-          take: 5
+    try {
+      return await prisma.campaign.findMany({
+        orderBy: [{ createdAt: "desc" }],
+        include: {
+          evaluationWindow: true,
+          copyReviews: {
+            orderBy: [{ createdAt: "desc" }],
+            take: 5
+          }
         }
+      });
+    } catch (error) {
+      this.logger.error(
+        JSON.stringify({
+          message: "campaigns_list_query_failed",
+          stage: "with_relations",
+          error: error instanceof Error ? error.message : String(error)
+        })
+      );
+
+      try {
+        return await prisma.campaign.findMany({
+          orderBy: [{ createdAt: "desc" }]
+        });
+      } catch (fallbackError) {
+        this.logger.error(
+          JSON.stringify({
+            message: "campaigns_list_query_failed",
+            stage: "fallback_base_query",
+            error: fallbackError instanceof Error ? fallbackError.message : String(fallbackError)
+          })
+        );
+        return [];
       }
-    });
+    }
   }
 
   async getCampaign(campaignId: string) {

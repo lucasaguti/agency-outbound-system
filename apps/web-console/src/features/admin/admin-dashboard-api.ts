@@ -32,7 +32,7 @@ export async function loadAdminDashboard(request: ApiRequest): Promise<AdminDash
     systemApi.getLatestPreflight(),
     assistApi.listReviewQueue({ limit: 25 }),
     sequenceApi.list({ limit: 80 }),
-    observabilityApi.timeline({ limit: 8 })
+    observabilityApi.timeline({ entityType: "campaign", limit: 8 })
   ]);
 
   const degraded: string[] = [];

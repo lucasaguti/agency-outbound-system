@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import {
   ContactCandidateStatus,
   LlmAssistCandidateType,
@@ -30,6 +30,8 @@ import { RequiredFieldSupportPolicy } from "./policies/required-field-support.po
 
 @Injectable()
 export class IngestionLlmAssistService {
+  private readonly logger = new Logger(IngestionLlmAssistService.name);
+
   constructor(
     private readonly eventLedgerService: EventLedgerService,
     private readonly llmControlPlaneService: LlmControlPlaneService,
@@ -60,21 +62,55 @@ export class IngestionLlmAssistService {
 
   async listReviewQueue(input: ListLlmReviewQueueDto) {
     const limit = typeof input.limit === "number" ? Math.min(Math.max(input.limit, 1), 300) : 150;
-    return prisma.contactCandidate.findMany({
-      where: {
-        llmAssistStatus: LlmAssistStatus.REVIEW_REQUIRED,
-        ...(input.clientId ? { clientId: input.clientId } : {}),
-        ...(input.campaignId ? { campaignId: input.campaignId } : {})
-      },
-      include: {
-        account: true,
-        campaign: true,
-        contactDiscoveryRun: true,
-        linkedContact: true
-      },
-      orderBy: [{ updatedAt: "desc" }],
-      take: limit
-    });
+    const where = {
+      llmAssistStatus: LlmAssistStatus.REVIEW_REQUIRED,
+      ...(input.clientId ? { clientId: input.clientId } : {}),
+      ...(input.campaignId ? { campaignId: input.campaignId } : {})
+    };
+
+    try {
+      return await prisma.contactCandidate.findMany({
+        where,
+        include: {
+          account: true,
+          campaign: true,
+          contactDiscoveryRun: true,
+          linkedContact: true
+        },
+        orderBy: [{ updatedAt: "desc" }],
+        take: limit
+      });
+    } catch (error) {
+      this.logger.error(
+        JSON.stringify({
+          message: "llm_assist_review_queue_query_failed",
+          stage: "with_relations",
+          error: error instanceof Error ? error.message : String(error),
+          filters: {
+            clientId: input.clientId ?? null,
+            campaignId: input.campaignId ?? null,
+            limit
+          }
+        })
+      );
+
+      try {
+        return await prisma.contactCandidate.findMany({
+          where,
+          orderBy: [{ updatedAt: "desc" }],
+          take: limit
+        });
+      } catch (fallbackError) {
+        this.logger.error(
+          JSON.stringify({
+            message: "llm_assist_review_queue_query_failed",
+            stage: "fallback_base_query",
+            error: fallbackError instanceof Error ? fallbackError.message : String(fallbackError)
+          })
+        );
+        return [];
+      }
+    }
   }
 
   async listSendableSummary(input: ListSendableSummaryDto) {

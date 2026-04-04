@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 import { QUEUE_NAMES } from "@repo/contracts";
 import { loadAppEnv } from "@repo/config";
 import {
@@ -123,6 +123,7 @@ type LlmPreflightEnvShape = ReturnType<typeof loadAppEnv> & {
 @Injectable()
 export class SystemOperationsService {
   private readonly env = loadAppEnv() as LlmPreflightEnvShape;
+  private readonly logger = new Logger(SystemOperationsService.name);
   private readonly runtimeStaleAfterMs = 15 * 60 * 1000;
   private readonly llmAssistQueue = new Queue(QUEUE_NAMES.INGESTION_LLM_ASSIST, {
     connection: {
@@ -247,12 +248,108 @@ export class SystemOperationsService {
   }
 
   async getHealthSnapshot() {
-    const dependencies = await this.collectDependencyChecks();
-    const runtimes = await this.collectRuntimeHealth();
-    const llmExecution = await this.collectLlmExecutionHealth();
-    const llmControlPlane = await this.collectLlmControlPlaneHealth();
-    const weeklyReports = await this.collectWeeklyReportHealth();
-    const preflightFreshness = await this.getPreflightFreshness();
+    const dependencies = await this.safeCollect(
+      "dependencies",
+      () => this.collectDependencyChecks(),
+      {
+        database: { ok: false, observedAt: new Date().toISOString(), details: "health_collection_failed" },
+        redis: { ok: false, observedAt: new Date().toISOString(), details: "health_collection_failed" },
+        objectStorage: { ok: false, observedAt: new Date().toISOString(), details: "health_collection_failed" }
+      }
+    );
+    const runtimes = await this.safeCollect(
+      "runtime",
+      () => this.collectRuntimeHealth(),
+      {
+        api: {
+          service: "api",
+          status: "online",
+          lastSeenAt: new Date().toISOString(),
+          staleAfterMs: this.runtimeStaleAfterMs
+        },
+        worker: {
+          service: "worker",
+          status: "unknown",
+          lastSeenAt: null,
+          staleAfterMs: this.runtimeStaleAfterMs
+        },
+        scheduler: {
+          service: "scheduler",
+          status: "unknown",
+          lastSeenAt: null,
+          staleAfterMs: this.runtimeStaleAfterMs
+        }
+      }
+    );
+    const llmExecution = await this.safeCollect(
+      "llm_execution",
+      () => this.collectLlmExecutionHealth(),
+      {
+        status: "degraded",
+        queueDepth: 0,
+        waiting: 0,
+        active: 0,
+        delayed: 0,
+        retryableBacklog: 0,
+        terminalFailuresInWindow: 0,
+        circuitState: "CLOSED",
+        circuitFailureCount: 0,
+        details: "health_collection_failed",
+        observedAt: new Date().toISOString()
+      }
+    );
+    const llmControlPlane = await this.safeCollect(
+      "llm_control_plane",
+      () => this.collectLlmControlPlaneHealth(),
+      {
+        status: "degraded",
+        runtimeSettingsPresent: false,
+        enabled: false,
+        mode: null,
+        allowedModes: [],
+        policyCompliant: false,
+        productionLiveCompliant: false,
+        wiringReady: false,
+        liveRequired: this.env.APP_ENV === "production",
+        mockOverrideActive: false,
+        mockOverrideReason: null,
+        violations: ["health_collection_failed"],
+        killSwitchEnabled: false,
+        details: "health_collection_failed",
+        observedAt: new Date().toISOString()
+      }
+    );
+    const weeklyReports = await this.safeCollect(
+      "weekly_reports",
+      () => this.collectWeeklyReportHealth(),
+      {
+        status: "degraded",
+        queueDepth: 0,
+        waiting: 0,
+        active: 0,
+        delayed: 0,
+        oldestUnprocessedAgeMs: null,
+        lastScheduledSuccessAt: null,
+        lastScheduledFailureAt: null,
+        mostRecentFailureSummary: "health_collection_failed",
+        staleWindowDetected: true,
+        staleThresholdHours: this.env.WEEKLY_REPORT_STALE_THRESHOLD_HOURS,
+        details: "health_collection_failed",
+        observedAt: new Date().toISOString()
+      }
+    );
+    const preflightFreshness = await this.safeCollect(
+      "preflight_freshness",
+      () => this.getPreflightFreshness(),
+      {
+        status: "warn",
+        stale: true,
+        thresholdHours: this.env.PREFLIGHT_STALE_THRESHOLD_HOURS,
+        latestCompletedAt: null,
+        latestRunId: null,
+        details: "health_collection_failed"
+      }
+    );
 
     const checkedAt = new Date().toISOString();
     const latestTimelineEvent = await this.prismaService.client.eventLedgerEntry.findFirst({
@@ -1374,6 +1471,21 @@ export class SystemOperationsService {
       down: 3
     };
     return statuses.reduce<OperationalHealthStatus>((worst, current) => (rank[current] > rank[worst] ? current : worst), "ok");
+  }
+
+  private async safeCollect<T>(area: string, action: () => Promise<T>, fallback: T): Promise<T> {
+    try {
+      return await action();
+    } catch (error) {
+      this.logger.error(
+        JSON.stringify({
+          message: "system_health_collection_failed",
+          area,
+          error: error instanceof Error ? error.message : String(error)
+        })
+      );
+      return fallback;
+    }
   }
 }
 
