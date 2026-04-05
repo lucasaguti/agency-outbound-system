@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { getStatusPresentation } from "@/components/status/status-presentation";
 
 type HealthCheckMap = Record<string, unknown>;
@@ -20,14 +21,23 @@ export function HealthStatusBadge({
   checks,
   summary,
   reasonCodes,
+  reasons,
   compact = false
 }: {
   status?: string;
   checks?: HealthCheckMap;
   summary?: { dependencies?: string; runtime?: string; queues?: string; operational?: string };
   reasonCodes?: string[];
+  reasons?: Array<{
+    code: string;
+    area: string;
+    severity: string;
+    summary: string;
+    suggestedAction: string;
+  }>;
   compact?: boolean;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const presentation = getStatusPresentation({ status, category: "health" });
   const bg = presentation.tone.bg;
   const border = presentation.tone.border;
@@ -36,10 +46,48 @@ export function HealthStatusBadge({
   const summaryRows = summary
     ? Object.entries(summary).filter(([, value]) => typeof value === "string")
     : [];
+  const hasReasons = (reasonCodes?.length ?? 0) > 0;
 
   return (
     <div style={{ border: `1px solid ${border}`, background: bg, color: tone, borderRadius: 10, padding: compact ? 8 : 10 }}>
       <div style={{ fontWeight: 600 }}>Operational health: {status ?? "unknown"}</div>
+      {compact && hasReasons ? (
+        <div style={{ marginTop: 6 }}>
+          <button
+            type="button"
+            onClick={() => setExpanded((value) => !value)}
+            style={{
+              border: "1px solid #e2e8f0",
+              background: "#ffffff",
+              borderRadius: 8,
+              padding: "4px 8px",
+              fontSize: 12,
+              cursor: "pointer"
+            }}
+          >
+            {expanded ? "Hide reasons" : `View reasons (${reasonCodes?.length ?? 0})`}
+          </button>
+        </div>
+      ) : null}
+      {compact && expanded ? (
+        <div style={{ marginTop: 6, display: "grid", gap: 6, fontSize: 12 }}>
+          {reasons && reasons.length > 0
+            ? reasons.map((reason) => (
+                <div key={reason.code} style={{ border: "1px solid #e2e8f0", borderRadius: 8, padding: 8, background: "#fff" }}>
+                  <div style={{ fontWeight: 600 }}>
+                    {reason.code} · {reason.severity}
+                  </div>
+                  <div>{reason.summary}</div>
+                  <div style={{ opacity: 0.85 }}>Action: {reason.suggestedAction}</div>
+                </div>
+              ))
+            : reasonCodes?.map((code) => (
+                <div key={code} style={{ border: "1px solid #e2e8f0", borderRadius: 8, padding: 8, background: "#fff" }}>
+                  {code}
+                </div>
+              ))}
+        </div>
+      ) : null}
       {!compact && summaryRows.length > 0 ? (
         <div style={{ marginTop: 6, display: "flex", gap: 6, flexWrap: "wrap" }}>
           {summaryRows.map(([key, value]) => (
@@ -59,8 +107,21 @@ export function HealthStatusBadge({
         </div>
       ) : null}
       {!compact && reasonCodes && reasonCodes.length > 0 ? (
-        <div style={{ marginTop: 6, fontSize: 12 }}>
-          Reasons: {reasonCodes.join(", ")}
+        <div style={{ marginTop: 6, fontSize: 12, display: "grid", gap: 6 }}>
+          <div>Reasons: {reasonCodes.join(", ")}</div>
+          {reasons && reasons.length > 0 ? (
+            <div style={{ display: "grid", gap: 6 }}>
+              {reasons.map((reason) => (
+                <div key={reason.code} style={{ border: "1px solid #e2e8f0", borderRadius: 8, padding: 8, background: "#fff" }}>
+                  <div style={{ fontWeight: 600 }}>
+                    {reason.code} · {reason.severity}
+                  </div>
+                  <div>{reason.summary}</div>
+                  <div style={{ opacity: 0.85 }}>Action: {reason.suggestedAction}</div>
+                </div>
+              ))}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>

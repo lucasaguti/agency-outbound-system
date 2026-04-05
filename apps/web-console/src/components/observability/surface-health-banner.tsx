@@ -46,6 +46,7 @@ export function SurfaceHealthBanner({ compact = false }: { compact?: boolean }) 
       summary={health?.summary}
       checks={health?.checks}
       reasonCodes={health?.reasonCodes}
+      reasons={health?.reasons}
       compact={compact}
     />
   );
