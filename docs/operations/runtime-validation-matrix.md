@@ -102,6 +102,13 @@ Step 74 failures are **blocking** for stale heartbeat, backlog threshold breach,
 
 Step 75 failures are **blocking** for object storage unreachability, async report-path incompleteness, and artifact retrieval/readability failures.
 
+### Step 76 outbound composition / send provider / webhook feedback / campaign safety trust gates
+
+- `pnpm step76:sendgrid-webhook-feedback-smoke`
+- `pnpm step75:sendgrid-webhook-feedback-smoke` (compatibility alias)
+
+Step 76 failures are **blocking** for composition orchestration proof gaps, provider send rejection due to app/runtime faults, webhook ingestion/status mutation failures, and campaign safety automation regressions.
+
 ## Step 71 harness commands
 
 - Single runtime test:
@@ -169,4 +176,7 @@ Step 75 failures are **blocking** for object storage unreachability, async repor
 | `RUNTIME75-REPORT-002` | artifact_persistence | Report detail/list/export retrieval works and client read path surfaces completed report | `pnpm step75:runtime-weekly-report-smoke` | `step37/step75-runtime-weekly-report-smoke/weekly-report-artifact-retrieval.json`, `step37/step75-runtime-weekly-report-smoke/client-report-visibility.json` | Critical | Blocking |
 | `RUNTIME75-REPLAY-001` | reports_replay | Replay path returns stable persisted report id with runtime event evidence across reruns | `pnpm step75:weekly-report-replay-smoke` | `step37/step75-weekly-report-replay-smoke/weekly-report-replay.json`, `step37/step75-weekly-report-replay-smoke/weekly-report-replay-runtime-events.json` | Critical | Blocking |
 | `RUNTIME75-REPLAY-002` | artifact_persistence | Replay report artifacts remain retrievable while object storage health stays green | `pnpm step75:weekly-report-replay-smoke` | `step37/step75-weekly-report-replay-smoke/weekly-report-replay-artifacts.json` | Critical | Blocking |
-
+| `RUNTIME76-AUTH-001` | auth_and_prereqs | Operator/admin auth plus composition token and webhook signing key prerequisites are present for outbound live checks | `pnpm step76:sendgrid-webhook-feedback-smoke` | `step37/step76-sendgrid-webhook-feedback-smoke/auth-and-prereqs.json` | Critical | Blocking |
+| `RUNTIME76-COMPOSE-001` | composition | Provider-backed composition run/artifact evidence persists, or fallback reason is explicit and non-silent | `pnpm step76:sendgrid-webhook-feedback-smoke` | `step37/step76-sendgrid-webhook-feedback-smoke/composition-proof.json` | Critical | Blocking |
+| `RUNTIME76-SEND-001` | send_execution | Manual send path reaches provider acceptance and persists provider response identifiers for downstream webhook correlation | `pnpm step76:sendgrid-webhook-feedback-smoke` | `step37/step76-sendgrid-webhook-feedback-smoke/send-execution.json` | Critical | Blocking |
+| `RUNTIME76-WEBHOOK-001` | webhook_and_safety | Signed SendGrid webhook feedback mutates message status, writes delivery/complaint ledger truth, and auto-pauses campaign on threshold breach | `pnpm step76:sendgrid-webhook-feedback-smoke` | `step37/step76-sendgrid-webhook-feedback-smoke/webhook-feedback.json`, `step37/step76-sendgrid-webhook-feedback-smoke/ledger-and-safety.json` | Critical | Blocking |

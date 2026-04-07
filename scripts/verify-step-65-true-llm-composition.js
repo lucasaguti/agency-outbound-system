@@ -72,6 +72,36 @@ function main() {
     "@Post(\"preview\")",
     "Preview harness endpoint"
   );
+  ensureContains(
+    "services/api/src/modules/integrations/sendgrid/sendgrid.controller.ts",
+    "@Post(\"event-webhook\")",
+    "SendGrid event webhook ingestion endpoint"
+  );
+  ensureContains(
+    "services/api/src/modules/integrations/sendgrid/sendgrid.controller.ts",
+    "verifyWebhookSignature",
+    "Webhook signature verification enforcement"
+  );
+  ensureContains(
+    "services/api/src/modules/integrations/sendgrid/sendgrid.service.ts",
+    "messages.email_complaint_received",
+    "Delivery-truth complaint ledger evidence"
+  );
+  ensureContains(
+    "services/api/src/modules/integrations/sendgrid/sendgrid.service.ts",
+    "campaigns.campaign_auto_paused",
+    "Campaign safety auto-pause signal"
+  );
+  ensureContains(
+    "services/api/src/modules/messages/messages.service.ts",
+    "messages.manual_reply_sent",
+    "Manual send event evidence"
+  );
+  ensureContains(
+    "services/api/src/modules/messages/messages.service.ts",
+    "providerMessageId",
+    "Send provider response evidence persistence"
+  );
 
   console.log("verify-step-65-true-llm-composition:ok", {
     requiredFiles: requiredFiles.length,
@@ -81,7 +111,11 @@ function main() {
       "structured_output_validation_wired",
       "explicit_fallback_reason_codes",
       "provider_evidence_persistence",
-      "preview_harness_endpoint"
+      "preview_harness_endpoint",
+      "sendgrid_webhook_ingestion_contract",
+      "sendgrid_signature_enforcement",
+      "delivery_truth_and_campaign_safety_events",
+      "manual_send_provider_evidence"
     ]
   });
 }

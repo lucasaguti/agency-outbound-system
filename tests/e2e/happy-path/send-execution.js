@@ -1,6 +1,6 @@
 const { runNodeScript } = require("../_shared/exec");
 
-runNodeScript("services/api/scripts/verify-step10.js").catch((error) => {
+runNodeScript("scripts/step76-sendgrid-webhook-feedback-smoke.js").catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });
