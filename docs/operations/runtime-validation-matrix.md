@@ -85,6 +85,14 @@ All Step 72 checks are classified as **blocking** for bootstrap, dependency reac
 
 Step 73 RBAC and protected-surface policy failures are **blocking** (cross-surface leaks, wrong-role system-ops access, or broken unauthorized redirect/session invalidation behavior).
 
+### Step 74 queue runtime liveness / scheduler-worker / internal callback trust gates
+
+- `pnpm step74:runtime-liveness-regression`
+- `pnpm step74:queue-scheduler-regression`
+- `pnpm step74:worker-internal-callback-smoke`
+
+Step 74 failures are **blocking** for stale heartbeat, backlog threshold breach, scheduler/worker trigger path failures, and any internal callback auth bypass; observational queue-movement inconclusive signals are **non-blocking warning**.
+
 ## Step 71 harness commands
 
 - Single runtime test:
@@ -139,4 +147,12 @@ Step 73 RBAC and protected-surface policy failures are **blocking** (cross-surfa
 | `RUNTIME73-RBAC-002` | rbac | Admin-only mutation denied to operator/client/unauthorized | `pnpm step73:runtime-rbac-smoke` | `step37/step73-rbac-smoke/admin-mutation-matrix.json` | Critical | Blocking |
 | `RUNTIME73-ROUTE-001` | route_guard | Route-access and default-route behavior align with backend authorization outcomes | `pnpm step73:runtime-rbac-smoke` | `step37/step73-rbac-smoke/route-guard-parity.json` | Critical | Blocking |
 | `RUNTIME73-ROUTE-002` | route_guard | Unauthorized/invalid/wrong-surface middleware redirects land on expected auth/default routes | `pnpm step73:runtime-rbac-smoke` | `step37/step73-rbac-smoke/middleware-route-checks.json` | Critical | Blocking / Blocked |
+| `RUNTIME74-LIVENESS-001` | runtime_liveness | Worker/scheduler heartbeats present and fresh within stale windows | `pnpm step74:runtime-liveness-regression` | `step37/step74-runtime-liveness-regression/health-public.json`, `step37/step74-runtime-liveness-regression/health-system.json`, `step37/step74-runtime-liveness-regression/runtime-heartbeats.json` | Critical | Blocking |
+| `RUNTIME74-LIVENESS-002` | queues | LLM/weekly-report backlog thresholds within policy and no stuck queue warnings | `pnpm step74:runtime-liveness-regression` | `step37/step74-runtime-liveness-regression/queue-thresholds.json` | Critical | Blocking |
+| `RUNTIME74-QUEUE-001` | auth | Operator auth for queue/scheduler observational checks | `pnpm step74:queue-scheduler-regression` | `step37/step74-queue-scheduler-regression/auth.json` | Critical | Blocking |
+| `RUNTIME74-QUEUE-002` | scheduler_worker | Preflight trigger path succeeds to sample scheduler-worker liveness | `pnpm step74:queue-scheduler-regression` | `step37/step74-queue-scheduler-regression/queue-before.json`, `step37/step74-queue-scheduler-regression/queue-after.json` | Critical | Blocking |
+| `RUNTIME74-QUEUE-003` | scheduler_worker | Queue movement/drain indicators captured observationally | `pnpm step74:queue-scheduler-regression` | `step37/step74-queue-scheduler-regression/queue-movement-observations.json` | Warning | Non-blocking |
+| `RUNTIME74-CALLBACK-001` | internal_callback_auth | Outbound composition internal callback rejects missing/invalid token and accepts valid token | `pnpm step74:worker-internal-callback-smoke` | `step37/step74-worker-internal-callback-smoke/internal-callback-auth-matrix.json` | Critical | Blocking |
+| `RUNTIME74-CALLBACK-002` | internal_callback_auth | Weekly report internal callback rejects missing/invalid token and accepts valid token | `pnpm step74:worker-internal-callback-smoke` | `step37/step74-worker-internal-callback-smoke/internal-callback-auth-matrix.json` | Critical | Blocking |
+| `RUNTIME74-CALLBACK-003` | internal_callback_auth | LLM assist internal callback rejects missing/invalid token and accepts valid token | `pnpm step74:worker-internal-callback-smoke` | `step37/step74-worker-internal-callback-smoke/internal-callback-auth-matrix.json` | Critical | Blocking |
 
