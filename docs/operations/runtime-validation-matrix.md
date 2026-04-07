@@ -118,6 +118,13 @@ Step 76 failures are **blocking** for composition orchestration proof gaps, prov
 
 Step 77 failures are **blocking** for assist enqueue/processing deadlocks, callback auth or processing regressions, review queue state mismatches, and operator ingestion console parity failures.
 
+### Step 78 UI observability / degraded partial-load / reason-code contract trust gates
+
+- `pnpm step78:web-console-observability-smoke`
+- `pnpm step77:web-console-observability-smoke` (compatibility alias)
+
+Step 78 failures are **non-blocking for backend launch** but **blocking for operations UX signoff** when status/reason parity or observability route reachability regressions are detected. Degraded-state detection is warning-only when runtime is fully healthy.
+
 ## Step 71 harness commands
 
 - Single runtime test:
@@ -196,3 +203,7 @@ Step 77 failures are **blocking** for assist enqueue/processing deadlocks, callb
 | `RUNTIME77-REVIEW-002` | review_override | Review override operations (when candidate is review-required) produce deterministic auditable timeline transition evidence | `pnpm step77:llm-assist-review-runtime-smoke` | `step37/step77-llm-assist-review-runtime-smoke/review-override-audit.json` | Critical | Blocking |
 | `RUNTIME77-UI-001` | operator_console_parity | Operator ingestion console backend APIs expose actionable review queue and sendable-summary truth | `pnpm step77:operator-ingestion-console-ui-smoke` | `step37/step77-operator-ingestion-console-ui-smoke/operator-console-parity.json` | Critical | Blocking |
 | `RUNTIME77-UI-002` | operator_console_routes | Operator ingestion console routes are reachable with HTML payload/auth-boundary rendering behavior | `pnpm step77:operator-ingestion-console-ui-smoke` | `step37/step77-operator-ingestion-console-ui-smoke/operator-console-routes.json` | Critical | Blocking |
+| `RUNTIME78-AUTH-001` | observability_prereqs | Operator auth succeeds and observability endpoints are callable for UI parity checks | `pnpm step78:web-console-observability-smoke` | `step37/step78-web-console-observability-smoke/auth-and-prereqs.json` | Critical | Non-blocking backend / Blocking ops UX |
+| `RUNTIME78-PARITY-001` | reason_code_parity | `/health` and `/system/health` status + reason-code parity holds for compact badge and expanded reason contract | `pnpm step78:web-console-observability-smoke` | `step37/step78-web-console-observability-smoke/observability-parity.json` | Critical | Non-blocking backend / Blocking ops UX |
+| `RUNTIME78-DEGRADED-001` | degraded_partial_load | Degraded partial-load contract evidence captured; healthy runtime reports warning-only informational outcome | `pnpm step78:web-console-observability-smoke` | `step37/step78-web-console-observability-smoke/degraded-partial-load.json` | Warning | Non-blocking backend / Blocking ops UX (warning-only when healthy) |
+| `RUNTIME78-UI-001` | observability_routes | Admin/operator observability routes are reachable with HTML payload or expected auth-boundary rendering | `pnpm step78:web-console-observability-smoke` | `step37/step78-web-console-observability-smoke/observability-routes.json` | Critical | Non-blocking backend / Blocking ops UX |
