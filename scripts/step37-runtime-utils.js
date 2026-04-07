@@ -1,45 +1,36 @@
 /* eslint-disable no-console */
-const fs = require("node:fs");
 const path = require("node:path");
+const { assertSafeRuntimeTarget } = require("./runtime/shared/env");
+const { request, unwrapOrThrow, login: sharedLogin } = require("./runtime/shared/api");
+const {
+  nowIso,
+  resolveRunId,
+  resolveEvidenceDir,
+  writeJson,
+  writeText,
+  readJson,
+  ensureDir
+} = require("./runtime/shared/evidence");
+const { createResult, summarizeRun, writeRunSummary } = require("./runtime/shared/result-contract");
 
-const API_BASE = process.env.API_BASE ?? "http://localhost:4000/api";
-const EVIDENCE_ENV = process.env.RUNTIME_EVIDENCE_ENV ?? "local";
-const COMMIT_SHA = process.env.RUNTIME_EVIDENCE_COMMIT_SHA ?? process.env.GIT_COMMIT_SHA ?? "unknown";
-
-function nowIso() {
-  return new Date().toISOString();
-}
+const TARGET = assertSafeRuntimeTarget({ requireLiveApproval: true });
+const API_BASE = TARGET.apiBase;
+const EVIDENCE_ENV = TARGET.environment;
+const COMMIT_SHA = TARGET.commitSha;
 
 function runId(prefix = "runtime") {
-  const override = process.env.RUNTIME_EVIDENCE_RUN_ID;
-  if (override) return override;
-  return `${prefix}-${nowIso().replace(/[:.]/g, "-")}`;
-}
-
-function ensureDir(dir) {
-  fs.mkdirSync(dir, { recursive: true });
-}
-
-function writeJson(filePath, value) {
-  ensureDir(path.dirname(filePath));
-  fs.writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-}
-
-function writeText(filePath, value) {
-  ensureDir(path.dirname(filePath));
-  fs.writeFileSync(filePath, value, "utf8");
-}
-
-function readJson(filePath) {
-  const raw = fs.readFileSync(filePath, "utf8");
-  return JSON.parse(raw);
+  return resolveRunId(prefix);
 }
 
 function createContext(suiteName) {
   const id = runId(suiteName);
-  const runDir = path.join(process.cwd(), "artifacts", "runtime-validation", id);
-  const artifactDir = path.join(runDir, suiteName);
-  ensureDir(artifactDir);
+  const { runRoot, evidenceDir } = resolveEvidenceDir({
+    runId: id,
+    step: "step37",
+    testName: suiteName
+  });
+  const runDir = runRoot;
+  const artifactDir = evidenceDir;
 
   const context = {
     suiteName,
@@ -74,50 +65,25 @@ function createContext(suiteName) {
 }
 
 async function req(pathname, options = {}) {
-  const response = await fetch(`${API_BASE}${pathname}`, {
-    method: options.method ?? "GET",
-    headers: {
-      "Content-Type": "application/json",
-      ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
-      ...(options.headers ?? {})
-    },
-    body: options.body ? JSON.stringify(options.body) : undefined
-  });
-
-  const text = await response.text();
-  let json = null;
-  try {
-    json = text ? JSON.parse(text) : null;
-  } catch {
-    json = null;
-  }
-
-  return {
-    ok: response.ok,
-    status: response.status,
-    requestId: response.headers.get("x-request-id") ?? null,
-    text,
-    json
-  };
+  return request(API_BASE, pathname, options);
 }
 
 function unwrap(res, label) {
-  if (!res.ok) {
-    throw new Error(`${label} failed (${res.status}): ${res.text || JSON.stringify(res.json)}`);
-  }
-  return res.json?.data ?? res.json;
+  return unwrapOrThrow(res, label);
 }
 
 async function login(principalType, email, password) {
-  const response = await req("/auth/login", {
-    method: "POST",
-    body: { principalType, email, password }
-  });
-  const data = unwrap(response, `login ${principalType}:${email}`);
-  if (typeof data?.accessToken !== "string") {
-    throw new Error(`missing access token for ${email}`);
-  }
-  return data.accessToken;
+  return sharedLogin(API_BASE, principalType, email, password);
+}
+
+function toClassification(def) {
+  const severity = String(def?.severity ?? "").toLowerCase();
+  return severity.includes("critical") || severity.includes("blocking") ? "blocking" : "non_blocking";
+}
+
+function toReasonCodes(reasonCode) {
+  if (!reasonCode) return [];
+  return [String(reasonCode)];
 }
 
 function blockedCheck(ctx, def, reasonCode, summary, recommendedAction, evidence = {}) {
@@ -128,6 +94,7 @@ function blockedCheck(ctx, def, reasonCode, summary, recommendedAction, evidence
     area: def.area,
     requirement: def.requirement,
     status: "blocked",
+    classification: "non_blocking",
     startedAt,
     completedAt,
     environment: ctx.environment,
@@ -148,11 +115,13 @@ async function runCheck(ctx, def, fn) {
   try {
     const result = await fn();
     const completedAt = nowIso();
+    const mappedStatus = result?.status === "passed" ? "pass" : result?.status === "warning" ? "warn" : "fail";
     const entry = {
       checkId: def.checkId,
       area: def.area,
       requirement: def.requirement,
       status: result?.status ?? "passed",
+      classification: toClassification(def),
       startedAt,
       completedAt,
       environment: ctx.environment,
@@ -164,6 +133,18 @@ async function runCheck(ctx, def, fn) {
       recommendedAction: result?.recommendedAction ?? def.recommendedAction ?? "",
       details: result?.details ?? null
     };
+    entry.resultContract = createResult({
+      status: mappedStatus,
+      classification: entry.classification,
+      component: entry.area,
+      testName: entry.checkId,
+      reasonCodes: toReasonCodes(entry.reasonCode),
+      evidencePaths: entry.evidenceFiles,
+      startedAt,
+      finishedAt: completedAt,
+      summary: entry.summary,
+      details: entry.details
+    });
     ctx.checks.push(entry);
     return entry;
   } catch (error) {
@@ -173,6 +154,7 @@ async function runCheck(ctx, def, fn) {
       area: def.area,
       requirement: def.requirement,
       status: "failed",
+      classification: toClassification(def),
       startedAt,
       completedAt,
       environment: ctx.environment,
@@ -183,9 +165,21 @@ async function runCheck(ctx, def, fn) {
       severity: def.severity,
       recommendedAction: def.recommendedAction ?? "",
       details: {
-        error: error instanceof Error ? error.stack ?? error.message : String(error)
-      }
+          error: error instanceof Error ? error.stack ?? error.message : String(error)
+        }
     };
+    entry.resultContract = createResult({
+      status: "fail",
+      classification: entry.classification,
+      component: entry.area,
+      testName: entry.checkId,
+      reasonCodes: toReasonCodes(entry.reasonCode),
+      evidencePaths: entry.evidenceFiles,
+      startedAt,
+      finishedAt: completedAt,
+      summary: entry.summary,
+      details: entry.details
+    });
     ctx.checks.push(entry);
     return entry;
   }
@@ -203,6 +197,24 @@ function finalize(ctx) {
   const blockingFailed = ctx.checks.some(
     (check) => check.status === "failed" && ["Critical", "Blocking"].includes(String(check.severity))
   );
+  const normalizedResults = ctx.checks
+    .filter((check) => check.status !== "blocked")
+    .map((check) =>
+      check.resultContract ??
+      createResult({
+        status: check.status === "passed" ? "pass" : check.status === "warning" ? "warn" : "fail",
+        classification: check.classification ?? toClassification(check),
+        component: check.area,
+        testName: check.checkId,
+        reasonCodes: toReasonCodes(check.reasonCode),
+        evidencePaths: check.evidenceFiles,
+        startedAt: check.startedAt,
+        finishedAt: check.completedAt,
+        summary: check.summary,
+        details: check.details
+      })
+    );
+  const runSummary = summarizeRun(normalizedResults);
 
   const summary = {
     runId: ctx.runId,
@@ -213,12 +225,25 @@ function finalize(ctx) {
     startedAt: ctx.startedAt,
     completedAt,
     counts,
+    contractCounts: runSummary.counts,
+    contractStatus: runSummary.runStatus,
     status: blockingFailed ? "failed" : counts.failed > 0 ? "warning" : "passed",
     checks: ctx.checks
   };
 
-  writeJson(path.join(ctx.artifactDir, "summary.json"), summary);
+  writeJson(path.join(ctx.artifactDir, "summary.json"), summary, { redact: true });
   writeJson(path.join(ctx.artifactDir, "checks.json"), ctx.checks);
+  writeJson(path.join(ctx.artifactDir, "result-contract.json"), normalizedResults, { redact: true });
+  writeRunSummary(ctx.artifactDir, {
+    runId: ctx.runId,
+    status: runSummary.runStatus,
+    environment: ctx.environment,
+    target: ctx.apiBase,
+    startedAt: ctx.startedAt,
+    finishedAt: completedAt,
+    counts: runSummary.counts,
+    results: normalizedResults
+  });
   writeText(
     path.join(ctx.artifactDir, "summary.md"),
     `# Runtime Validation Summary\n\n- runId: ${summary.runId}\n- suite: ${summary.suiteName}\n- environment: ${summary.environment}\n- status: ${summary.status}\n- passed: ${counts.passed}\n- warning: ${counts.warning}\n- failed: ${counts.failed}\n- blocked: ${counts.blocked}\n`

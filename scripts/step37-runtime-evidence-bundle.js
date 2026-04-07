@@ -2,6 +2,8 @@
 const { spawnSync } = require("node:child_process");
 const path = require("node:path");
 const fs = require("node:fs");
+const { assertSafeRuntimeTarget } = require("./runtime/shared/env");
+const { resolveRunRoot, ensureDir, writeJson, writeText } = require("./runtime/shared/evidence");
 
 function nowIso() {
   return new Date().toISOString();
@@ -56,16 +58,18 @@ function listSuiteSummaries(runDir) {
 }
 
 function writeBundle(runId, runDir, suites) {
+  const target = assertSafeRuntimeTarget({ requireLiveApproval: true });
   const bundle = {
     runId,
-    environment: process.env.RUNTIME_EVIDENCE_ENV ?? "local",
-    commitSha: process.env.RUNTIME_EVIDENCE_COMMIT_SHA ?? process.env.GIT_COMMIT_SHA ?? "unknown",
+    environment: target.environment,
+    commitSha: target.commitSha,
+    apiBase: target.apiBase,
     generatedAt: nowIso(),
     suites
   };
 
   const bundleJsonPath = path.join(runDir, "go-live-readiness.json");
-  fs.writeFileSync(bundleJsonPath, `${JSON.stringify(bundle, null, 2)}\n`, "utf8");
+  writeJson(bundleJsonPath, bundle, { redact: true });
 
   const lines = [
     "# Go-Live Runtime Readiness Bundle",
@@ -83,13 +87,14 @@ function writeBundle(runId, runDir, suites) {
     lines.push(`- ${suite.suiteName}: ${suite.status} (${suite.summaryPath})`);
   }
 
-  fs.writeFileSync(path.join(runDir, "go-live-readiness.md"), `${lines.join("\n")}\n`, "utf8");
+  writeText(path.join(runDir, "go-live-readiness.md"), `${lines.join("\n")}\n`);
 }
 
 async function main() {
+  assertSafeRuntimeTarget({ requireLiveApproval: true });
   const runId = resolveRunId();
-  const runDir = path.join(process.cwd(), "artifacts", "runtime-validation", runId);
-  fs.mkdirSync(runDir, { recursive: true });
+  const runDir = resolveRunRoot(runId);
+  ensureDir(runDir);
 
   const scripts = [
     path.join(process.cwd(), "scripts", "step37-runtime-startup-smoke.js"),

@@ -1,38 +1,112 @@
-# Runtime Validation Matrix (Step 37)
+# Runtime Validation Matrix (Step 71 Harness Foundation)
 
 ## Purpose
-Define the canonical runtime trust-gate checks used for go-live evidence generation.
 
-## Defaults
+Define the canonical operator runbook for live runtime validation, including shared harness contracts, evidence conventions, grouped execution, and blocking/non-blocking failure policy.
+
+## Target safety defaults
+
 - Default evidence environment: `local`
-- Evidence output root: `artifacts/runtime-validation/<runId>/`
-- Webhook/alert checks are marked **blocked** unless explicit test credentials are provided.
+- Evidence output root: `artifacts/runtime-validation/<run-id>/<step>/<test-name>/...`
+- Runtime execution must fail fast on unsafe targets unless `RUNTIME_LIVE_TEST_APPROVED=true`
+- Never log secrets in evidence payloads; redact credential-like keys
 
-## Matrix
+## Shared test contract (required for every runtime test)
 
-| Check ID | Area | Requirement | Execution Method | Evidence Artifact(s) | Severity | Failure Class |
-|---|---|---|---|---|---|---|
-| `RUNTIME-STARTUP-001` | startup | API health endpoint reachable | `pnpm step37:runtime-startup-smoke` | `startup-smoke/health.json` | Critical | Blocking |
-| `RUNTIME-DEPENDENCY-001` | dependencies | DB/Redis/Object storage represented in unified health | `pnpm step37:runtime-startup-smoke` | `startup-smoke/health.json` | Critical | Blocking |
-| `RUNTIME-LIVENESS-001` | runtime_liveness | Worker and scheduler liveness represented in unified health | `pnpm step37:runtime-startup-smoke` | `startup-smoke/health.json` | Critical | Blocking |
-| `RUNTIME-ALERTS-001` | alerts | Alert channel readiness validated when credentials present | `pnpm step37:runtime-startup-smoke` | `startup-smoke/summary.json` | Warning | Non-blocking / Blocked |
-| `RUNTIME-AUTH-001` | auth | Operator login succeeds in runtime | `pnpm step37:runtime-preflight-smoke` | `preflight-smoke/auth.json` | Critical | Blocking |
-| `RUNTIME-SYSOPS-001` | system_ops | Operator can execute preflight and latest reflects run | `pnpm step37:runtime-preflight-smoke` | `preflight-smoke/preflight-run.json`, `preflight-smoke/preflight-latest.json` | Critical | Blocking |
-| `RUNTIME-HEALTH-001` | system_ops | Unified health summary + preflight freshness visible | `pnpm step37:runtime-preflight-smoke` | `preflight-smoke/health.json` | Critical | Blocking |
-| `RUNTIME-WEBHOOK-001` | webhooks | Webhook path validated when credentials present | `pnpm step37:runtime-preflight-smoke` | `preflight-smoke/summary.json` | Warning | Non-blocking / Blocked |
-| `RUNTIME-REPORT-001` | reports | Operator auth for report trust path | `pnpm step37:runtime-weekly-report-smoke` | `weekly-report-smoke/auth.json` | Critical | Blocking |
-| `RUNTIME-REPORT-002` | reports | Weekly report async pipeline completes with evidence | `pnpm step37:runtime-weekly-report-smoke` | `weekly-report-smoke/weekly-report.json`, `weekly-report-smoke/weekly-report-timeline.json` | Critical | Blocking |
-| `RUNTIME-REPORT-003` | queues | Unified health exposes weekly report queue truth | `pnpm step37:runtime-weekly-report-smoke` | `weekly-report-smoke/health.json` | Critical | Blocking |
-| `RUNTIME-HEALTH-TRUTH-001` | auth | Operator auth for health-truth checks | `pnpm step37:runtime-health-truth-smoke` | `health-truth-smoke/summary.json` | Critical | Blocking |
-| `RUNTIME-HEALTH-TRUTH-002` | system_ops | Unified health exposes summary/reason/runtime dimensions | `pnpm step37:runtime-health-truth-smoke` | `health-truth-smoke/health.json` | Critical | Blocking |
-| `RUNTIME-HEALTH-TRUTH-003` | system_ops | Preflight freshness + timeline visibility observable | `pnpm step37:runtime-health-truth-smoke` | `health-truth-smoke/preflight-freshness.json`, `health-truth-smoke/timeline.json` | Critical | Blocking |
-| `RUNTIME-RBAC-001` | rbac | Admin/operator/client authentication succeeds | `pnpm step37:runtime-rbac-smoke` | `rbac-smoke/auth.json` | Critical | Blocking |
-| `RUNTIME-RBAC-002` | rbac | Live role boundaries match policy (operator preflight allow, client deny, admin-only control-plane mutation) | `pnpm step37:runtime-rbac-smoke` | `rbac-smoke/rbac-matrix.json` | Critical | Blocking |
+Each runtime test definition must document:
 
-## Go-live bundle commands
+1. **Objective**
+2. **Preconditions**
+3. **Execution**
+4. **Expected results**
+5. **Evidence artifacts**
+6. **Failure classification** (`blocking` or `non_blocking`)
+7. **Rollback/containment**
+
+## Shared result contract (step 71)
+
+Every runtime result entry should include:
+
+- `status`: `pass` | `warn` | `fail`
+- `classification`: `blocking` | `non_blocking`
+- `component`
+- `testName`
+- `reasonCodes[]`
+- `evidencePaths[]`
+- `startedAt`
+- `finishedAt`
+- optional `summary`, `details`
+
+## Evidence conventions
+
+Each runtime test should write:
+
+- raw request/response payload snapshots (where safe)
+- normalized summary JSON
+- console transcript or structured log output
+- optional markdown summary
+- key identifiers when applicable (queue job IDs, event IDs, report IDs, composition IDs, provider/message IDs)
+
+## Runtime execution groups
+
+### Platform bootstrap
+
+- `pnpm step37:runtime-startup-smoke`
+
+### System operations / preflight
+
+- `pnpm step37:runtime-preflight-smoke`
+
+### Report pipeline
+
+- `pnpm step37:runtime-weekly-report-smoke`
+
+### Runtime health truth
+
+- `pnpm step37:runtime-health-truth-smoke`
+
+### RBAC boundaries
+
+- `pnpm step37:runtime-rbac-smoke`
+
+## Step 71 harness commands
+
+- Single runtime test:
+  - `pnpm runtime:validation:single -- --target=step37:runtime-startup-smoke`
+- Group runtime tests:
+  - `pnpm runtime:validation:group -- --target=platform_bootstrap`
+- Full runtime bundle:
+  - `pnpm runtime:validation:bundle`
+
+## Existing Step 37 bundle commands (kept unchanged)
+
 - `pnpm step37:runtime-evidence-bundle`
 - `pnpm release:go-live-readiness`
 
-## Bundle acceptance rule
-Go-live readiness is acceptable only when no **Critical/Blocking** check is `failed`.
+## Exit-code policy
+
+- Any **blocking** failure must produce non-zero exit for grouped/full commands
+- Non-blocking failures must still archive evidence and appear in summaries
+- Warn-only runs can exit zero
+
+## Matrix (current checks)
+
+| Check ID | Area | Requirement | Execution Method | Evidence Artifact(s) | Severity | Failure Class |
+|---|---|---|---|---|---|---|
+| `RUNTIME-STARTUP-001` | startup | API health endpoint reachable | `pnpm step37:runtime-startup-smoke` | `step37/startup-smoke/health.json` | Critical | Blocking |
+| `RUNTIME-DEPENDENCY-001` | dependencies | DB/Redis/Object storage represented in unified health | `pnpm step37:runtime-startup-smoke` | `step37/startup-smoke/health.json` | Critical | Blocking |
+| `RUNTIME-LIVENESS-001` | runtime_liveness | Worker and scheduler liveness represented in unified health | `pnpm step37:runtime-startup-smoke` | `step37/startup-smoke/health.json` | Critical | Blocking |
+| `RUNTIME-ALERTS-001` | alerts | Alert channel readiness validated when credentials present | `pnpm step37:runtime-startup-smoke` | `step37/startup-smoke/summary.json` | Warning | Non-blocking / Blocked |
+| `RUNTIME-AUTH-001` | auth | Operator login succeeds in runtime | `pnpm step37:runtime-preflight-smoke` | `step37/preflight-smoke/auth.json` | Critical | Blocking |
+| `RUNTIME-SYSOPS-001` | system_ops | Operator can execute preflight and latest reflects run | `pnpm step37:runtime-preflight-smoke` | `step37/preflight-smoke/preflight-run.json`, `step37/preflight-smoke/preflight-latest.json` | Critical | Blocking |
+| `RUNTIME-HEALTH-001` | system_ops | Unified health summary + preflight freshness visible | `pnpm step37:runtime-preflight-smoke` | `step37/preflight-smoke/health.json` | Critical | Blocking |
+| `RUNTIME-WEBHOOK-001` | webhooks | Webhook path validated when credentials present | `pnpm step37:runtime-preflight-smoke` | `step37/preflight-smoke/summary.json` | Warning | Non-blocking / Blocked |
+| `RUNTIME-REPORT-001` | reports | Operator auth for report trust path | `pnpm step37:runtime-weekly-report-smoke` | `step37/weekly-report-smoke/auth.json` | Critical | Blocking |
+| `RUNTIME-REPORT-002` | reports | Weekly report async pipeline completes with evidence | `pnpm step37:runtime-weekly-report-smoke` | `step37/weekly-report-smoke/weekly-report.json`, `step37/weekly-report-smoke/weekly-report-timeline.json` | Critical | Blocking |
+| `RUNTIME-REPORT-003` | queues | Unified health exposes weekly report queue truth | `pnpm step37:runtime-weekly-report-smoke` | `step37/weekly-report-smoke/health.json` | Critical | Blocking |
+| `RUNTIME-HEALTH-TRUTH-001` | auth | Operator auth for health-truth checks | `pnpm step37:runtime-health-truth-smoke` | `step37/health-truth-smoke/summary.json` | Critical | Blocking |
+| `RUNTIME-HEALTH-TRUTH-002` | system_ops | Unified health exposes summary/reason/runtime dimensions | `pnpm step37:runtime-health-truth-smoke` | `step37/health-truth-smoke/health.json` | Critical | Blocking |
+| `RUNTIME-HEALTH-TRUTH-003` | system_ops | Preflight freshness + timeline visibility observable | `pnpm step37:runtime-health-truth-smoke` | `step37/health-truth-smoke/preflight-freshness.json`, `step37/health-truth-smoke/timeline.json` | Critical | Blocking |
+| `RUNTIME-RBAC-001` | rbac | Admin/operator/client authentication succeeds | `pnpm step37:runtime-rbac-smoke` | `step37/rbac-smoke/auth.json` | Critical | Blocking |
+| `RUNTIME-RBAC-002` | rbac | Role boundaries match policy (operator preflight allow, client deny, admin-only control-plane mutation) | `pnpm step37:runtime-rbac-smoke` | `step37/rbac-smoke/rbac-matrix.json` | Critical | Blocking |
 
