@@ -93,6 +93,15 @@ Step 73 RBAC and protected-surface policy failures are **blocking** (cross-surfa
 
 Step 74 failures are **blocking** for stale heartbeat, backlog threshold breach, scheduler/worker trigger path failures, and any internal callback auth bypass; observational queue-movement inconclusive signals are **non-blocking warning**.
 
+### Step 75 object storage / weekly report async / artifact persistence trust gates
+
+- `pnpm step75:runtime-weekly-report-smoke`
+- `pnpm step75:weekly-report-replay-smoke`
+- `pnpm step74:runtime-weekly-report-smoke` (compatibility alias)
+- `pnpm step74:weekly-report-replay-smoke` (compatibility alias)
+
+Step 75 failures are **blocking** for object storage unreachability, async report-path incompleteness, and artifact retrieval/readability failures.
+
 ## Step 71 harness commands
 
 - Single runtime test:
@@ -155,4 +164,9 @@ Step 74 failures are **blocking** for stale heartbeat, backlog threshold breach,
 | `RUNTIME74-CALLBACK-001` | internal_callback_auth | Outbound composition internal callback rejects missing/invalid token and accepts valid token | `pnpm step74:worker-internal-callback-smoke` | `step37/step74-worker-internal-callback-smoke/internal-callback-auth-matrix.json` | Critical | Blocking |
 | `RUNTIME74-CALLBACK-002` | internal_callback_auth | Weekly report internal callback rejects missing/invalid token and accepts valid token | `pnpm step74:worker-internal-callback-smoke` | `step37/step74-worker-internal-callback-smoke/internal-callback-auth-matrix.json` | Critical | Blocking |
 | `RUNTIME74-CALLBACK-003` | internal_callback_auth | LLM assist internal callback rejects missing/invalid token and accepts valid token | `pnpm step74:worker-internal-callback-smoke` | `step37/step74-worker-internal-callback-smoke/internal-callback-auth-matrix.json` | Critical | Blocking |
+| `RUNTIME75-STORAGE-001` | object_storage | Object storage dependency reachable and no `object_storage_unreachable` reason code in healthy flow | `pnpm step75:runtime-weekly-report-smoke` | `step37/step75-runtime-weekly-report-smoke/object-storage-health.json` | Critical | Blocking |
+| `RUNTIME75-REPORT-001` | reports_async | Weekly report async internal processing emits runtime started/completed (or duplicate_skipped) and persists report id | `pnpm step75:runtime-weekly-report-smoke` | `step37/step75-runtime-weekly-report-smoke/weekly-report-async.json`, `step37/step75-runtime-weekly-report-smoke/weekly-report-runtime-timeline.json`, `step37/step75-runtime-weekly-report-smoke/weekly-report-entity-timeline.json` | Critical | Blocking |
+| `RUNTIME75-REPORT-002` | artifact_persistence | Report detail/list/export retrieval works and client read path surfaces completed report | `pnpm step75:runtime-weekly-report-smoke` | `step37/step75-runtime-weekly-report-smoke/weekly-report-artifact-retrieval.json`, `step37/step75-runtime-weekly-report-smoke/client-report-visibility.json` | Critical | Blocking |
+| `RUNTIME75-REPLAY-001` | reports_replay | Replay path returns stable persisted report id with runtime event evidence across reruns | `pnpm step75:weekly-report-replay-smoke` | `step37/step75-weekly-report-replay-smoke/weekly-report-replay.json`, `step37/step75-weekly-report-replay-smoke/weekly-report-replay-runtime-events.json` | Critical | Blocking |
+| `RUNTIME75-REPLAY-002` | artifact_persistence | Replay report artifacts remain retrievable while object storage health stays green | `pnpm step75:weekly-report-replay-smoke` | `step37/step75-weekly-report-replay-smoke/weekly-report-replay-artifacts.json` | Critical | Blocking |
 
