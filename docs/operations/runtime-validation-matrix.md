@@ -69,6 +69,15 @@ Each runtime test should write:
 
 - `pnpm step37:runtime-rbac-smoke`
 
+### Step 72 bootstrap/health/preflight live trust gates
+
+- `pnpm step72:runtime-startup-smoke`
+- `pnpm step72:runtime-health-truth-smoke`
+- `pnpm step72:runtime-preflight-smoke`
+- `pnpm step72:runtime-bootstrap-health-preflight-bundle`
+
+All Step 72 checks are classified as **blocking** for bootstrap, dependency reachability, health parity, and preflight freshness failures.
+
 ## Step 71 harness commands
 
 - Single runtime test:
@@ -109,4 +118,13 @@ Each runtime test should write:
 | `RUNTIME-HEALTH-TRUTH-003` | system_ops | Preflight freshness + timeline visibility observable | `pnpm step37:runtime-health-truth-smoke` | `step37/health-truth-smoke/preflight-freshness.json`, `step37/health-truth-smoke/timeline.json` | Critical | Blocking |
 | `RUNTIME-RBAC-001` | rbac | Admin/operator/client authentication succeeds | `pnpm step37:runtime-rbac-smoke` | `step37/rbac-smoke/auth.json` | Critical | Blocking |
 | `RUNTIME-RBAC-002` | rbac | Role boundaries match policy (operator preflight allow, client deny, admin-only control-plane mutation) | `pnpm step37:runtime-rbac-smoke` | `step37/rbac-smoke/rbac-matrix.json` | Critical | Blocking |
+| `RUNTIME72-BOOTSTRAP-001` | startup | Public and system health endpoints reachable after runtime boot | `pnpm step72:runtime-startup-smoke` | `step37/step72-startup-smoke/health-public.json`, `step37/step72-startup-smoke/health-system.json` | Critical | Blocking |
+| `RUNTIME72-BOOTSTRAP-002` | dependencies | DB/Redis/object storage reachability and degraded reason surfacing parity | `pnpm step72:runtime-startup-smoke` | `step37/step72-startup-smoke/bootstrap-summary.json` | Critical | Blocking |
+| `RUNTIME72-BOOTSTRAP-003` | runtime_liveness | Worker/scheduler liveness parity between public and system health | `pnpm step72:runtime-startup-smoke` | `step37/step72-startup-smoke/health-public.json`, `step37/step72-startup-smoke/health-system.json` | Critical | Blocking |
+| `RUNTIME72-HEALTH-001` | auth | Operator auth for Step 72 health parity checks | `pnpm step72:runtime-health-truth-smoke` | `step37/step72-health-truth-smoke/auth.json` | Critical | Blocking |
+| `RUNTIME72-HEALTH-002` | system_ops | `/health` and `/system/health` both reachable and structured | `pnpm step72:runtime-health-truth-smoke` | `step37/step72-health-truth-smoke/health-public.json`, `step37/step72-health-truth-smoke/health-system.json` | Critical | Blocking |
+| `RUNTIME72-HEALTH-003` | system_ops | Status/summary/reason/dependency parity between health surfaces | `pnpm step72:runtime-health-truth-smoke` | `step37/step72-health-truth-smoke/health-parity.json` | Critical | Blocking |
+| `RUNTIME72-PREFLIGHT-001` | auth | Operator auth for preflight execution checks | `pnpm step72:runtime-preflight-smoke` | `step37/step72-preflight-smoke/auth.json` | Critical | Blocking |
+| `RUNTIME72-PREFLIGHT-002` | system_ops | Preflight run updates latest/detail with current evidence | `pnpm step72:runtime-preflight-smoke` | `step37/step72-preflight-smoke/preflight-run.json`, `step37/step72-preflight-smoke/preflight-latest.json`, `step37/step72-preflight-smoke/preflight-detail.json` | Critical | Blocking |
+| `RUNTIME72-PREFLIGHT-003` | operational | Preflight freshness threshold enforced using env/default policy with actionable stale details | `pnpm step72:runtime-preflight-smoke` | `step37/step72-preflight-smoke/preflight-freshness.json`, `step37/step72-preflight-smoke/preflight-reasons.json` | Critical | Blocking |
 
