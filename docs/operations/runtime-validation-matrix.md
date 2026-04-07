@@ -125,6 +125,13 @@ Step 77 failures are **blocking** for assist enqueue/processing deadlocks, callb
 
 Step 78 failures are **non-blocking for backend launch** but **blocking for operations UX signoff** when status/reason parity or observability route reachability regressions are detected. Degraded-state detection is warning-only when runtime is fully healthy.
 
+### Step 79 cross-component wiring synergy / production go-no-go trust gates
+
+- `pnpm step79:cross-component-runtime-validation`
+- `pnpm step79:go-no-go-summary -- --run-id=<runtime-run-id>`
+
+Step 79 enforces final release policy: **no blocking failures**, complete evidence archive for all grouped runtime domains, and warning reason-code ownership/ETA metadata completeness (inline metadata preferred, fallback registry accepted).
+
 ## Step 71 harness commands
 
 - Single runtime test:
@@ -207,3 +214,6 @@ Step 78 failures are **non-blocking for backend launch** but **blocking for oper
 | `RUNTIME78-PARITY-001` | reason_code_parity | `/health` and `/system/health` status + reason-code parity holds for compact badge and expanded reason contract | `pnpm step78:web-console-observability-smoke` | `step37/step78-web-console-observability-smoke/observability-parity.json` | Critical | Non-blocking backend / Blocking ops UX |
 | `RUNTIME78-DEGRADED-001` | degraded_partial_load | Degraded partial-load contract evidence captured; healthy runtime reports warning-only informational outcome | `pnpm step78:web-console-observability-smoke` | `step37/step78-web-console-observability-smoke/degraded-partial-load.json` | Warning | Non-blocking backend / Blocking ops UX (warning-only when healthy) |
 | `RUNTIME78-UI-001` | observability_routes | Admin/operator observability routes are reachable with HTML payload or expected auth-boundary rendering | `pnpm step78:web-console-observability-smoke` | `step37/step78-web-console-observability-smoke/observability-routes.json` | Critical | Non-blocking backend / Blocking ops UX |
+| `RUNTIME79-LOOP-001` | cross_component_loops | Cross-component grouped runtime loops execute (scheduler/worker/db, storage persistence, protected callbacks, send/webhook/safety, UI/API contract) with archived manifests | `pnpm step79:cross-component-runtime-validation` | `step79/cross-component-runtime-validation/bundle-manifest.json`, `step79/cross-component-runtime-validation/bundle-manifest.md` | Critical | Blocking |
+| `RUNTIME79-GONOGO-001` | go_no_go_policy | Final go/no-go summary blocks release on any blocking failures and emits machine-readable + operator-readable signoff artifacts | `pnpm step79:go-no-go-summary` | `step79/go-no-go-summary/go-no-go-summary.json`, `step79/go-no-go-summary/go-no-go-summary.md` | Critical | Blocking |
+| `RUNTIME79-GONOGO-002` | warning_metadata | Warning reason codes include owner + remediation ETA (inline metadata preferred, fallback registry accepted) | `pnpm step79:go-no-go-summary` | `step79/go-no-go-summary/go-no-go-summary.json`, `docs/operations/runtime-go-no-go-warning-owners.json` | Critical | Blocking |

@@ -1,0 +1,21 @@
+{
+  "reasonCodes": {
+    "degraded_signal_not_present": {
+      "owner": "Runtime Operations",
+      "remediationEta": "next-observability-window"
+    },
+    "queue_movement_not_observed": {
+      "owner": "Platform Runtime",
+      "remediationEta": "next-scheduler-drill"
+    },
+    "webhook_path_not_exercised": {
+      "owner": "Messaging Reliability",
+      "remediationEta": "before-next-sendgrid-cutover"
+    },
+    "warning_without_reason_code": {
+      "owner": "Release Commander",
+      "remediationEta": "immediate-triage"
+    }
+  }
+}
+
