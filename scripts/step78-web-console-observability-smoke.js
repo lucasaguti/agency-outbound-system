@@ -92,7 +92,7 @@ async function main() {
       operatorToken = await login("operator", OPERATOR_EMAIL, OPERATOR_PASSWORD);
 
       const [publicRes, systemRes, preflightRes] = await Promise.all([
-        req("/health", { token: operatorToken }),
+        req("/health"),
         req("/system/health", { token: operatorToken }),
         req("/system/preflight/latest", { token: operatorToken })
       ]);
@@ -137,16 +137,22 @@ async function main() {
       recommendedAction: "Block ops UX signoff and align backend reason/status contract with observability UI mapping."
     },
     async () => {
-      const statusParity = String(publicHealth?.status ?? "unknown") === String(systemHealth?.status ?? "unknown");
-      const reasonParity = sameReasonCodes(publicHealth?.reasonCodes, systemHealth?.reasonCodes);
+      const statusComparable = typeof publicHealth?.status === "string" && typeof systemHealth?.status === "string";
+      const systemHasReasons = Array.isArray(systemHealth?.reasonCodes);
+      const publicMinimalContract =
+        typeof publicHealth?.dependencies === "undefined" &&
+        typeof publicHealth?.runtime === "undefined" &&
+        typeof publicHealth?.reasonCodes === "undefined";
 
       const paritySnapshot = {
-        statusParity,
-        reasonParity,
+        statusComparable,
+        systemHasReasons,
+        publicMinimalContract,
         public: {
           status: publicHealth?.status ?? null,
-          reasonCodes: Array.isArray(publicHealth?.reasonCodes) ? publicHealth.reasonCodes : [],
-          summary: publicHealth?.summary ?? null
+          service: publicHealth?.service ?? null,
+          checkedAt: publicHealth?.checkedAt ?? null,
+          readiness: publicHealth?.readiness ?? null
         },
         system: {
           status: systemHealth?.status ?? null,
@@ -163,13 +169,13 @@ async function main() {
 
       writeJson(parityPath, paritySnapshot);
 
-      if (!statusParity || !reasonParity) {
-        throw new Error("public/system health parity mismatch for status or reason codes");
+      if (!statusComparable || !systemHasReasons || !publicMinimalContract) {
+        throw new Error("public/system split observability contract mismatch");
       }
 
       return {
         status: "passed",
-        summary: "observability status/reason parity verified between public and system health",
+        summary: "observability split public/system contract verified",
         evidenceFiles: [parityPath]
       };
     }

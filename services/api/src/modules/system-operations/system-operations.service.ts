@@ -146,6 +146,30 @@ export class SystemOperationsService {
     private readonly eventLedgerService: EventLedgerService
   ) {}
 
+  async getPublicHealthSnapshot() {
+    const dependencies = await this.safeCollect(
+      "public_health_dependencies",
+      () => this.collectDependencyChecks(),
+      {
+        database: { ok: false, observedAt: new Date().toISOString(), details: "health_collection_failed" },
+        redis: { ok: false, observedAt: new Date().toISOString(), details: "health_collection_failed" },
+        objectStorage: { ok: false, observedAt: new Date().toISOString(), details: "health_collection_failed" }
+      }
+    );
+    const acceptingTraffic = dependencies.database.ok && dependencies.redis.ok;
+
+    return {
+      status: acceptingTraffic ? "ok" : "degraded",
+      service: "api",
+      checkedAt: new Date().toISOString(),
+      readiness: {
+        acceptingTraffic,
+        databaseReachable: dependencies.database.ok,
+        redisReachable: dependencies.redis.ok
+      }
+    };
+  }
+
   private evaluateRuntimeGuardrailsForApi(): RuntimeGuardrailIssue[] {
     const issues: RuntimeGuardrailIssue[] = [];
     const strict = this.env.APP_ENV === "staging" || this.env.APP_ENV === "production";

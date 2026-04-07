@@ -7,20 +7,6 @@ const OPERATOR_PASSWORD = process.env.STEP72_OPERATOR_PASSWORD ?? process.env.ST
 
 const ctx = createContext("step72-health-truth-smoke");
 
-function checkReasonParity(publicHealth, systemHealth) {
-  const a = Array.isArray(publicHealth?.reasonCodes) ? publicHealth.reasonCodes : [];
-  const b = Array.isArray(systemHealth?.reasonCodes) ? systemHealth.reasonCodes : [];
-  const setA = new Set(a);
-  const setB = new Set(b);
-  for (const code of setA) {
-    if (!setB.has(code)) return false;
-  }
-  for (const code of setB) {
-    if (!setA.has(code)) return false;
-  }
-  return true;
-}
-
 async function main() {
   const authPath = path.join(ctx.artifactDir, "auth.json");
   const publicHealthPath = path.join(ctx.artifactDir, "health-public.json");
@@ -55,7 +41,7 @@ async function main() {
     {
       checkId: "RUNTIME72-HEALTH-002",
       area: "system_ops",
-      requirement: "Public /health and /system/health are both reachable and structured",
+      requirement: "Public /health exposes minimal liveness while /system/health remains operator-protected and structured",
       severity: "Critical",
       serviceTargets: ["api", "system_ops"],
       evidenceFiles: [publicHealthPath, systemHealthPath],
@@ -63,7 +49,7 @@ async function main() {
       recommendedAction: "Restore health endpoints and confirm system-operations controller routing."
     },
     async () => {
-      const publicRes = await req("/health", { token: operatorToken ?? undefined });
+      const publicRes = await req("/health");
       publicHealth = unwrap(publicRes, "public health");
       writeJson(publicHealthPath, { requestId: publicRes.requestId, data: publicHealth });
 
@@ -84,7 +70,7 @@ async function main() {
     {
       checkId: "RUNTIME72-HEALTH-003",
       area: "system_ops",
-      requirement: "Health status, dependency states, and reason codes remain parity-safe between endpoints",
+      requirement: "Split health contract holds: /health is minimal and /system/health carries full runtime/dependency/operational truth",
       severity: "Critical",
       serviceTargets: ["api", "system_ops", "db", "redis", "object-storage"],
       evidenceFiles: [parityPath],
@@ -93,12 +79,17 @@ async function main() {
     },
     async () => {
       const checks = {
-        statusParity: String(publicHealth?.status ?? "unknown") === String(systemHealth?.status ?? "unknown"),
-        summaryParity:
-          String(publicHealth?.summary?.dependencies ?? "unknown") === String(systemHealth?.summary?.dependencies ?? "unknown") &&
-          String(publicHealth?.summary?.runtime ?? "unknown") === String(systemHealth?.summary?.runtime ?? "unknown") &&
-          String(publicHealth?.summary?.operational ?? "unknown") === String(systemHealth?.summary?.operational ?? "unknown"),
-        reasonParity: checkReasonParity(publicHealth, systemHealth)
+        publicHasStatus: typeof publicHealth?.status === "string",
+        publicHasService: typeof publicHealth?.service === "string",
+        publicHasCheckedAt: typeof publicHealth?.checkedAt === "string",
+        publicHasReadiness: typeof publicHealth?.readiness === "object" && publicHealth?.readiness !== null,
+        publicOmitsDependencies: typeof publicHealth?.dependencies === "undefined",
+        publicOmitsRuntime: typeof publicHealth?.runtime === "undefined",
+        publicOmitsReasons: typeof publicHealth?.reasonCodes === "undefined",
+        systemHasSummary: typeof systemHealth?.summary === "object" && systemHealth?.summary !== null,
+        systemHasDependencies: typeof systemHealth?.dependencies === "object" && systemHealth?.dependencies !== null,
+        systemHasRuntime: typeof systemHealth?.runtime === "object" && systemHealth?.runtime !== null,
+        systemHasReasons: Array.isArray(systemHealth?.reasonCodes)
       };
 
       for (const key of ["database", "redis", "objectStorage"]) {
@@ -112,20 +103,18 @@ async function main() {
         }
       }
 
-      if (!checks.statusParity || !checks.summaryParity || !checks.reasonParity) {
-        writeJson(parityPath, { checks, publicReasonCodes: publicHealth?.reasonCodes ?? [], systemReasonCodes: systemHealth?.reasonCodes ?? [] });
-        throw new Error("health parity checks failed for status/summary/reasonCodes");
+      if (Object.values(checks).some((value) => value === false)) {
+        writeJson(parityPath, { checks, publicHealth, systemHealth });
+        throw new Error("split health contract checks failed");
       }
 
       writeJson(parityPath, {
-        checks,
-        publicReasonCodes: publicHealth?.reasonCodes ?? [],
-        systemReasonCodes: systemHealth?.reasonCodes ?? []
+        checks
       });
 
       return {
         status: "passed",
-        summary: "public and system health parity verified",
+        summary: "split public/system health contract verified",
         evidenceFiles: [parityPath]
       };
     }

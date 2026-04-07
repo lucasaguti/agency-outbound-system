@@ -40,7 +40,7 @@ export type TimelineEventRecord = {
 export function createObservabilityApi(request: ApiRequest) {
   return {
     health() {
-      return request<HealthRecord>("/health");
+      return request<HealthRecord>("/system/health");
     },
     timeline(input: {
       entityType?: string;

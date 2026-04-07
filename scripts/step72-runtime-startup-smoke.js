@@ -1,6 +1,9 @@
 /* eslint-disable no-console */
 const path = require("node:path");
-const { createContext, req, unwrap, runCheck, blockedCheck, writeJson, finalize } = require("./step37-runtime-utils");
+const { createContext, req, unwrap, login, runCheck, blockedCheck, writeJson, finalize } = require("./step37-runtime-utils");
+
+const OPERATOR_EMAIL = process.env.STEP72_OPERATOR_EMAIL ?? process.env.STEP37_OPERATOR_EMAIL ?? "operator@agencyos.local";
+const OPERATOR_PASSWORD = process.env.STEP72_OPERATOR_PASSWORD ?? process.env.STEP37_OPERATOR_PASSWORD ?? "OperatorPass123!";
 
 const ctx = createContext("step72-startup-smoke");
 
@@ -11,6 +14,7 @@ async function main() {
 
   let publicHealth = null;
   let systemHealth = null;
+  let operatorToken = null;
 
   await runCheck(
     ctx,
@@ -29,7 +33,8 @@ async function main() {
       publicHealth = unwrap(healthRes, "public health");
       writeJson(publicHealthPath, { requestId: healthRes.requestId, data: publicHealth });
 
-      const systemHealthRes = await req("/system/health");
+      operatorToken = await login("operator", OPERATOR_EMAIL, OPERATOR_PASSWORD);
+      const systemHealthRes = await req("/system/health", { token: operatorToken });
       systemHealth = unwrap(systemHealthRes, "system health");
       writeJson(systemHealthPath, { requestId: systemHealthRes.requestId, data: systemHealth });
 
@@ -58,31 +63,29 @@ async function main() {
       const systemDeps = systemHealth?.dependencies ?? {};
 
       for (const key of ["database", "redis", "objectStorage"]) {
-        if (!publicDeps[key] || !systemDeps[key]) {
-          throw new Error(`missing dependency section for ${key}`);
+        if (!systemDeps[key]) {
+          throw new Error(`missing dependency section for ${key} in /system/health`);
         }
       }
 
-      for (const key of ["database", "redis", "objectStorage"]) {
-        const publicOk = Boolean(publicDeps[key]?.ok);
-        const systemOk = Boolean(systemDeps[key]?.ok);
-        if (publicOk !== systemOk) {
-          throw new Error(`dependency parity mismatch for ${key}: public=${publicOk} system=${systemOk}`);
-        }
-      }
-
-      const anyDegraded = ["database", "redis", "objectStorage"].some((key) => !Boolean(publicDeps[key]?.ok));
-      if (anyDegraded && (!Array.isArray(publicHealth?.reasonCodes) || publicHealth.reasonCodes.length === 0)) {
-        throw new Error("degraded dependency state missing reasonCodes on /health");
+      const anyDegraded = ["database", "redis", "objectStorage"].some((key) => !Boolean(systemDeps[key]?.ok));
+      if (anyDegraded && (!Array.isArray(systemHealth?.reasonCodes) || systemHealth.reasonCodes.length === 0)) {
+        throw new Error("degraded dependency state missing reasonCodes on /system/health");
       }
 
       writeJson(startupSummaryPath, {
-        dependencies: {
-          database: { public: publicDeps.database, system: systemDeps.database },
-          redis: { public: publicDeps.redis, system: systemDeps.redis },
-          objectStorage: { public: publicDeps.objectStorage, system: systemDeps.objectStorage }
+        publicHealth: {
+          status: publicHealth?.status ?? null,
+          service: publicHealth?.service ?? null,
+          checkedAt: publicHealth?.checkedAt ?? null,
+          readiness: publicHealth?.readiness ?? null
         },
-        reasonCodes: publicHealth?.reasonCodes ?? []
+        dependencies: {
+          database: { system: systemDeps.database },
+          redis: { system: systemDeps.redis },
+          objectStorage: { system: systemDeps.objectStorage }
+        },
+        reasonCodes: systemHealth?.reasonCodes ?? []
       });
 
       return {
@@ -109,20 +112,19 @@ async function main() {
       const publicRuntime = publicHealth?.runtime ?? publicHealth?.runtimes ?? {};
       const systemRuntime = systemHealth?.runtime ?? systemHealth?.runtimes ?? {};
 
+      if (publicRuntime?.worker || publicRuntime?.scheduler) {
+        throw new Error("public /health should not expose worker/scheduler runtime internals");
+      }
+
       for (const key of ["worker", "scheduler"]) {
-        if (!publicRuntime[key] || !systemRuntime[key]) {
-          throw new Error(`missing runtime section for ${key}`);
-        }
-        const publicStatus = String(publicRuntime[key]?.status ?? "unknown");
-        const systemStatus = String(systemRuntime[key]?.status ?? "unknown");
-        if (publicStatus !== systemStatus) {
-          throw new Error(`runtime parity mismatch for ${key}: public=${publicStatus} system=${systemStatus}`);
+        if (!systemRuntime[key]) {
+          throw new Error(`missing runtime section for ${key} in /system/health`);
         }
       }
 
       return {
         status: "passed",
-        summary: `worker=${publicRuntime.worker.status}; scheduler=${publicRuntime.scheduler.status}`,
+        summary: `worker=${systemRuntime.worker.status}; scheduler=${systemRuntime.scheduler.status}`,
         evidenceFiles: [publicHealthPath, systemHealthPath]
       };
     }

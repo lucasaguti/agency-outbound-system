@@ -1,8 +1,10 @@
 /* eslint-disable no-console */
 const path = require("node:path");
-const { createContext, req, runCheck, writeJson, finalize } = require("./step37-runtime-utils");
+const { createContext, req, login, runCheck, writeJson, finalize } = require("./step37-runtime-utils");
 
 const ctx = createContext("step74-runtime-liveness-regression");
+const OPERATOR_EMAIL = process.env.STEP74_OPERATOR_EMAIL ?? process.env.STEP72_OPERATOR_EMAIL ?? "operator@agencyos.local";
+const OPERATOR_PASSWORD = process.env.STEP74_OPERATOR_PASSWORD ?? process.env.STEP72_OPERATOR_PASSWORD ?? "OperatorPass123!";
 
 const LLM_QUEUE_MAX_DEPTH = Number(process.env.STEP74_LLM_QUEUE_MAX_DEPTH ?? process.env.LLM_EXECUTION_MAX_QUEUE_DEPTH ?? 1000);
 const LLM_QUEUE_WARN_RATIO = Number(process.env.STEP74_LLM_QUEUE_WARN_RATIO ?? 0.9);
@@ -51,6 +53,7 @@ async function main() {
 
   let publicHealth = null;
   let systemHealth = null;
+  let operatorToken = null;
 
   await runCheck(
     ctx,
@@ -72,7 +75,9 @@ async function main() {
       publicHealth = publicRes.json?.data ?? publicRes.json;
       writeJson(publicHealthPath, { requestId: publicRes.requestId, data: publicHealth });
 
-      const systemRes = await req("/system/health");
+      operatorToken = await login("operator", OPERATOR_EMAIL, OPERATOR_PASSWORD);
+
+      const systemRes = await req("/system/health", { token: operatorToken });
       if (!systemRes.ok) {
         throw new Error(`system /system/health unreachable (${systemRes.status})`);
       }
