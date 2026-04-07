@@ -109,6 +109,15 @@ Step 75 failures are **blocking** for object storage unreachability, async repor
 
 Step 76 failures are **blocking** for composition orchestration proof gaps, provider send rejection due to app/runtime faults, webhook ingestion/status mutation failures, and campaign safety automation regressions.
 
+### Step 77 ingestion / llm-assist review queue / operator console trust gates
+
+- `pnpm step77:llm-assist-review-runtime-smoke`
+- `pnpm step77:operator-ingestion-console-ui-smoke`
+- `pnpm step76:llm-assist-review-runtime-smoke` (compatibility alias)
+- `pnpm step76:operator-ingestion-console-ui-smoke` (compatibility alias)
+
+Step 77 failures are **blocking** for assist enqueue/processing deadlocks, callback auth or processing regressions, review queue state mismatches, and operator ingestion console parity failures.
+
 ## Step 71 harness commands
 
 - Single runtime test:
@@ -180,3 +189,10 @@ Step 76 failures are **blocking** for composition orchestration proof gaps, prov
 | `RUNTIME76-COMPOSE-001` | composition | Provider-backed composition run/artifact evidence persists, or fallback reason is explicit and non-silent | `pnpm step76:sendgrid-webhook-feedback-smoke` | `step37/step76-sendgrid-webhook-feedback-smoke/composition-proof.json` | Critical | Blocking |
 | `RUNTIME76-SEND-001` | send_execution | Manual send path reaches provider acceptance and persists provider response identifiers for downstream webhook correlation | `pnpm step76:sendgrid-webhook-feedback-smoke` | `step37/step76-sendgrid-webhook-feedback-smoke/send-execution.json` | Critical | Blocking |
 | `RUNTIME76-WEBHOOK-001` | webhook_and_safety | Signed SendGrid webhook feedback mutates message status, writes delivery/complaint ledger truth, and auto-pauses campaign on threshold breach | `pnpm step76:sendgrid-webhook-feedback-smoke` | `step37/step76-sendgrid-webhook-feedback-smoke/webhook-feedback.json`, `step37/step76-sendgrid-webhook-feedback-smoke/ledger-and-safety.json` | Critical | Blocking |
+| `RUNTIME77-AUTH-001` | assist_prereqs | Operator auth and internal execution callback token are present for assist runtime processing checks | `pnpm step77:llm-assist-review-runtime-smoke` | `step37/step77-llm-assist-review-runtime-smoke/auth-and-prereqs.json` | Critical | Blocking |
+| `RUNTIME77-ASSIST-001` | assist_queue | Contact-candidate assist execution enqueues and returns execution identity for processing lifecycle | `pnpm step77:llm-assist-review-runtime-smoke` | `step37/step77-llm-assist-review-runtime-smoke/assist-queue-execution.json` | Critical | Blocking |
+| `RUNTIME77-CALLBACK-001` | assist_callback | Execution callback rejects missing/invalid token and processes queued execution to settled state | `pnpm step77:llm-assist-review-runtime-smoke` | `step37/step77-llm-assist-review-runtime-smoke/assist-callback-processing.json` | Critical | Blocking |
+| `RUNTIME77-REVIEW-001` | review_queue | Candidate llm-assist status and review-queue membership remain parity-consistent with timeline transition evidence | `pnpm step77:llm-assist-review-runtime-smoke` | `step37/step77-llm-assist-review-runtime-smoke/review-queue-parity.json` | Critical | Blocking |
+| `RUNTIME77-REVIEW-002` | review_override | Review override operations (when candidate is review-required) produce deterministic auditable timeline transition evidence | `pnpm step77:llm-assist-review-runtime-smoke` | `step37/step77-llm-assist-review-runtime-smoke/review-override-audit.json` | Critical | Blocking |
+| `RUNTIME77-UI-001` | operator_console_parity | Operator ingestion console backend APIs expose actionable review queue and sendable-summary truth | `pnpm step77:operator-ingestion-console-ui-smoke` | `step37/step77-operator-ingestion-console-ui-smoke/operator-console-parity.json` | Critical | Blocking |
+| `RUNTIME77-UI-002` | operator_console_routes | Operator ingestion console routes are reachable with HTML payload/auth-boundary rendering behavior | `pnpm step77:operator-ingestion-console-ui-smoke` | `step37/step77-operator-ingestion-console-ui-smoke/operator-console-routes.json` | Critical | Blocking |
