@@ -78,6 +78,13 @@ Each runtime test should write:
 
 All Step 72 checks are classified as **blocking** for bootstrap, dependency reachability, health parity, and preflight freshness failures.
 
+### Step 73 auth/rbac/session/route-guard live trust gates
+
+- `pnpm step73:runtime-rbac-smoke`
+- `pnpm step72:runtime-rbac-smoke` (compatibility alias)
+
+Step 73 RBAC and protected-surface policy failures are **blocking** (cross-surface leaks, wrong-role system-ops access, or broken unauthorized redirect/session invalidation behavior).
+
 ## Step 71 harness commands
 
 - Single runtime test:
@@ -127,4 +134,9 @@ All Step 72 checks are classified as **blocking** for bootstrap, dependency reac
 | `RUNTIME72-PREFLIGHT-001` | auth | Operator auth for preflight execution checks | `pnpm step72:runtime-preflight-smoke` | `step37/step72-preflight-smoke/auth.json` | Critical | Blocking |
 | `RUNTIME72-PREFLIGHT-002` | system_ops | Preflight run updates latest/detail with current evidence | `pnpm step72:runtime-preflight-smoke` | `step37/step72-preflight-smoke/preflight-run.json`, `step37/step72-preflight-smoke/preflight-latest.json`, `step37/step72-preflight-smoke/preflight-detail.json` | Critical | Blocking |
 | `RUNTIME72-PREFLIGHT-003` | operational | Preflight freshness threshold enforced using env/default policy with actionable stale details | `pnpm step72:runtime-preflight-smoke` | `step37/step72-preflight-smoke/preflight-freshness.json`, `step37/step72-preflight-smoke/preflight-reasons.json` | Critical | Blocking |
+| `RUNTIME73-AUTH-001` | auth | Admin/operator/client login and JWT/session bootstrap succeed | `pnpm step73:runtime-rbac-smoke` | `step37/step73-rbac-smoke/auth.json`, `step37/step73-rbac-smoke/claims.json` | Critical | Blocking |
+| `RUNTIME73-RBAC-001` | rbac | Protected system-ops endpoints allow admin/operator and deny client/unauthorized | `pnpm step73:runtime-rbac-smoke` | `step37/step73-rbac-smoke/sysops-matrix.json`, `step37/step73-rbac-smoke/unauthorized-matrix.json` | Critical | Blocking |
+| `RUNTIME73-RBAC-002` | rbac | Admin-only mutation denied to operator/client/unauthorized | `pnpm step73:runtime-rbac-smoke` | `step37/step73-rbac-smoke/admin-mutation-matrix.json` | Critical | Blocking |
+| `RUNTIME73-ROUTE-001` | route_guard | Route-access and default-route behavior align with backend authorization outcomes | `pnpm step73:runtime-rbac-smoke` | `step37/step73-rbac-smoke/route-guard-parity.json` | Critical | Blocking |
+| `RUNTIME73-ROUTE-002` | route_guard | Unauthorized/invalid/wrong-surface middleware redirects land on expected auth/default routes | `pnpm step73:runtime-rbac-smoke` | `step37/step73-rbac-smoke/middleware-route-checks.json` | Critical | Blocking / Blocked |
 
