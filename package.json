@@ -90,6 +90,7 @@
     "step73:runtime-rbac-smoke": "node scripts/step73-runtime-rbac-smoke.js",
     "verify:step73-auth-rbac-session-route-guard-live-tests": "node scripts/verify-step-73-auth-rbac-session-route-guard-live-tests.js",
     "step74:runtime-liveness-regression": "node scripts/step74-runtime-liveness-regression.js",
+    "ops:drain-weekly-report-backlog": "node scripts/ops-drain-weekly-report-backlog.js",
     "step74:queue-scheduler-regression": "node scripts/step74-queue-scheduler-regression.js",
     "step74:worker-internal-callback-smoke": "node scripts/step74-worker-internal-callback-smoke.js",
     "step74:runtime-weekly-report-smoke": "node scripts/step74-runtime-weekly-report-smoke.js",
