@@ -13,8 +13,8 @@ const { assertObjectStorageHealthy } = require("./runtime/object-storage-smoke")
 
 const OPERATOR_EMAIL = process.env.STEP75_OPERATOR_EMAIL ?? process.env.STEP72_OPERATOR_EMAIL ?? "operator@agencyos.local";
 const OPERATOR_PASSWORD = process.env.STEP75_OPERATOR_PASSWORD ?? process.env.STEP72_OPERATOR_PASSWORD ?? "OperatorPass123!";
-const CLIENT_EMAIL = process.env.STEP75_CLIENT_EMAIL ?? process.env.STEP73_CLIENT_EMAIL ?? "manager@acme.test";
-const CLIENT_PASSWORD = process.env.STEP75_CLIENT_PASSWORD ?? process.env.STEP73_CLIENT_PASSWORD ?? "Client123!";
+const CLIENT_EMAIL = process.env.STEP75_CLIENT_EMAIL ?? process.env.STEP73_CLIENT_EMAIL ?? "client-user@agencyos.local";
+const CLIENT_PASSWORD = process.env.STEP75_CLIENT_PASSWORD ?? process.env.STEP73_CLIENT_PASSWORD ?? "ClientPass123!";
 const WEEKLY_TOKEN = String(process.env.WEEKLY_REPORT_INTERNAL_TOKEN ?? "").trim();
 
 const ctx = createContext("step75-runtime-weekly-report-smoke");

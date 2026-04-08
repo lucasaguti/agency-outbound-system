@@ -14,8 +14,8 @@ const ADMIN_EMAIL = process.env.STEP37_ADMIN_EMAIL ?? "admin@agencyos.local";
 const ADMIN_PASSWORD = process.env.STEP37_ADMIN_PASSWORD ?? "OperatorPass123!";
 const OPERATOR_EMAIL = process.env.STEP37_OPERATOR_EMAIL ?? "operator@agencyos.local";
 const OPERATOR_PASSWORD = process.env.STEP37_OPERATOR_PASSWORD ?? "OperatorPass123!";
-const CLIENT_EMAIL = process.env.STEP37_CLIENT_EMAIL ?? "manager@acme.test";
-const CLIENT_PASSWORD = process.env.STEP37_CLIENT_PASSWORD ?? "Client123!";
+const CLIENT_EMAIL = process.env.STEP37_CLIENT_EMAIL ?? "client-user@agencyos.local";
+const CLIENT_PASSWORD = process.env.STEP37_CLIENT_PASSWORD ?? "ClientPass123!";
 
 const ctx = createContext("rbac-smoke");
 
