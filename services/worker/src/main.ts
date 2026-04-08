@@ -34,6 +34,10 @@ const env = loadAppEnv();
 assertCriticalEnv("worker", env);
 const weeklyReportInternalToken = String((env as Record<string, unknown>).WEEKLY_REPORT_INTERNAL_TOKEN ?? "").trim();
 const WEEKLY_REPORT_PROCESS_JOB_NAME = "process-weekly-report-generation";
+const weeklyReportWorkerConcurrency = Math.max(
+  1,
+  Number((env as Record<string, unknown>).WEEKLY_REPORT_WORKER_CONCURRENCY ?? 5)
+);
 const outboundCompositionInternalToken = String((env as Record<string, unknown>).OUTBOUND_COMPOSITION_INTERNAL_TOKEN ?? "").trim();
 const outboundCompositionQueueEnabled =
   ["1", "true", "yes", "on"].includes((process.env.OUTBOUND_COMPOSITION_QUEUE_ENABLED || "").toLowerCase());
@@ -355,7 +359,10 @@ const workers = [
       });
       return null;
     },
-    { connection }
+    {
+      connection,
+      concurrency: weeklyReportWorkerConcurrency
+    }
   ),
   ...Object.values(QUEUE_NAMES)
     .filter(

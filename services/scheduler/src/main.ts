@@ -14,6 +14,18 @@ type EnqueueWeeklyReportsJobData = {
 const env = loadAppEnv();
 assertCriticalEnv("scheduler", env);
 
+function readCron(key: "SCHEDULER_DUE_SEQUENCE_CRON" | "SCHEDULER_WEEKLY_REPORT_CRON" | "SCHEDULER_MAINTENANCE_CRON", fallback: string) {
+  const fromEnv = (env as Record<string, unknown>)[key];
+  if (typeof fromEnv === "string" && fromEnv.trim().length > 0) {
+    return fromEnv;
+  }
+  return fallback;
+}
+
+const dueSequenceCron = readCron("SCHEDULER_DUE_SEQUENCE_CRON", "*/5 * * * *");
+const weeklyReportCron = readCron("SCHEDULER_WEEKLY_REPORT_CRON", "0 8 * * 1");
+const maintenanceCron = readCron("SCHEDULER_MAINTENANCE_CRON", "0 */6 * * *");
+
 function log(event: string, payload: Record<string, unknown> = {}) {
   // eslint-disable-next-line no-console
   console.log(
@@ -53,7 +65,7 @@ const queues = {
 };
 
 const tasks = [
-  cron.schedule("*/5 * * * *", async () => {
+  cron.schedule(dueSequenceCron, async () => {
     const correlationId = randomUUID();
     await queues.sendSequenceStep.add(JOB_NAMES.ENQUEUE_DUE_SEQUENCE_STEPS, {
       triggeredAt: new Date().toISOString(),
@@ -61,7 +73,7 @@ const tasks = [
     });
     log("enqueue_due_sequence_steps", { correlationId });
   }),
-  cron.schedule("0 8 * * 1", async () => {
+  cron.schedule(weeklyReportCron, async () => {
     const correlationId = randomUUID();
     const payload: EnqueueWeeklyReportsJobData = {
       triggeredAt: new Date().toISOString(),
@@ -71,7 +83,7 @@ const tasks = [
     await queues.generateWeeklyReport.add(JOB_NAMES.ENQUEUE_WEEKLY_REPORTS, payload);
     log("enqueue_weekly_reports", { correlationId });
   }),
-  cron.schedule("0 */6 * * *", async () => {
+  cron.schedule(maintenanceCron, async () => {
     const correlationId = randomUUID();
     await queues.cleanupCooldowns.add(JOB_NAMES.REFRESH_CAMPAIGN_STATES, {
       triggeredAt: new Date().toISOString(),
@@ -134,4 +146,11 @@ void writeRuntimeHeartbeat("runtime.online").catch((error) => {
   });
 });
 
-log("cron_jobs_registered", { taskCount: tasks.length });
+log("cron_jobs_registered", {
+  taskCount: tasks.length,
+  schedules: {
+    dueSequenceCron,
+    weeklyReportCron,
+    maintenanceCron
+  }
+});

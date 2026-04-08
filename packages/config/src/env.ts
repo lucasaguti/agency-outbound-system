@@ -94,7 +94,12 @@ export const appEnvSchema = z.object({
     LLM_CIRCUIT_BREAKER_FAILURE_THRESHOLD: z.coerce.number().int().min(1).max(100).default(5),
     LLM_CIRCUIT_BREAKER_WINDOW_MS: z.coerce.number().int().min(1000).max(600000).default(120000),
     LLM_CIRCUIT_BREAKER_OPEN_MS: z.coerce.number().int().min(1000).max(600000).default(60000),
-    LLM_CIRCUIT_BREAKER_HALF_OPEN_PROBES: z.coerce.number().int().min(1).max(20).default(2)
+    LLM_CIRCUIT_BREAKER_HALF_OPEN_PROBES: z.coerce.number().int().min(1).max(20).default(2),
+
+    WEEKLY_REPORT_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(50).default(5),
+    SCHEDULER_DUE_SEQUENCE_CRON: z.string().min(1).default("*/5 * * * *"),
+    SCHEDULER_WEEKLY_REPORT_CRON: z.string().min(1).default("0 8 * * 1"),
+    SCHEDULER_MAINTENANCE_CRON: z.string().min(1).default("0 */6 * * *")
   });
 
 export type AppEnv = z.infer<typeof appEnvSchema>;
