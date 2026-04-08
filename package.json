@@ -86,6 +86,7 @@
     "step72:runtime-rbac-smoke": "node scripts/step72-runtime-rbac-smoke.js",
     "step72:runtime-bootstrap-health-preflight-bundle": "pnpm step72:runtime-startup-smoke && pnpm step72:runtime-health-truth-smoke && pnpm step72:runtime-preflight-smoke",
     "verify:step72-bootstrap-health-preflight-live-tests": "node scripts/verify-step-72-bootstrap-health-preflight-live-tests.js",
+    "verify:step72-preflight-error-path-hardening": "node scripts/verify-step72-preflight-error-path-hardening.js",
     "step73:runtime-rbac-smoke": "node scripts/step73-runtime-rbac-smoke.js",
     "verify:step73-auth-rbac-session-route-guard-live-tests": "node scripts/verify-step-73-auth-rbac-session-route-guard-live-tests.js",
     "step74:runtime-liveness-regression": "node scripts/step74-runtime-liveness-regression.js",

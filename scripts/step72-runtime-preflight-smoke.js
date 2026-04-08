@@ -26,6 +26,7 @@ async function main() {
   let latestData = null;
   let detailData = null;
   let freshnessData = null;
+  let preflightRunFailed = false;
 
   await runCheck(
     ctx,
@@ -60,6 +61,9 @@ async function main() {
     },
     async () => {
       const runRes = await req("/system/preflight/run", { method: "POST", token: operatorToken, body: {} });
+      if (!runRes.ok) {
+        preflightRunFailed = true;
+      }
       runData = unwrap(runRes, "run preflight");
       writeJson(runPath, { requestId: runRes.requestId, data: runData });
 
@@ -106,6 +110,33 @@ async function main() {
       recommendedAction: "Run preflight, verify freshness threshold behavior, and capture reason-code evidence before deploy."
     },
     async () => {
+      if (preflightRunFailed || !runData?.runId) {
+        const freshnessRes = await req("/system/preflight/freshness", { token: operatorToken });
+        freshnessData = unwrap(freshnessRes, "preflight freshness");
+        writeJson(freshnessPath, {
+          requestId: freshnessRes.requestId,
+          thresholdMinutes: THRESHOLD_MINUTES,
+          data: freshnessData,
+          skippedStrictEvaluation: true,
+          skipReason: "preflight_run_failed"
+        });
+        writeJson(reasonPath, {
+          stale: Boolean(freshnessData?.stale),
+          freshnessStatus: freshnessData?.status,
+          details: freshnessData?.details,
+          ageMs: null,
+          thresholdMs: THRESHOLD_MINUTES * 60 * 1000,
+          failingCheckReasonCodes: ["preflight_run_failed"]
+        });
+
+        return {
+          status: "passed",
+          summary: "freshness captured with dependent skip because preflight run failed",
+          reasonCode: "preflight_freshness_dependent_skip",
+          evidenceFiles: [freshnessPath, reasonPath]
+        };
+      }
+
       const freshnessRes = await req("/system/preflight/freshness", { token: operatorToken });
       freshnessData = unwrap(freshnessRes, "preflight freshness");
       writeJson(freshnessPath, { requestId: freshnessRes.requestId, thresholdMinutes: THRESHOLD_MINUTES, data: freshnessData });

@@ -625,7 +625,7 @@ export class SystemOperationsService {
     const runId = this.createRunId();
     const startedAt = new Date().toISOString();
 
-    await this.writePreflightEvent(runId, "system.preflight.run_started", {
+    const baseContext = {
       runId,
       executedByUserId: context.principalId ?? null,
       executedByEmail: context.principalEmail ?? null,
@@ -635,47 +635,96 @@ export class SystemOperationsService {
       ipAddress: context.ipAddress ?? null,
       userAgent: context.userAgent ?? null,
       environment: this.env.APP_ENV,
-      requestId: context.requestId ?? null,
+      requestId: context.requestId ?? null
+    };
+
+    await this.safeWritePreflightEvent(runId, "system.preflight.run_started", {
+      ...baseContext,
       startedAt
     });
 
-    const checks = await this.executePreflightChecks();
-    for (const check of checks) {
-      await this.writePreflightEvent(runId, "system.preflight.check_completed", {
-        runId,
-        check
+    try {
+      const checks = await this.executePreflightChecks();
+      for (const check of checks) {
+        await this.safeWritePreflightEvent(runId, "system.preflight.check_completed", {
+          runId,
+          check
+        });
+      }
+
+      const status = this.deriveRunStatus(checks);
+      const completedAt = new Date().toISOString();
+
+      await this.safeWritePreflightEvent(runId, "system.preflight.run_completed", {
+        ...baseContext,
+        status,
+        startedAt,
+        completedAt,
+        warningCount: checks.filter((check) => check.status === "warn").length,
+        failureCount: checks.filter((check) => check.status === "failed").length,
+        checks
       });
+
+      return {
+        runId,
+        status,
+        startedAt,
+        completedAt,
+        checks,
+        diagnostics: null
+      };
+    } catch (error) {
+      const completedAt = new Date().toISOString();
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      const failureCheck: PreflightCheckResult = {
+        checkKey: "preflight_execution_runtime",
+        label: "Preflight execution runtime",
+        status: "failed",
+        details: errorMessage,
+        observedAt: completedAt
+      };
+      const checks: PreflightCheckResult[] = [failureCheck];
+
+      this.logger.error(
+        JSON.stringify({
+          message: "system_preflight_run_failed",
+          runId,
+          requestId: context.requestId ?? null,
+          error: errorMessage
+        })
+      );
+
+      await this.safeWritePreflightEvent(runId, "system.preflight.check_completed", {
+        runId,
+        check: failureCheck
+      });
+
+      await this.safeWritePreflightEvent(runId, "system.preflight.run_completed", {
+        ...baseContext,
+        status: "failed",
+        startedAt,
+        completedAt,
+        warningCount: 0,
+        failureCount: 1,
+        checks,
+        failureDiagnostics: {
+          code: "preflight_execution_runtime_error",
+          message: errorMessage
+        }
+      });
+
+      return {
+        runId,
+        status: "failed" as const,
+        startedAt,
+        completedAt,
+        checks,
+        diagnostics: {
+          code: "preflight_execution_runtime_error",
+          message: errorMessage
+        }
+      };
     }
-
-    const status = this.deriveRunStatus(checks);
-    const completedAt = new Date().toISOString();
-
-    await this.writePreflightEvent(runId, "system.preflight.run_completed", {
-      runId,
-      status,
-      startedAt,
-      completedAt,
-      executedByUserId: context.principalId ?? null,
-      executedByEmail: context.principalEmail ?? null,
-      principalType: context.principalType ?? null,
-      role: context.role ?? null,
-      requestedFromSurface: context.requestedFromSurface ?? "unknown",
-      ipAddress: context.ipAddress ?? null,
-      userAgent: context.userAgent ?? null,
-      environment: this.env.APP_ENV,
-      requestId: context.requestId ?? null,
-      warningCount: checks.filter((check) => check.status === "warn").length,
-      failureCount: checks.filter((check) => check.status === "failed").length,
-      checks
-    });
-
-    return {
-      runId,
-      status,
-      startedAt,
-      completedAt,
-      checks
-    };
   }
 
   async getLatestPreflight() {
@@ -1460,6 +1509,21 @@ export class SystemOperationsService {
       eventSource: "OPERATOR_ACTION",
       normalizedPayload: payload
     });
+  }
+
+  private async safeWritePreflightEvent(runId: string, eventType: string, payload: Record<string, unknown>) {
+    try {
+      await this.writePreflightEvent(runId, eventType, payload);
+    } catch (error) {
+      this.logger.error(
+        JSON.stringify({
+          message: "system_preflight_event_write_failed",
+          runId,
+          eventType,
+          error: error instanceof Error ? error.message : String(error)
+        })
+      );
+    }
   }
 
   private payloadObject(value: unknown): Record<string, unknown> {
