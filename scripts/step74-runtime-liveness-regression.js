@@ -127,7 +127,12 @@ async function main() {
     async () => {
       const queueSummary = systemHealth?.queues ?? publicHealth?.queues;
       if (!queueSummary || typeof queueSummary !== "object") {
-        throw new Error("queue summary missing in health payload");
+        return {
+          status: "failed",
+          reasonCode: "queue_telemetry_unavailable",
+          summary: "queue summary missing in health payload",
+          evidenceFiles: [queuePath, systemHealthPath]
+        };
       }
 
       const llmDepth = Number(queueSummary.llmAssistQueueDepth ?? 0);
@@ -149,25 +154,60 @@ async function main() {
       const llmWarnLimit = Math.floor(Math.max(1, LLM_QUEUE_MAX_DEPTH) * Math.max(0, LLM_QUEUE_WARN_RATIO));
 
       if (llmDepth > llmWarnLimit) {
-        throw new Error(`llm queue depth above threshold (${llmDepth} > ${llmWarnLimit})`);
+        return {
+          status: "failed",
+          reasonCode: "queue_backlog_threshold_exceeded",
+          summary: `llm queue depth above threshold (${llmDepth} > ${llmWarnLimit})`,
+          evidenceFiles: [queuePath, systemHealthPath]
+        };
       }
       if (weeklyDepth > WEEKLY_QUEUE_MAX_DEPTH) {
-        throw new Error(`weekly-report queue depth above threshold (${weeklyDepth} > ${WEEKLY_QUEUE_MAX_DEPTH})`);
+        return {
+          status: "failed",
+          reasonCode: "queue_backlog_threshold_exceeded",
+          summary: `weekly-report queue depth above threshold (${weeklyDepth} > ${WEEKLY_QUEUE_MAX_DEPTH})`,
+          evidenceFiles: [queuePath, systemHealthPath]
+        };
       }
       if (weeklyAgeState === "stale") {
-        throw new Error("weekly-report oldest backlog age source is stale");
+        return {
+          status: "failed",
+          reasonCode: "queue_telemetry_stale",
+          summary: "weekly-report oldest backlog age source is stale",
+          evidenceFiles: [queuePath, systemHealthPath]
+        };
       }
       if (weeklyAgeState === "unavailable") {
-        throw new Error("weekly-report oldest backlog age source is unavailable");
+        return {
+          status: "failed",
+          reasonCode: "queue_telemetry_unavailable",
+          summary: "weekly-report oldest backlog age source is unavailable",
+          evidenceFiles: [queuePath, systemHealthPath]
+        };
       }
       if (weeklyDepth > 0 && weeklyAgeState === "none") {
-        throw new Error("weekly-report oldest backlog age state is none while queue depth is non-zero");
+        return {
+          status: "failed",
+          reasonCode: "queue_telemetry_unavailable",
+          summary: "weekly-report oldest backlog age state is none while queue depth is non-zero",
+          evidenceFiles: [queuePath, systemHealthPath]
+        };
       }
       if (weeklyAgeState === "active" && weeklyAgeMs != null && weeklyAgeMs > WEEKLY_MAX_AGE_MS) {
-        throw new Error(`weekly-report oldest backlog age above threshold (${weeklyAgeMs} > ${WEEKLY_MAX_AGE_MS})`);
+        return {
+          status: "failed",
+          reasonCode: "queue_backlog_threshold_exceeded",
+          summary: `weekly-report oldest backlog age above threshold (${weeklyAgeMs} > ${WEEKLY_MAX_AGE_MS})`,
+          evidenceFiles: [queuePath, systemHealthPath]
+        };
       }
       if (warnings.length > 0) {
-        throw new Error(`stuck queue warnings present: ${warnings.join(",")}`);
+        return {
+          status: "failed",
+          reasonCode: "queue_backlog_threshold_exceeded",
+          summary: `stuck queue warnings present: ${warnings.join(",")}`,
+          evidenceFiles: [queuePath, systemHealthPath]
+        };
       }
 
       writeJson(queuePath, {
