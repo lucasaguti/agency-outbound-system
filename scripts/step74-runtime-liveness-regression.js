@@ -133,6 +133,18 @@ async function main() {
       const llmDepth = Number(queueSummary.llmAssistQueueDepth ?? 0);
       const weeklyDepth = Number(queueSummary.weeklyReportQueueDepth ?? 0);
       const weeklyAgeMs = toFinite(queueSummary.oldestWeeklyReportJobAgeMs);
+      const weeklyAgeStateRaw = String(queueSummary.oldestWeeklyReportJobAgeState ?? "").trim().toLowerCase();
+      const weeklyAgeState =
+        weeklyAgeStateRaw === "active" ||
+        weeklyAgeStateRaw === "stale" ||
+        weeklyAgeStateRaw === "unavailable" ||
+        weeklyAgeStateRaw === "none"
+          ? weeklyAgeStateRaw
+          : weeklyDepth === 0
+            ? "none"
+            : weeklyAgeMs == null
+              ? "unavailable"
+              : "active";
       const warnings = Array.isArray(queueSummary.stuckQueueWarnings) ? queueSummary.stuckQueueWarnings : [];
       const llmWarnLimit = Math.floor(Math.max(1, LLM_QUEUE_MAX_DEPTH) * Math.max(0, LLM_QUEUE_WARN_RATIO));
 
@@ -142,7 +154,16 @@ async function main() {
       if (weeklyDepth > WEEKLY_QUEUE_MAX_DEPTH) {
         throw new Error(`weekly-report queue depth above threshold (${weeklyDepth} > ${WEEKLY_QUEUE_MAX_DEPTH})`);
       }
-      if (weeklyAgeMs != null && weeklyAgeMs > WEEKLY_MAX_AGE_MS) {
+      if (weeklyAgeState === "stale") {
+        throw new Error("weekly-report oldest backlog age source is stale");
+      }
+      if (weeklyAgeState === "unavailable") {
+        throw new Error("weekly-report oldest backlog age source is unavailable");
+      }
+      if (weeklyDepth > 0 && weeklyAgeState === "none") {
+        throw new Error("weekly-report oldest backlog age state is none while queue depth is non-zero");
+      }
+      if (weeklyAgeState === "active" && weeklyAgeMs != null && weeklyAgeMs > WEEKLY_MAX_AGE_MS) {
         throw new Error(`weekly-report oldest backlog age above threshold (${weeklyAgeMs} > ${WEEKLY_MAX_AGE_MS})`);
       }
       if (warnings.length > 0) {
@@ -154,6 +175,7 @@ async function main() {
           llmAssistQueueDepth: llmDepth,
           weeklyReportQueueDepth: weeklyDepth,
           oldestWeeklyReportJobAgeMs: weeklyAgeMs,
+          oldestWeeklyReportJobAgeState: weeklyAgeState,
           stuckQueueWarnings: warnings
         },
         thresholds: {
@@ -167,7 +189,7 @@ async function main() {
 
       return {
         status: "passed",
-        summary: `llmDepth=${llmDepth}; weeklyDepth=${weeklyDepth}; weeklyAgeMs=${weeklyAgeMs ?? "null"}`,
+        summary: `llmDepth=${llmDepth}; weeklyDepth=${weeklyDepth}; weeklyAgeState=${weeklyAgeState}; weeklyAgeMs=${weeklyAgeMs ?? "null"}`,
         evidenceFiles: [queuePath]
       };
     }
