@@ -94,6 +94,7 @@ type WeeklyReportHealthSnapshot = {
   active: number;
   delayed: number;
   oldestUnprocessedAgeMs: number | null;
+  oldestUnprocessedAgeState: "none" | "active" | "stale" | "unavailable";
   lastScheduledSuccessAt: string | null;
   lastScheduledFailureAt: string | null;
   mostRecentFailureSummary: string | null;
@@ -125,6 +126,7 @@ export class SystemOperationsService {
   private readonly env = loadAppEnv() as LlmPreflightEnvShape;
   private readonly logger = new Logger(SystemOperationsService.name);
   private readonly runtimeStaleAfterMs = 15 * 60 * 1000;
+  private readonly weeklyBacklogSourceFreshnessMs = 6 * 60 * 60 * 1000;
   private readonly llmAssistQueue = new Queue(QUEUE_NAMES.INGESTION_LLM_ASSIST, {
     connection: {
       url: this.env.REDIS_URL
@@ -353,6 +355,7 @@ export class SystemOperationsService {
         active: 0,
         delayed: 0,
         oldestUnprocessedAgeMs: null,
+        oldestUnprocessedAgeState: "unavailable",
         lastScheduledSuccessAt: null,
         lastScheduledFailureAt: null,
         mostRecentFailureSummary: "health_collection_failed",
@@ -467,6 +470,19 @@ export class SystemOperationsService {
         severity: "degraded",
         summary: "Weekly report backlog is elevated.",
         suggestedAction: "Check weekly-report worker health and backlog drain behavior before closeout operations."
+      });
+    }
+    if (
+      weeklyReports.queueDepth > 0 &&
+      (weeklyReports.oldestUnprocessedAgeState === "stale" || weeklyReports.oldestUnprocessedAgeState === "unavailable")
+    ) {
+      queueWarnings.push("weekly_report_backlog_age_unknown");
+      addReason({
+        code: "weekly_report_backlog_age_unknown",
+        area: "queues",
+        severity: "warning",
+        summary: "Weekly report backlog age source is stale or unavailable.",
+        suggestedAction: "Refresh backlog telemetry source and confirm oldest pending weekly-report age before rollout decisions."
       });
     }
     const queueStatus = this.aggregateStatus([
@@ -592,6 +608,7 @@ export class SystemOperationsService {
         llmRetryableBacklog: llmExecution.retryableBacklog,
         weeklyReportQueueDepth: weeklyReports.queueDepth,
         oldestWeeklyReportJobAgeMs: weeklyReports.oldestUnprocessedAgeMs,
+        oldestWeeklyReportJobAgeState: weeklyReports.oldestUnprocessedAgeState,
         stuckQueueWarnings: queueWarnings
       },
       operational: {
@@ -1244,8 +1261,8 @@ export class SystemOperationsService {
     const delayed = queueCounts.delayed ?? 0;
     const queueDepth = waiting + active + delayed;
 
-    const [oldestJob, lastSuccess, lastFailure] = await Promise.all([
-      this.findOldestWeeklyReportJob(),
+    const [lastBacklogResetAt, lastSuccess, lastFailure] = await Promise.all([
+      this.findLatestWeeklyBacklogClearedAt(),
       this.prismaService.client.eventLedgerEntry.findFirst({
         where: {
           entityType: "weekly_report_runtime",
@@ -1269,9 +1286,30 @@ export class SystemOperationsService {
       })
     ]);
 
-    const oldestUnprocessedAgeMs = oldestJob?.timestamp
+    if (queueDepth === 0) {
+      await this.writeWeeklyBacklogClearedMarker({ observedAt, lastBacklogResetAt });
+    }
+
+    const oldestJob =
+      queueDepth > 0
+        ? await this.findOldestWeeklyReportJob({ since: lastBacklogResetAt })
+        : null;
+
+    const oldestUnprocessedAgeMsRaw = oldestJob?.timestamp
       ? Math.max(0, Date.now() - oldestJob.timestamp.getTime())
       : null;
+    const backlogSourceIsFresh =
+      oldestUnprocessedAgeMsRaw == null || oldestUnprocessedAgeMsRaw <= this.weeklyBacklogSourceFreshnessMs;
+    const oldestUnprocessedAgeMs =
+      queueDepth === 0 ? null : backlogSourceIsFresh ? oldestUnprocessedAgeMsRaw : null;
+    const oldestUnprocessedAgeState: WeeklyReportHealthSnapshot["oldestUnprocessedAgeState"] =
+      queueDepth === 0
+        ? "none"
+        : oldestUnprocessedAgeMsRaw == null
+          ? "unavailable"
+          : backlogSourceIsFresh
+            ? "active"
+            : "stale";
     const lastScheduledSuccessAt = lastSuccess?.timestamp.toISOString() ?? null;
     const lastScheduledFailureAt = lastFailure?.timestamp.toISOString() ?? null;
 
@@ -1289,6 +1327,7 @@ export class SystemOperationsService {
       active,
       delayed,
       oldestUnprocessedAgeMs,
+      oldestUnprocessedAgeState,
       lastScheduledSuccessAt,
       lastScheduledFailureAt,
       mostRecentFailureSummary,
@@ -1297,6 +1336,7 @@ export class SystemOperationsService {
       details: [
         `queueDepth=${queueDepth}`,
         `oldestUnprocessedAgeMs=${oldestUnprocessedAgeMs ?? "null"}`,
+        `oldestUnprocessedAgeState=${oldestUnprocessedAgeState}`,
         `lastScheduledSuccessAt=${lastScheduledSuccessAt ?? "none"}`,
         `lastScheduledFailureAt=${lastScheduledFailureAt ?? "none"}`,
         `staleWindowDetected=${String(staleWindowDetected)}`
@@ -1449,19 +1489,56 @@ export class SystemOperationsService {
     ];
   }
 
-  private async findOldestWeeklyReportJob() {
+  private async findOldestWeeklyReportJob(input?: { since: Date | null }) {
     return this.prismaService.client.eventLedgerEntry.findFirst({
       where: {
         entityType: "weekly_report_runtime",
         eventType: {
           in: ["reports.weekly_report.enqueued", "reports.weekly_report.claimed", "reports.weekly_report.retry_scheduled"]
-        }
+        },
+        ...(input?.since ? { timestamp: { gte: input.since } } : {})
       },
       orderBy: [{ timestamp: "asc" }, { createdAt: "asc" }],
       select: {
         timestamp: true
       }
     });
+  }
+
+  private async findLatestWeeklyBacklogClearedAt(): Promise<Date | null> {
+    const latest = await this.prismaService.client.eventLedgerEntry.findFirst({
+      where: {
+        entityType: "weekly_report_runtime",
+        eventType: "reports.weekly_report.backlog_cleared"
+      },
+      orderBy: [{ timestamp: "desc" }, { createdAt: "desc" }],
+      select: { timestamp: true }
+    });
+    return latest?.timestamp ?? null;
+  }
+
+  private async writeWeeklyBacklogClearedMarker(input: { observedAt: string; lastBacklogResetAt: Date | null }): Promise<void> {
+    const lastResetAgeMs = input.lastBacklogResetAt ? Date.now() - input.lastBacklogResetAt.getTime() : Number.POSITIVE_INFINITY;
+    if (lastResetAgeMs < 5 * 60 * 1000) {
+      return;
+    }
+
+    try {
+      await this.prismaService.client.eventLedgerEntry.create({
+        data: {
+          entityType: "weekly_report_runtime",
+          entityId: "system",
+          eventType: "reports.weekly_report.backlog_cleared",
+          eventSource: "SYSTEM_RULE",
+          normalizedPayload: {
+            observedAt: input.observedAt,
+            reason: "queue_depth_zero"
+          }
+        }
+      });
+    } catch (error) {
+      this.logger.warn(`weekly_report_backlog_cleared_marker_failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   private async findRuntimeHeartbeat(service: "worker" | "scheduler"): Promise<string | null> {
