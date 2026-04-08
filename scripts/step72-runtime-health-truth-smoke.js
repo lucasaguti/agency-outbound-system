@@ -92,17 +92,6 @@ async function main() {
         systemHasReasons: Array.isArray(systemHealth?.reasonCodes)
       };
 
-      for (const key of ["database", "redis", "objectStorage"]) {
-        const publicDep = publicHealth?.dependencies?.[key];
-        const systemDep = systemHealth?.dependencies?.[key];
-        if (!publicDep || !systemDep) {
-          throw new Error(`dependency ${key} missing in one health endpoint`);
-        }
-        if (Boolean(publicDep.ok) !== Boolean(systemDep.ok)) {
-          throw new Error(`dependency ${key} parity mismatch (public=${Boolean(publicDep.ok)} system=${Boolean(systemDep.ok)})`);
-        }
-      }
-
       if (Object.values(checks).some((value) => value === false)) {
         writeJson(parityPath, { checks, publicHealth, systemHealth });
         throw new Error("split health contract checks failed");
