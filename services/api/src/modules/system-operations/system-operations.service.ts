@@ -127,6 +127,7 @@ export class SystemOperationsService {
   private readonly logger = new Logger(SystemOperationsService.name);
   private readonly runtimeStaleAfterMs = 15 * 60 * 1000;
   private readonly weeklyBacklogSourceFreshnessMs = 6 * 60 * 60 * 1000;
+  private readonly weeklyBacklogLookbackMs = 14 * 24 * 60 * 60 * 1000;
   private readonly llmAssistQueue = new Queue(QUEUE_NAMES.INGESTION_LLM_ASSIST, {
     connection: {
       url: this.env.REDIS_URL
@@ -1254,6 +1255,7 @@ export class SystemOperationsService {
     const observedAt = new Date().toISOString();
     const staleThresholdHours = this.env.WEEKLY_REPORT_STALE_THRESHOLD_HOURS;
     const staleThresholdMs = staleThresholdHours * 60 * 60 * 1000;
+    const backlogRetentionCutoff = new Date(Date.now() - this.weeklyBacklogLookbackMs);
 
     const queueCounts = await this.weeklyReportQueue.getJobCounts("waiting", "active", "delayed");
     const waiting = queueCounts.waiting ?? 0;
@@ -1290,10 +1292,12 @@ export class SystemOperationsService {
       await this.writeWeeklyBacklogClearedMarker({ observedAt, lastBacklogResetAt });
     }
 
-    const oldestJob =
-      queueDepth > 0
-        ? await this.findOldestWeeklyReportJob({ since: lastBacklogResetAt })
-        : null;
+    const backlogAnchor = this.resolveWeeklyBacklogSearchAnchor({
+      lastBacklogResetAt,
+      retentionCutoff: backlogRetentionCutoff
+    });
+
+    const oldestJob = queueDepth > 0 ? await this.findOldestWeeklyReportJob({ since: backlogAnchor }) : null;
 
     const oldestUnprocessedAgeMsRaw = oldestJob?.timestamp
       ? Math.max(0, Date.now() - oldestJob.timestamp.getTime())
@@ -1337,12 +1341,23 @@ export class SystemOperationsService {
         `queueDepth=${queueDepth}`,
         `oldestUnprocessedAgeMs=${oldestUnprocessedAgeMs ?? "null"}`,
         `oldestUnprocessedAgeState=${oldestUnprocessedAgeState}`,
+        `backlogAnchor=${backlogAnchor.toISOString()}`,
+        `retentionCutoff=${backlogRetentionCutoff.toISOString()}`,
         `lastScheduledSuccessAt=${lastScheduledSuccessAt ?? "none"}`,
         `lastScheduledFailureAt=${lastScheduledFailureAt ?? "none"}`,
         `staleWindowDetected=${String(staleWindowDetected)}`
       ].join("; "),
       observedAt
     };
+  }
+
+  private resolveWeeklyBacklogSearchAnchor(input: { lastBacklogResetAt: Date | null; retentionCutoff: Date }): Date {
+    if (!input.lastBacklogResetAt) {
+      return input.retentionCutoff;
+    }
+    return input.lastBacklogResetAt.getTime() >= input.retentionCutoff.getTime()
+      ? input.lastBacklogResetAt
+      : input.retentionCutoff;
   }
 
   private async collectComposerPreflightChecks(): Promise<PreflightCheckResult[]> {
