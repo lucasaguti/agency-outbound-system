@@ -231,7 +231,7 @@ export class ReportsService {
 
       const campaigns = client.campaigns.map((campaign) => {
         const metrics = aggregate.get(campaign.id) ?? this.emptyCampaignMetrics();
-        const benchmark = campaign.playbookVersion.benchmarkProfile;
+        const benchmark = campaign.playbookVersion?.benchmarkProfile;
         const replyRate = metrics.emailsSent > 0 ? metrics.replies / metrics.emailsSent : 0;
         const qualifiedReplyRate = metrics.emailsSent > 0 ? metrics.qualifiedReplies / metrics.emailsSent : 0;
         const handoffRate = metrics.emailsSent > 0 ? metrics.handoffsHeld / metrics.emailsSent : 0;
@@ -376,6 +376,11 @@ export class ReportsService {
   }
 
   async processQueuedWeeklyReport(data: ProcessWeeklyReportGenerationJobData) {
+    const clientId = data.clientId?.trim();
+    if (!clientId) {
+      throw new BadRequestException("clientId is required for queued weekly report processing");
+    }
+
     const context: TenantRequestContext = {
       principalId: "system:weekly-report-worker",
       principalType: "operator",
@@ -389,7 +394,7 @@ export class ReportsService {
       eventType: "reports.weekly_report.started",
       eventSource: EventSource.SCHEDULED_JOB,
       normalizedPayload: {
-        clientId: data.clientId,
+        clientId,
         generationSource: data.generationSource,
         retryAttempt: data.retryAttempt,
         enqueuedAt: data.enqueuedAt
@@ -398,7 +403,7 @@ export class ReportsService {
 
     return this.generateWeeklyReport(
       {
-        clientId: data.clientId,
+        clientId,
         scope: data.scope as WeeklyReportScope,
         anchorDate: data.anchorDate,
         timezone: data.timezone,
@@ -472,17 +477,24 @@ export class ReportsService {
     const map = new Map<string, Record<string, unknown>>();
 
     for (const campaignId of campaignIds) {
-      const snapshot = await this.campaignEconomicsService.generateSnapshot(
-        {
-          campaignId,
-          periodStart: range.start.toISOString(),
-          periodEnd: range.end.toISOString(),
-          dryRun: true
-        },
-        context
-      );
+      try {
+        const snapshot = await this.campaignEconomicsService.generateSnapshot(
+          {
+            campaignId,
+            periodStart: range.start.toISOString(),
+            periodEnd: range.end.toISOString(),
+            dryRun: true
+          },
+          context
+        );
 
-      map.set(campaignId, snapshot as unknown as Record<string, unknown>);
+        map.set(campaignId, snapshot as unknown as Record<string, unknown>);
+      } catch (error) {
+        map.set(campaignId, {
+          status: "snapshot_unavailable",
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
     }
 
     return map;

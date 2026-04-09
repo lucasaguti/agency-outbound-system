@@ -98,16 +98,30 @@ async function main() {
       recommendedAction: "Pause ingestion operations and restore assist enqueue path before proceeding with review queue operations."
     },
     async () => {
-      const campaigns = unwrap(await req("/campaigns", { token: operatorToken }), "list campaigns for step77");
-      const campaign = Array.isArray(campaigns)
-        ? campaigns.find((row) => typeof row?.clientId === "string") ?? campaigns[0]
-        : null;
-      if (!campaign?.id || !campaign?.clientId) {
-        throw new Error("no campaign with clientId available for step77 assist enqueue");
+      const clients = unwrap(await req("/clients", { token: operatorToken }), "list clients for step77");
+      const client = Array.isArray(clients) ? clients.find((row) => typeof row?.id === "string") ?? clients[0] : null;
+      if (!client?.id) {
+        throw new Error("no client available for step77 assist enqueue");
       }
 
-      targetCampaignId = campaign.id;
-      targetClientId = campaign.clientId;
+      targetClientId = client.id;
+
+      const enrollments = unwrap(
+        await req(`/sequence-enrollments?limit=200`, { token: operatorToken }),
+        "list sequence enrollments for step77"
+      );
+      const enrollment = Array.isArray(enrollments)
+        ? enrollments.find(
+            (row) =>
+              String(row?.campaign?.clientId ?? "") === targetClientId &&
+              typeof row?.campaignId === "string" &&
+              row.campaignId.length > 0
+          ) ?? null
+        : null;
+      if (!enrollment?.campaignId) {
+        throw new Error(`no campaign found for client ${targetClientId} using operator-readable sequence enrollments`);
+      }
+      targetCampaignId = enrollment.campaignId;
 
       const accounts = unwrap(
         await req(`/accounts?clientId=${encodeURIComponent(targetClientId)}&limit=10`, { token: operatorToken }),

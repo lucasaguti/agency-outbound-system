@@ -57,10 +57,10 @@ async function main() {
 
       operatorToken = await login("operator", OPERATOR_EMAIL, OPERATOR_PASSWORD);
 
-      const campaignsRes = await req("/campaigns", { token: operatorToken });
-      const campaigns = unwrap(campaignsRes, "campaign list for replay client selection");
-      const campaign = Array.isArray(campaigns) ? campaigns.find((row) => typeof row?.clientId === "string") ?? campaigns[0] : null;
-      targetClientId = campaign?.clientId ?? null;
+      const clientsRes = await req("/clients", { token: operatorToken });
+      const clients = unwrap(clientsRes, "client list for replay client selection");
+      const client = Array.isArray(clients) ? clients.find((row) => typeof row?.id === "string") ?? clients[0] : null;
+      targetClientId = client?.id ?? null;
       if (typeof targetClientId !== "string" || targetClientId.length === 0) {
         throw new Error("unable to select clientId for replay smoke");
       }
