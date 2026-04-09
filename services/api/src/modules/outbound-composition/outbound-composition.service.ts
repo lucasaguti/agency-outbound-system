@@ -132,6 +132,61 @@ export class OutboundCompositionService {
     };
   }
 
+  async createDraftPromptRun(
+    input: {
+      runId: string;
+      promptSnapshotHash: string;
+      approvalRequired: boolean;
+      riskTriggerFlags?: string[];
+    },
+    context: TenantRequestContext
+  ) {
+    this.assertAdminWriteAccess(context);
+    const run = await this.artifactService.getRun(input.runId);
+    this.assertClientReadable(run.campaign.clientId, context);
+    return this.artifactService.createDraftPromptRun(input);
+  }
+
+  async markRunApprovedForExecution(
+    input: {
+      runId: string;
+      approvedBy: string;
+      approvalReason: string;
+      currentPromptSnapshotHash: string;
+    },
+    context: TenantRequestContext
+  ) {
+    this.assertAdminWriteAccess(context);
+    const run = await this.artifactService.getRun(input.runId);
+    this.assertClientReadable(run.campaign.clientId, context);
+    return this.artifactService.markRunApprovedForExecution(input);
+  }
+
+  async markRunRejectedPreExecution(
+    input: {
+      runId: string;
+      rejectedBy: string;
+      approvalReason: string;
+      currentPromptSnapshotHash: string;
+    },
+    context: TenantRequestContext
+  ) {
+    this.assertAdminWriteAccess(context);
+    const run = await this.artifactService.getRun(input.runId);
+    this.assertClientReadable(run.campaign.clientId, context);
+    return this.artifactService.markRunRejectedPreExecution(input);
+  }
+
+  async markRunExecuted(
+    input: { runId: string; currentPromptSnapshotHash: string },
+    context: TenantRequestContext
+  ) {
+    this.assertAdminWriteAccess(context);
+    const run = await this.artifactService.getRun(input.runId);
+    this.assertClientReadable(run.campaign.clientId, context);
+    return this.artifactService.markRunExecuted(input);
+  }
+
   async retryRun(
     runId: string,
     input: { reason: string; forceRerun?: boolean; useLatestPromptVersion?: boolean; regenerateContext?: boolean },

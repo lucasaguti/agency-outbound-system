@@ -141,6 +141,13 @@ enum OutboundCompositionRunStatus {
   FAILED
 }
 
+enum PreExecutionCompositionStatus {
+  DRAFT_PROMPT
+  APPROVED_FOR_EXECUTION
+  REJECTED_PRE_EXECUTION
+  EXECUTED
+}
+
 enum PersonalizationRichnessClass {
   R0_MINIMAL
   R1_LIGHT
@@ -1743,6 +1750,13 @@ model OutboundCompositionRun {
   clientProfileId      String?
   promptVersion        String?
   schemaVersion        String?
+  preExecutionStatus   PreExecutionCompositionStatus @default(EXECUTED)
+  promptSnapshotHash   String?
+  approvedBy           String?
+  approvedAt           DateTime?
+  approvalReason       String?
+  riskTriggerFlags     Json                       @default("[]")
+  approvalRequired     Boolean                    @default(false)
   providerName         String?
   providerModel        String?
   reviewReason         String?
@@ -1765,6 +1779,7 @@ model OutboundCompositionRun {
   @@index([campaignId, createdAt])
   @@index([sequenceEnrollmentId, stepNumber, createdAt])
   @@index([status, createdAt])
+  @@index([preExecutionStatus, createdAt])
 }
 
 model RenderedOutboundArtifact {
