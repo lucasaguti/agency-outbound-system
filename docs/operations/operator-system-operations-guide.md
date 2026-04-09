@@ -227,3 +227,72 @@ Worker and scheduler should emit runtime heartbeats under entity type `runtime_s
 ### CLI verification
 - Run `pnpm step25:system-preflight-smoke` to validate login, health, preflight execution, history, detail, and evidence assertions end-to-end.
 
+## Live mode semantics (Step 83 auditability)
+
+This section defines operator-facing behavior for runtime UI auditability introduced in Steps 80 through 83.
+
+### Polling-first operating model
+
+- Current implementation is **polling-first** (Stage A).
+- Stage B push streaming (SSE/WebSocket) is **deferred** and not active in current operations.
+- Operators should treat polling cadence and data-age labels as canonical runtime recency signals.
+
+### Live mode behavior and cadence
+
+Use the system-operations live toolbar to choose mode:
+
+- **Off**: auto-refresh disabled; manual refresh remains available.
+- **Auto**: adaptive policy-based cadence.
+  - Typical steady state: 30s polling.
+  - Degraded/in-progress conditions: 10s polling.
+- **10s**: explicit fast cadence.
+- **30s**: explicit stable cadence.
+
+Pause semantics:
+
+- Polling pauses when the system route is exited.
+- Polling pauses when browser tab visibility is hidden.
+- Failures apply backoff policy while preserving manual refresh.
+
+### Stale-unavailable telemetry semantics
+
+Do not treat stale-unavailable telemetry as healthy/no-backlog.
+
+- **No backlog** means queue depth and backlog-age telemetry are trustworthy and indicate none.
+- **Active backlog** means backlog exists and age is trustworthy.
+- **Stale-unavailable** means telemetry trust is reduced; backlog age cannot be trusted yet.
+
+When stale-unavailable appears:
+
+1. Trigger manual refresh.
+2. Confirm runtime health and recent timeline event flow.
+3. Use evidence links and preflight context before making rollout decisions.
+
+### Reason-code traceability and proof actions
+
+`Reason-code traceability` actions provide operator proof paths:
+
+- Open timeline filtered to reason context.
+- Open latest preflight run.
+- Open related panel anchor.
+- Copy evidence bundle IDs.
+- Copy reason code.
+
+Expected behavior:
+
+- Disabled actions must show explicit reason text.
+- Warnings and degraded states should always have at least one usable proof action.
+
+### Active incidents expectations
+
+Degraded/down reasons appear in the top-level active incidents section.
+
+Each row should provide:
+
+- reason code
+- affected domain/panel
+- severity
+- quick actions (panel, timeline, preflight)
+
+If active incidents are missing while degraded/down reasons exist, treat as an ops UX verification regression.
+

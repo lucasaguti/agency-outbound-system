@@ -150,6 +150,12 @@ Step 81 failures are **blocking** when reason codes lack proof paths, timeline p
 
 Step 82 failures are **blocking** when backlog stale-unavailable telemetry is presented as healthy/no-backlog, when active degraded/down incidents are not grouped near top-of-screen, or when non-healthy copy omits why-you-see-this and what-changes-next semantics. Changed-value highlighting omissions are **non-blocking** but required for ops UX signoff.
 
+### Step 83 runtime UI auditability verification / rollout / future push updates trust gates
+
+- `pnpm step83:runtime-ui-auditability-verification-rollout-and-future-push-updates`
+
+Step 83 failures are **blocking** when runtime UI auditability verifier coverage is missing, operator docs misstate stale-unavailable or proof-path behavior, or Stage B push is documented as active implementation. This step confirms Stage A polling-first rollout and Stage B deferred-design handoff.
+
 ## Step 71 harness commands
 
 - Single runtime test:
@@ -247,3 +253,6 @@ Step 82 failures are **blocking** when backlog stale-unavailable telemetry is pr
 | `RUNTIME82-INCIDENTS-001` | active_incidents_grouping | Current degraded/down reasons are pinned near top with quick actions (related panel, timeline, preflight) | `pnpm step82:runtime-ui-backlog-age-state-semantics-active-incidents-and-change-highlights` | `apps/web-console/src/components/observability/active-incidents-panel.tsx`, `apps/web-console/src/features/system-operations/system-operations-screen.tsx` | Critical | Blocking |
 | `RUNTIME82-HIGHLIGHTS-001` | changed_value_highlighting | Changed metrics show previous/current values, changed-at metadata, and direction cues with 30s auto-clear dwell | `pnpm step82:runtime-ui-backlog-age-state-semantics-active-incidents-and-change-highlights` | `apps/web-console/src/lib/observability/change-highlighting.ts`, `apps/web-console/src/components/observability/system-ops-summary-cards.tsx` | Warning | Non-blocking / Required for signoff |
 | `RUNTIME82-COPY-001` | trust_copy_contract | Non-healthy states explain why-you-see-this, stale-unavailable/current trust posture, and what event clears condition | `pnpm step82:runtime-ui-backlog-age-state-semantics-active-incidents-and-change-highlights` | `apps/web-console/src/components/observability/health-status-badge.tsx`, `apps/web-console/src/components/observability/system-ops-summary-cards.tsx`, `apps/web-console/src/components/observability/active-incidents-panel.tsx` | Critical | Blocking |
+| `RUNTIME83-VERIFY-001` | ui_auditability_verifier | Step 83 verifier confirms Step 80-82 auditability wiring: adaptive polling, live modes, pause semantics, evidence links, timeline incremental polling, backlog taxonomy, active incidents, and highlighting helpers | `pnpm step83:runtime-ui-auditability-verification-rollout-and-future-push-updates` | `scripts/verify-step-83-runtime-ui-auditability-verification-rollout-and-future-push-updates.js` | Critical | Blocking |
+| `RUNTIME83-DOCS-001` | operator_docs_signoff | Operator documentation explains live mode behavior, stale-unavailable telemetry semantics, and evidence-link expectations for incident operations | `pnpm step83:runtime-ui-auditability-verification-rollout-and-future-push-updates` | `docs/operations/operator-system-operations-guide.md`, `docs/operations/runtime-ui-auditability-rollout.md` | Critical | Blocking for ops UX signoff |
+| `RUNTIME83-STAGEB-001` | polling_first_boundary | Documentation explicitly states current implementation is polling-first and Stage B SSE/WebSocket push is deferred (not partially implemented) | `pnpm step83:runtime-ui-auditability-verification-rollout-and-future-push-updates` | `docs/operations/runtime-ui-auditability-rollout.md`, `apps/web-console/src/features/system-operations/system-operations-screen.tsx` | Critical | Blocking |
