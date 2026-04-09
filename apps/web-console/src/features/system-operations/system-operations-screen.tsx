@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ReasonCodeEvidenceLinks } from "@/components/observability/reason-code-evidence-links";
+import { RuntimeTimelinePanel, type RuntimeTimelineFilter } from "@/components/observability/runtime-timeline-panel";
 import { SystemOpsLiveToolbar } from "@/components/observability/system-ops-live-toolbar";
 import { DependencyStatusCards } from "@/components/system-operations/dependency-status-cards";
 import { PreflightChecklistResults } from "@/components/system-operations/preflight-checklist-results";
@@ -9,6 +11,7 @@ import { PreflightHistoryTable } from "@/components/system-operations/preflight-
 import { PreflightRunPanel } from "@/components/system-operations/preflight-run-panel";
 import { RuntimeStatusGrid } from "@/components/system-operations/runtime-status-grid";
 import { formatTime } from "@/components/system-operations/system-ops-shared";
+import { createObservabilityApi, type TimelineEventRecord } from "@/features/observability/api/observability-api";
 import {
   createSystemOperationsApi,
   type PreflightFreshness,
@@ -18,11 +21,18 @@ import {
 } from "@/features/system-operations/api/system-operations-api";
 import { useSystemOpsLivePolling } from "@/hooks/useSystemOpsLivePolling";
 import { describeDataAge } from "@/lib/observability/data-age";
+import {
+  buildTimelinePollingState,
+  mergeTimelinePollingRows,
+  SYSTEM_OPS_TIMELINE_LIMIT,
+  SYSTEM_OPS_TIMELINE_POLL_INTERVAL_MS
+} from "@/lib/observability/timeline-polling";
 import { useApi } from "@/providers/api-provider";
 
 export function SystemOperationsScreen({ surface }: { surface: "admin" | "operator" }) {
   const api = useApi();
   const systemApi = useMemo(() => createSystemOperationsApi(api), [api]);
+  const observabilityApi = useMemo(() => createObservabilityApi(api), [api]);
 
   const [health, setHealth] = useState<SystemHealthSnapshot | null>(null);
   const [history, setHistory] = useState<PreflightRunHistoryRecord[]>([]);
@@ -32,6 +42,12 @@ export function SystemOperationsScreen({ surface }: { surface: "admin" | "operat
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
+  const [timelineRows, setTimelineRows] = useState<TimelineEventRecord[]>([]);
+  const [timelineLoading, setTimelineLoading] = useState(false);
+  const [timelineError, setTimelineError] = useState<string | null>(null);
+  const [timelineFilter, setTimelineFilter] = useState<RuntimeTimelineFilter | null>(null);
+  const [timelineNewItemIds, setTimelineNewItemIds] = useState<Set<string>>(new Set());
+  const [timelineLastSuccessAt, setTimelineLastSuccessAt] = useState<string | null>(null);
 
   const load = useCallback(async (options?: { silent?: boolean }) => {
     if (!options?.silent) {
@@ -76,9 +92,70 @@ export function SystemOperationsScreen({ surface }: { surface: "admin" | "operat
     expectedIntervalMs: livePolling.intervalMs
   });
 
+  const timelineMeta = describeDataAge({
+    timestamp: timelineLastSuccessAt,
+    expectedIntervalMs: SYSTEM_OPS_TIMELINE_POLL_INTERVAL_MS
+  });
+
   useEffect(() => {
     void load({ silent: false });
   }, [load]);
+
+  const loadTimeline = useCallback(async (options?: { silent?: boolean }) => {
+    if (!options?.silent) {
+      setTimelineLoading(true);
+    }
+    try {
+      const rows = await observabilityApi.timeline({
+        entityType: "system_ops",
+        limit: SYSTEM_OPS_TIMELINE_LIMIT
+      });
+
+      setTimelineRows((previous) => {
+        const baseline = buildTimelinePollingState(previous);
+        const merged = mergeTimelinePollingRows(baseline, rows, SYSTEM_OPS_TIMELINE_LIMIT);
+        setTimelineNewItemIds(new Set(merged.newItemIds));
+        return merged.rows;
+      });
+
+      setTimelineError(null);
+      setTimelineLastSuccessAt(new Date().toISOString());
+    } catch (error) {
+      setTimelineError(error instanceof Error ? error.message : "Timeline refresh failed");
+    } finally {
+      if (!options?.silent) {
+        setTimelineLoading(false);
+      }
+    }
+  }, [observabilityApi]);
+
+  useEffect(() => {
+    void loadTimeline({ silent: false });
+  }, [loadTimeline]);
+
+  useEffect(() => {
+    if (livePolling.paused) {
+      return;
+    }
+    const handle = window.setInterval(() => {
+      void loadTimeline({ silent: true });
+    }, SYSTEM_OPS_TIMELINE_POLL_INTERVAL_MS);
+    return () => {
+      window.clearInterval(handle);
+    };
+  }, [livePolling.paused, loadTimeline]);
+
+  useEffect(() => {
+    if (timelineNewItemIds.size === 0) {
+      return;
+    }
+    const handle = window.setTimeout(() => {
+      setTimelineNewItemIds(new Set());
+    }, 30_000);
+    return () => {
+      window.clearTimeout(handle);
+    };
+  }, [timelineNewItemIds]);
 
   const selectRun = useCallback(
     async (runId: string) => {
@@ -107,6 +184,12 @@ export function SystemOperationsScreen({ surface }: { surface: "admin" | "operat
       setRunning(false);
     }
   }, [load, systemApi]);
+
+  const onOpenRelatedPanel = useCallback((anchor: string) => {
+    if (typeof window !== "undefined") {
+      window.location.hash = anchor;
+    }
+  }, []);
 
   return (
     <section style={{ display: "grid", gap: 12 }}>
@@ -143,6 +226,7 @@ export function SystemOperationsScreen({ surface }: { surface: "admin" | "operat
         <small>Current data age: {pollingMeta.ageLabel}</small>
         <small>Data age state: {pollingMeta.state}</small>
         <small>Consecutive refresh failures: {livePolling.consecutiveFailures}</small>
+        <small>Timeline data age: {timelineMeta.ageLabel}</small>
       </article>
 
       {error ? (
@@ -151,8 +235,22 @@ export function SystemOperationsScreen({ surface }: { surface: "admin" | "operat
         </div>
       ) : null}
 
-      <DependencyStatusCards health={health} />
-      <RuntimeStatusGrid health={health} />
+      <div id="dependency-health">
+        <DependencyStatusCards health={health} />
+      </div>
+      <div id="runtime-services">
+        <RuntimeStatusGrid health={health} />
+      </div>
+      <ReasonCodeEvidenceLinks
+        reasonCodes={Array.isArray(health?.reasonCodes) ? health.reasonCodes : []}
+        health={health}
+        latestPreflight={selectedRun}
+        onOpenTimelineFilter={(filter) => {
+          setTimelineFilter(filter);
+          onOpenRelatedPanel("#runtime-timeline");
+        }}
+        onOpenRelatedPanel={onOpenRelatedPanel}
+      />
       {health?.operational?.llmModePolicy ? (
         <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
           <h2 style={{ margin: 0 }}>LLM mode policy posture</h2>
@@ -177,9 +275,11 @@ export function SystemOperationsScreen({ surface }: { surface: "admin" | "operat
           </div>
         </article>
       ) : null}
-      <PreflightRunPanel latest={selectedRun} running={running} runError={runError} onRun={() => void runPreflight()} />
+      <div id="preflight-execution">
+        <PreflightRunPanel latest={selectedRun} running={running} runError={runError} onRun={() => void runPreflight()} />
+      </div>
       {freshness ? (
-        <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 6 }}>
+        <article id="preflight-freshness" style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 6 }}>
           <strong>Preflight freshness</strong>
           <small>Status: {freshness.status}</small>
           <small>Stale: {freshness.stale ? "yes" : "no"}</small>
@@ -192,6 +292,20 @@ export function SystemOperationsScreen({ surface }: { surface: "admin" | "operat
       <PreflightHistoryTable rows={history} selectedRunId={selectedRun?.runId ?? null} onSelectRun={(runId) => void selectRun(runId)} />
       <PreflightChecklistResults run={selectedRun} />
       <PreflightEvidenceTimeline run={selectedRun} />
+      <div id="runtime-timeline">
+        <RuntimeTimelinePanel
+          events={timelineRows}
+          newItemIds={timelineNewItemIds}
+          loading={timelineLoading}
+          error={timelineError}
+          pollingLabel={`15s${livePolling.paused ? " (paused)" : ""}`}
+          filter={timelineFilter}
+          onClearFilter={() => setTimelineFilter(null)}
+        />
+      </div>
+      <small style={{ color: "#6b7280" }}>
+        Stage B note: SSE/WebSocket timeline streaming is intentionally deferred; Step 81 uses polling-first timeline updates.
+      </small>
     </section>
   );
 }

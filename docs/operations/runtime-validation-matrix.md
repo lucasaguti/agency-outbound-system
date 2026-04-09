@@ -138,6 +138,12 @@ Step 79 enforces final release policy: **no blocking failures**, complete eviden
 
 Step 80 failures are **blocking** for hidden-tab or route-exit polling leaks, unclear live-mode state, and missing failure backoff protections. Data-age metadata omissions are **non-blocking** but required for ops UX signoff.
 
+### Step 81 runtime UI timeline polling / reason-code traceability / deep links trust gates
+
+- `pnpm step81:runtime-ui-timeline-polling-reason-code-traceability-and-deep-links`
+
+Step 81 failures are **blocking** when reason codes lack proof paths, timeline polling duplicates/loses events, or deep links to system-operations evidence are broken. Timeline action disablement with explicit explanation is an acceptable temporary state.
+
 ## Step 71 harness commands
 
 - Single runtime test:
@@ -227,3 +233,7 @@ Step 80 failures are **blocking** for hidden-tab or route-exit polling leaks, un
 | `RUNTIME80-POLLING-002` | ui_live_polling_pause | Polling pauses when tab is hidden, route is exited, or live mode is Off | `pnpm step80:runtime-ui-live-polling-cadence-visibility-and-failure-backoff` | `apps/web-console/src/hooks/useSystemOpsLivePolling.ts`, `apps/web-console/src/lib/observability/polling-policy.ts` | Critical | Blocking |
 | `RUNTIME80-POLLING-003` | ui_live_polling_backoff | Repeated refresh failures apply backoff tiers (keep, 30s, 60s) and recover after success | `pnpm step80:runtime-ui-live-polling-cadence-visibility-and-failure-backoff` | `apps/web-console/src/hooks/useSystemOpsLivePolling.ts`, `apps/web-console/src/lib/observability/polling-policy.ts` | Critical | Blocking |
 | `RUNTIME80-POLLING-004` | ui_data_age_visibility | Header and panel metadata render last-updated plus data-age/stale semantics with manual refresh always available | `pnpm step80:runtime-ui-live-polling-cadence-visibility-and-failure-backoff` | `apps/web-console/src/lib/observability/data-age.ts`, `apps/web-console/src/features/system-operations/system-operations-screen.tsx` | Warning | Non-blocking / Required for signoff |
+| `RUNTIME81-TIMELINE-001` | timeline_polling | System-operations timeline polls incrementally with small limits, dedupe, and new-item highlighting without full-page reload | `pnpm step81:runtime-ui-timeline-polling-reason-code-traceability-and-deep-links` | `apps/web-console/src/lib/observability/timeline-polling.ts`, `apps/web-console/src/components/observability/runtime-timeline-panel.tsx` | Critical | Blocking |
+| `RUNTIME81-REASON-001` | reason_traceability | Every active reason code maps to at least one proof action (timeline filter, preflight link, panel anchor, or copy action) | `pnpm step81:runtime-ui-timeline-polling-reason-code-traceability-and-deep-links` | `apps/web-console/src/lib/observability/reason-code-routing.ts`, `apps/web-console/src/components/observability/reason-code-evidence-links.tsx` | Critical | Blocking |
+| `RUNTIME81-LINKS-001` | deep_links | Runtime evidence deep links and copy actions are present and RBAC-safe with disabled-state explanations for unavailable targets | `pnpm step81:runtime-ui-timeline-polling-reason-code-traceability-and-deep-links` | `apps/web-console/src/components/observability/reason-code-evidence-links.tsx`, `apps/web-console/src/features/system-operations/system-operations-screen.tsx` | Critical | Blocking |
+| `RUNTIME81-TIMELINE-002` | timeline_local_degradation | Timeline polling failures degrade locally and do not collapse health/preflight panels; Stage B SSE/WebSocket is explicitly deferred | `pnpm step81:runtime-ui-timeline-polling-reason-code-traceability-and-deep-links` | `apps/web-console/src/components/observability/runtime-timeline-panel.tsx`, `apps/web-console/src/features/system-operations/system-operations-screen.tsx` | Warning | Non-blocking / Required for signoff |
