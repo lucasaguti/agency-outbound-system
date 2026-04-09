@@ -9,6 +9,7 @@ import type {
 import { EventSource, Prisma, prisma } from "@repo/db";
 import { OutboundCompositionLlmError } from "./composition-provider";
 import { CompositionArtifactService } from "./composition-artifact.service";
+import { OutboundCompositionApprovalPolicyService } from "./outbound-composition-approval-policy.service";
 import { buildPromptSnapshotHash } from "./pre-execution-prompt-snapshot";
 import { CompositionSafeguardService } from "./composition-safeguard.service";
 import { DeterministicTemplateComposer } from "./deterministic-template-composer.service";
@@ -63,6 +64,7 @@ export class CandidateCompositionService {
 
   constructor(
     private readonly artifactService: CompositionArtifactService,
+    private readonly approvalPolicyService: OutboundCompositionApprovalPolicyService,
     private readonly deterministicComposer: DeterministicTemplateComposer,
     private readonly llmComposer: LlmOutboundComposer,
     private readonly safeguardService: CompositionSafeguardService,
@@ -78,14 +80,19 @@ export class CandidateCompositionService {
   }) {
     const selectedMode = this.chooseCompositionMode(input.envelope);
     const factsHash = this.computeFactsHash(input.envelope);
-    const preExecution = this.resolvePreExecutionDecision(selectedMode, input.envelope);
     const promptBundle = this.promptBuilder.build({ mode: selectedMode, envelope: input.envelope });
     const promptSnapshot = buildPromptSnapshotHash({
       mode: selectedMode,
       envelope: input.envelope,
-      promptBundle,
-      approvalRequired: preExecution.approvalRequired,
-      riskTriggerFlags: preExecution.riskTriggerFlags
+      promptBundle
+    });
+    const preExecution = await this.approvalPolicyService.evaluate({
+      campaignId: input.campaignId,
+      mode: selectedMode,
+      envelope: input.envelope,
+      promptSnapshotHash: promptSnapshot.promptSnapshotHash,
+      promptVersion: promptBundle.promptVersion,
+      schemaVersion: input.envelope.systemContext.schemaVersion
     });
 
     await this.writeCompositionEvent(input.sequenceEnrollmentId, "run_created", {
@@ -94,6 +101,9 @@ export class CandidateCompositionService {
       factsHash,
       approvalRequired: preExecution.approvalRequired,
       riskTriggerFlags: preExecution.riskTriggerFlags,
+      decisionSource: preExecution.decisionSource,
+      decisionComputedAt: preExecution.computedAt,
+      decisionDetails: preExecution.details,
       promptSnapshotHash: promptSnapshot.promptSnapshotHash
     });
     await this.writeCompositionEvent(input.sequenceEnrollmentId, "context_resolved", {
@@ -338,29 +348,6 @@ export class CandidateCompositionService {
       riskTriggerFlags: input.riskTriggerFlags,
       preExecutionStatus: "EXECUTED"
     });
-  }
-
-  private resolvePreExecutionDecision(
-    mode: OutboundCompositionMode,
-    envelope: CompositionContextEnvelope
-  ): { approvalRequired: boolean; riskTriggerFlags: string[] } {
-    const riskTriggerFlags: string[] = [];
-
-    if (mode !== "DETERMINISTIC_TEMPLATE") {
-      riskTriggerFlags.push("llm_provider_handoff");
-    }
-    if (envelope.safetyContext.reviewRequiredOnFailure) {
-      riskTriggerFlags.push("review_required_on_failure");
-    }
-    if (envelope.candidateContext.personalizationRichness === "R3_PREMIUM") {
-      riskTriggerFlags.push("high_personalization_risk");
-    }
-
-    return {
-      // Step 84 foundation: keep current auto-compose behavior unchanged.
-      approvalRequired: false,
-      riskTriggerFlags
-    };
   }
 
   private toFallbackReasonCode(error: unknown): string {

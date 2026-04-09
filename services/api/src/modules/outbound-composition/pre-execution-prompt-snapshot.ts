@@ -39,8 +39,6 @@ export function buildCanonicalPromptSnapshot(input: {
   mode: OutboundCompositionMode;
   envelope: CompositionContextEnvelope;
   promptBundle: OutboundCompositionPromptBundle;
-  riskTriggerFlags: string[];
-  approvalRequired: boolean;
 }): JsonLike {
   return normalize({
     metadata: {
@@ -73,9 +71,8 @@ export function buildCanonicalPromptSnapshot(input: {
       schemaVersion: input.envelope.systemContext.schemaVersion,
       schemaName: input.promptBundle.schemaName
     },
-    preExecution: {
-      riskTriggerFlags: input.riskTriggerFlags,
-      approvalRequired: input.approvalRequired
+    preExecutionPolicy: {
+      decisionContract: "step85.v1"
     }
   });
 }
@@ -84,8 +81,6 @@ export function buildPromptSnapshotHash(input: {
   mode: OutboundCompositionMode;
   envelope: CompositionContextEnvelope;
   promptBundle: OutboundCompositionPromptBundle;
-  riskTriggerFlags: string[];
-  approvalRequired: boolean;
 }): { promptSnapshotHash: string; canonicalJson: string } {
   const canonical = buildCanonicalPromptSnapshot(input);
   const canonicalJson = JSON.stringify(canonical);

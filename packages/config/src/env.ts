@@ -75,6 +75,9 @@ export const appEnvSchema = z.object({
 
     OUTBOUND_COMPOSITION_INTERNAL_TOKEN: z.string().min(1),
     OUTBOUND_COMPOSITION_QUEUE_ENABLED: booleanFromString.default(false),
+    OUTBOUND_COMPOSITION_PREAPPROVAL_GUARDRAIL_FAILURE_THRESHOLD: z.coerce.number().int().min(1).max(100).default(3),
+    OUTBOUND_COMPOSITION_PREAPPROVAL_VALIDATION_FAILURE_THRESHOLD: z.coerce.number().int().min(1).max(100).default(3),
+    OUTBOUND_COMPOSITION_PREAPPROVAL_LOOKBACK_HOURS: z.coerce.number().int().min(1).max(24 * 30).default(24),
 
     WEEKLY_REPORT_INTERNAL_TOKEN: z.string().min(1),
     WEEKLY_REPORT_STALE_THRESHOLD_HOURS: z.coerce.number().int().min(24).max(24 * 30).default(196),
