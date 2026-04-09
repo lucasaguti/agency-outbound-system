@@ -24,6 +24,14 @@ function asBoolean(value: unknown, fallback = false): boolean {
   return typeof value === "boolean" ? value : fallback;
 }
 
+function preExecutionLabel(value: unknown): string {
+  const status = asString(value, "DRAFT_PROMPT");
+  if (status === "APPROVED_FOR_EXECUTION") return "approved";
+  if (status === "REJECTED_PRE_EXECUTION") return "rejected";
+  if (status === "EXECUTED") return "executed";
+  return "draft";
+}
+
 function isoOrDash(value: unknown): string {
   const text = asString(value);
   return text || "—";
@@ -224,6 +232,7 @@ export function CompositionWorkbenchScreen({
               <tr>
                 <th style={{ textAlign: "left", padding: 8 }}>Run</th>
                 <th style={{ textAlign: "left", padding: 8 }}>Status</th>
+                <th style={{ textAlign: "left", padding: 8 }}>Pre-execution</th>
                 <th style={{ textAlign: "left", padding: 8 }}>Mode</th>
                 <th style={{ textAlign: "left", padding: 8 }}>Provider</th>
                 <th style={{ textAlign: "left", padding: 8 }}>Fallback</th>
@@ -240,6 +249,10 @@ export function CompositionWorkbenchScreen({
                   <tr key={asString(row.id, `composition-run-${index}`)} style={{ borderTop: "1px solid #f3f4f6" }}>
                     <td style={{ padding: 8 }}>{asString(row.id)}</td>
                     <td style={{ padding: 8 }}>{asString(row.status, "unknown")}</td>
+                    <td style={{ padding: 8 }}>
+                      {preExecutionLabel(row.preExecutionStatus)}
+                      {asBoolean(row.approvalRequired, false) ? " · approval-required" : ""}
+                    </td>
                     <td style={{ padding: 8 }}>{asString(row.compositionMode, "n/a")}</td>
                     <td style={{ padding: 8 }}>
                       {asString(row.providerName, "n/a")}/{asString(row.providerModel, "n/a")}
