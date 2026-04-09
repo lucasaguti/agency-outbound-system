@@ -16,6 +16,37 @@ function bool(value: unknown): boolean {
   return false;
 }
 
+function explainStatus(status: string | undefined): { whyYouSeeThis: string; whatChangesNext: string } {
+  if (status === "ok") {
+    return {
+      whyYouSeeThis: "All top-level health dimensions currently report healthy/current posture.",
+      whatChangesNext: "This changes when any dependency, runtime, queue, or operational guardrail degrades."
+    };
+  }
+  if (status === "warning") {
+    return {
+      whyYouSeeThis: "At least one health dimension reports warning severity and requires operator attention.",
+      whatChangesNext: "This clears when warning reason codes resolve or downgrade paths are acknowledged."
+    };
+  }
+  if (status === "degraded") {
+    return {
+      whyYouSeeThis: "One or more runtime dimensions are degraded and should be treated as active incidents.",
+      whatChangesNext: "This clears after affected dependencies/services recover and fresh telemetry confirms recovery."
+    };
+  }
+  if (status === "down") {
+    return {
+      whyYouSeeThis: "Critical runtime controls are down or policy-violating, so trust is reduced immediately.",
+      whatChangesNext: "This clears only after hard-failure reasons are removed and a fresh healthy snapshot is observed."
+    };
+  }
+  return {
+    whyYouSeeThis: "Health status is stale-unavailable or unknown, so telemetry trust cannot be assumed.",
+    whatChangesNext: "A successful refresh with structured health payload restores trusted status semantics."
+  };
+}
+
 export function HealthStatusBadge({
   status,
   checks,
@@ -47,10 +78,17 @@ export function HealthStatusBadge({
     ? Object.entries(summary).filter(([, value]) => typeof value === "string")
     : [];
   const hasReasons = (reasonCodes?.length ?? 0) > 0;
+  const statusCopy = explainStatus(status);
 
   return (
     <div style={{ border: `1px solid ${border}`, background: bg, color: tone, borderRadius: 10, padding: compact ? 8 : 10 }}>
       <div style={{ fontWeight: 600 }}>Operational health: {status ?? "unknown"}</div>
+      {!compact ? (
+        <div style={{ marginTop: 6, display: "grid", gap: 2, fontSize: 12 }}>
+          <small>Why you see this: {statusCopy.whyYouSeeThis}</small>
+          <small>What changes next: {statusCopy.whatChangesNext}</small>
+        </div>
+      ) : null}
       {compact && hasReasons ? (
         <div style={{ marginTop: 6 }}>
           <button

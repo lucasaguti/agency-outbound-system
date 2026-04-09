@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ReasonCodeEvidenceLinks } from "@/components/observability/reason-code-evidence-links";
 import { RuntimeTimelinePanel, type RuntimeTimelineFilter } from "@/components/observability/runtime-timeline-panel";
+import { ActiveIncidentsPanel } from "@/components/observability/active-incidents-panel";
+import { SystemOpsSummaryCards } from "@/components/observability/system-ops-summary-cards";
 import { SystemOpsLiveToolbar } from "@/components/observability/system-ops-live-toolbar";
 import { DependencyStatusCards } from "@/components/system-operations/dependency-status-cards";
 import { PreflightChecklistResults } from "@/components/system-operations/preflight-checklist-results";
@@ -35,6 +37,7 @@ export function SystemOperationsScreen({ surface }: { surface: "admin" | "operat
   const observabilityApi = useMemo(() => createObservabilityApi(api), [api]);
 
   const [health, setHealth] = useState<SystemHealthSnapshot | null>(null);
+  const [previousHealth, setPreviousHealth] = useState<SystemHealthSnapshot | null>(null);
   const [history, setHistory] = useState<PreflightRunHistoryRecord[]>([]);
   const [selectedRun, setSelectedRun] = useState<PreflightRunDetail | null>(null);
   const [freshness, setFreshness] = useState<PreflightFreshness | null>(null);
@@ -63,6 +66,7 @@ export function SystemOperationsScreen({ surface }: { surface: "admin" | "operat
 
       const freshnessResult = await systemApi.getPreflightFreshness();
 
+      setPreviousHealth((current) => current ?? healthSnapshot);
       setHealth(healthSnapshot);
       setHistory(preflightHistory);
       setSelectedRun(latest);
@@ -228,6 +232,18 @@ export function SystemOperationsScreen({ surface }: { surface: "admin" | "operat
         <small>Consecutive refresh failures: {livePolling.consecutiveFailures}</small>
         <small>Timeline data age: {timelineMeta.ageLabel}</small>
       </article>
+
+      <ActiveIncidentsPanel
+        health={health}
+        latestPreflight={selectedRun}
+        onOpenTimelineFilter={(filter) => {
+          setTimelineFilter(filter);
+          onOpenRelatedPanel("#runtime-timeline");
+        }}
+        onOpenRelatedPanel={onOpenRelatedPanel}
+      />
+
+      <SystemOpsSummaryCards health={health} previousHealth={previousHealth} dataAgeState={pollingMeta.state} />
 
       {error ? (
         <div style={{ border: "1px solid #fecaca", borderRadius: 10, padding: 10, background: "#fef2f2", color: "#991b1b" }}>

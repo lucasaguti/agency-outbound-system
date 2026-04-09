@@ -12,6 +12,14 @@ export type RuntimeHealthRecord = {
   staleAfterMs: number;
 };
 
+export type OperationalReason = {
+  code: string;
+  area: "dependencies" | "runtime" | "queues" | "operational" | string;
+  severity: "ok" | "warning" | "degraded" | "down" | string;
+  summary: string;
+  suggestedAction: string;
+};
+
 export type SystemHealthSnapshot = {
   status: "ok" | "warning" | "degraded" | "down";
   service: string;
@@ -23,6 +31,7 @@ export type SystemHealthSnapshot = {
     operational: "ok" | "warning" | "degraded" | "down";
   };
   reasonCodes?: string[];
+  reasons?: OperationalReason[];
   operational?: {
     status: "ok" | "warning" | "degraded" | "down";
     llmModePolicy?: {
@@ -53,6 +62,23 @@ export type SystemHealthSnapshot = {
     liveRequired: boolean;
   };
   dependencies: Record<string, { ok: boolean; observedAt: string; details?: string }>;
+  queues?: {
+    status: "ok" | "warning" | "degraded" | "down" | string;
+    llmAssistQueueDepth?: number;
+    llmRetryableBacklog?: number;
+    weeklyReportQueueDepth?: number;
+    oldestWeeklyReportJobAgeMs?: number | null;
+    oldestWeeklyReportJobAgeState?: "none" | "active" | "stale" | "unavailable" | string;
+    stuckQueueWarnings?: string[];
+  };
+  preflightFreshness?: {
+    status: "ok" | "warn" | string;
+    stale: boolean;
+    thresholdHours: number;
+    latestCompletedAt: string | null;
+    latestRunId: string | null;
+    details: string;
+  };
   runtimes: Record<RuntimeService, RuntimeHealthRecord>;
   weeklyReports?: {
     status: "ok" | "degraded";
@@ -61,6 +87,7 @@ export type SystemHealthSnapshot = {
     active: number;
     delayed: number;
     oldestUnprocessedAgeMs: number | null;
+    oldestUnprocessedAgeState?: "none" | "active" | "stale" | "unavailable" | string;
     lastScheduledSuccessAt: string | null;
     lastScheduledFailureAt: string | null;
     mostRecentFailureSummary: string | null;
