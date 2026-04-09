@@ -87,6 +87,19 @@ class OverrideRunDto {
   bodyRendered?: string;
 }
 
+class PreExecutionActionDto {
+  @IsString()
+  approvalReason!: string;
+
+  @IsString()
+  currentPromptSnapshotHash!: string;
+}
+
+class ExecuteApprovedDto {
+  @IsString()
+  currentPromptSnapshotHash!: string;
+}
+
 @TenantScoped()
 @PrincipalTypes("operator")
 @Controller("outbound-composition")
@@ -157,6 +170,62 @@ export class OutboundCompositionController {
       runId,
       context,
       Number.isFinite(parsedLimit) ? parsedLimit : undefined
+    );
+  }
+
+  @Post("runs/:runId/preview-prompt")
+  @Roles("ADMIN", "OPERATOR")
+  previewPromptRun(@Param("runId") runId: string, @RequestContext() context: TenantRequestContext) {
+    return this.outboundCompositionService.previewPromptRun(runId, context);
+  }
+
+  @Post("runs/:runId/approve-pre-execution")
+  @Roles("ADMIN")
+  approvePreExecutionRun(
+    @Param("runId") runId: string,
+    @Body() body: PreExecutionActionDto,
+    @RequestContext() context: TenantRequestContext
+  ) {
+    return this.outboundCompositionService.approvePreExecutionRun(
+      {
+        runId,
+        approvalReason: body.approvalReason,
+        currentPromptSnapshotHash: body.currentPromptSnapshotHash
+      },
+      context
+    );
+  }
+
+  @Post("runs/:runId/reject-pre-execution")
+  @Roles("ADMIN")
+  rejectPreExecutionRun(
+    @Param("runId") runId: string,
+    @Body() body: PreExecutionActionDto,
+    @RequestContext() context: TenantRequestContext
+  ) {
+    return this.outboundCompositionService.rejectPreExecutionRun(
+      {
+        runId,
+        approvalReason: body.approvalReason,
+        currentPromptSnapshotHash: body.currentPromptSnapshotHash
+      },
+      context
+    );
+  }
+
+  @Post("runs/:runId/execute-approved")
+  @Roles("ADMIN")
+  executeApprovedRun(
+    @Param("runId") runId: string,
+    @Body() body: ExecuteApprovedDto,
+    @RequestContext() context: TenantRequestContext
+  ) {
+    return this.outboundCompositionService.executeApprovedRun(
+      {
+        runId,
+        currentPromptSnapshotHash: body.currentPromptSnapshotHash
+      },
+      context
     );
   }
 

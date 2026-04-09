@@ -33,6 +33,29 @@ export function createCompositionApi(request: ApiRequest) {
     getRun(runId: string) {
       return request<CompositionRunRecord>(`/outbound-composition/runs/${runId}`);
     },
+    previewPrompt(runId: string) {
+      return request<CompositionRunRecord>(`/outbound-composition/runs/${runId}/preview-prompt`, {
+        method: "POST"
+      });
+    },
+    approvePreExecution(runId: string, input: { approvalReason: string; currentPromptSnapshotHash: string }) {
+      return request<CompositionRunRecord>(`/outbound-composition/runs/${runId}/approve-pre-execution`, {
+        method: "POST",
+        body: input
+      });
+    },
+    rejectPreExecution(runId: string, input: { approvalReason: string; currentPromptSnapshotHash: string }) {
+      return request<CompositionRunRecord>(`/outbound-composition/runs/${runId}/reject-pre-execution`, {
+        method: "POST",
+        body: input
+      });
+    },
+    executeApproved(runId: string, input: { currentPromptSnapshotHash: string }) {
+      return request<CompositionRunRecord>(`/outbound-composition/runs/${runId}/execute-approved`, {
+        method: "POST",
+        body: input
+      });
+    },
     getRunHistory(runId: string, input?: { limit?: number }) {
       const query = new URLSearchParams();
       if (typeof input?.limit === "number") query.set("limit", String(input.limit));

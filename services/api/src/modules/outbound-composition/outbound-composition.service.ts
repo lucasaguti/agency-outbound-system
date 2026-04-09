@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { EventSource, Prisma, prisma } from "@repo/db";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { CandidateCompositionService } from "./candidate-composition.service";
@@ -187,6 +187,180 @@ export class OutboundCompositionService {
     return this.artifactService.markRunExecuted(input);
   }
 
+  async previewPromptRun(runId: string, context: TenantRequestContext) {
+    const run = await this.artifactService.getRun(runId);
+    this.assertClientReadable(run.campaign.clientId, context);
+
+    const envelope = await this.contextResolver.resolveEnrollmentStepContext(run.sequenceEnrollmentId, run.stepNumber);
+
+    await this.writePreExecutionEvent({
+      run,
+      eventType: "outbound_composition.prompt_draft_created",
+      context,
+      payload: {
+        action: "preview_prompt",
+        source: "api",
+        resolvedContextSummary: {
+          sequenceEnrollmentId: run.sequenceEnrollmentId,
+          stepNumber: run.stepNumber,
+          resolutionSource: envelope.stepContext.resolutionSource,
+          selectedTemplateId: envelope.stepContext.selectedTemplateId,
+          sequencePresetId: envelope.stepContext.sequencePresetId,
+          contactId: envelope.candidateContext.contactId,
+          accountId: envelope.candidateContext.accountId,
+          personalizationRichness: envelope.candidateContext.personalizationRichness
+        }
+      }
+    });
+
+    return {
+      runId: run.id,
+      campaignId: run.campaignId,
+      sequenceEnrollmentId: run.sequenceEnrollmentId,
+      preExecutionStatus: run.preExecutionStatus,
+      approvalRequired: run.approvalRequired,
+      riskTriggerFlags: Array.isArray(run.riskTriggerFlags) ? run.riskTriggerFlags.map((entry) => String(entry)) : [],
+      promptSnapshotHash: run.promptSnapshotHash,
+      promptMetadata: {
+        promptVersion: run.promptVersion,
+        schemaVersion: run.schemaVersion,
+        compositionMode: run.compositionMode,
+        providerName: run.providerName,
+        providerModel: run.providerModel
+      },
+      resolvedContextSummary: {
+        campaignId: envelope.campaignContext.campaignId,
+        clientId: run.campaign.clientId,
+        offerProfileId: envelope.campaignContext.offerProfileId,
+        clientProfileId: envelope.campaignContext.clientProfileId,
+        selectedTemplateId: envelope.stepContext.selectedTemplateId,
+        resolutionSource: envelope.stepContext.resolutionSource,
+        personalizationRichness: envelope.candidateContext.personalizationRichness,
+        contactId: envelope.candidateContext.contactId,
+        accountId: envelope.candidateContext.accountId
+      },
+      constraints: envelope.safetyContext,
+      timelineHint: {
+        entityType: "outbound_composition",
+        entityId: run.sequenceEnrollmentId
+      }
+    };
+  }
+
+  async approvePreExecutionRun(
+    input: { runId: string; approvalReason: string; currentPromptSnapshotHash: string },
+    context: TenantRequestContext
+  ) {
+    this.assertAdminWriteAccess(context);
+    const run = await this.artifactService.getRun(input.runId);
+    this.assertClientReadable(run.campaign.clientId, context);
+
+    const approvalReason = this.assertReason(input.approvalReason, "approval_reason_required");
+    const currentPromptSnapshotHash = this.assertReason(
+      input.currentPromptSnapshotHash,
+      "prompt_snapshot_hash_required"
+    );
+
+    try {
+      const updatedRun = await this.artifactService.markRunApprovedForExecution({
+        runId: input.runId,
+        approvedBy: this.resolveActor(context),
+        approvalReason,
+        currentPromptSnapshotHash
+      });
+
+      await this.writePreExecutionEvent({
+        run: updatedRun,
+        eventType: "outbound_composition.prompt_pre_execution_approved",
+        context,
+        payload: {
+          action: "approve_pre_execution",
+          source: "api"
+        }
+      });
+
+      return updatedRun;
+    } catch (error) {
+      throw this.toPreExecutionError(error);
+    }
+  }
+
+  async rejectPreExecutionRun(
+    input: { runId: string; approvalReason: string; currentPromptSnapshotHash: string },
+    context: TenantRequestContext
+  ) {
+    this.assertAdminWriteAccess(context);
+    const run = await this.artifactService.getRun(input.runId);
+    this.assertClientReadable(run.campaign.clientId, context);
+
+    const approvalReason = this.assertReason(input.approvalReason, "rejection_reason_required");
+    const currentPromptSnapshotHash = this.assertReason(
+      input.currentPromptSnapshotHash,
+      "prompt_snapshot_hash_required"
+    );
+
+    try {
+      const updatedRun = await this.artifactService.markRunRejectedPreExecution({
+        runId: input.runId,
+        rejectedBy: this.resolveActor(context),
+        approvalReason,
+        currentPromptSnapshotHash
+      });
+
+      await this.writePreExecutionEvent({
+        run: updatedRun,
+        eventType: "outbound_composition.prompt_pre_execution_rejected",
+        context,
+        payload: {
+          action: "reject_pre_execution",
+          source: "api"
+        }
+      });
+
+      return updatedRun;
+    } catch (error) {
+      throw this.toPreExecutionError(error);
+    }
+  }
+
+  async executeApprovedRun(
+    input: { runId: string; currentPromptSnapshotHash: string },
+    context: TenantRequestContext
+  ) {
+    this.assertAdminWriteAccess(context);
+    const run = await this.artifactService.getRun(input.runId);
+    this.assertClientReadable(run.campaign.clientId, context);
+
+    const currentPromptSnapshotHash = this.assertReason(
+      input.currentPromptSnapshotHash,
+      "prompt_snapshot_hash_required"
+    );
+
+    try {
+      const updatedRun = await this.artifactService.markRunExecuted({
+        runId: input.runId,
+        currentPromptSnapshotHash
+      });
+
+      await this.writePreExecutionEvent({
+        run: updatedRun,
+        eventType: "outbound_composition.execution_started",
+        context,
+        payload: {
+          action: "execute_approved",
+          source: "api"
+        }
+      });
+
+      return {
+        run: updatedRun,
+        executionStarted: true
+      };
+    } catch (error) {
+      throw this.toPreExecutionError(error);
+    }
+  }
+
   async retryRun(
     runId: string,
     input: { reason: string; forceRerun?: boolean; useLatestPromptVersion?: boolean; regenerateContext?: boolean },
@@ -358,6 +532,81 @@ export class OutboundCompositionService {
         } as unknown) as Prisma.InputJsonValue
       }
     });
+  }
+
+  private assertReason(value: string, code: string): string {
+    const normalized = String(value ?? "").trim();
+    if (!normalized) {
+      throw new BadRequestException(code);
+    }
+    return normalized;
+  }
+
+  private resolveActor(context: TenantRequestContext): string {
+    return String(context.principalEmail ?? context.principalId ?? context.operatorUserId ?? "unknown");
+  }
+
+  private async writePreExecutionEvent(input: {
+    run: {
+      id: string;
+      campaignId: string;
+      sequenceEnrollmentId: string;
+      promptVersion: string | null;
+      schemaVersion: string | null;
+      promptSnapshotHash: string | null;
+      riskTriggerFlags: unknown;
+      approvalRequired: boolean;
+      approvedBy: string | null;
+      approvalReason: string | null;
+    };
+    eventType: string;
+    context: TenantRequestContext;
+    payload: Record<string, unknown>;
+  }) {
+    await prisma.eventLedgerEntry.create({
+      data: {
+        entityType: "outbound_composition",
+        entityId: input.run.sequenceEnrollmentId,
+        eventType: input.eventType,
+        eventSource: EventSource.OPERATOR_ACTION,
+        normalizedPayload: ({
+          runId: input.run.id,
+          campaignId: input.run.campaignId,
+          approver: input.run.approvedBy,
+          approvalReason: input.run.approvalReason,
+          promptVersion: input.run.promptVersion,
+          schemaVersion: input.run.schemaVersion,
+          promptSnapshotHash: input.run.promptSnapshotHash,
+          riskTriggerFlags: Array.isArray(input.run.riskTriggerFlags)
+            ? input.run.riskTriggerFlags.map((entry) => String(entry))
+            : [],
+          approvalRequired: input.run.approvalRequired,
+          actor: this.resolveActor(input.context),
+          source: input.context.requestedFromSurface ?? "unknown",
+          transition: input.payload
+        } as unknown) as Prisma.InputJsonValue
+      }
+    });
+  }
+
+  private toPreExecutionError(error: unknown): Error {
+    if (!(error instanceof Error)) {
+      return new BadRequestException("pre_execution_transition_failed");
+    }
+
+    switch (error.message) {
+      case "approval_reason_required":
+      case "prompt_snapshot_hash_required":
+      case "rejection_reason_required":
+        return new BadRequestException(error.message);
+      case "approval_invalidated_prompt_hash_changed":
+      case "approval_required_before_execution":
+      case "rejected_run_cannot_execute":
+      case "rejected_run_cannot_be_approved_without_reset":
+        return new ConflictException(error.message);
+      default:
+        return error;
+    }
   }
 
 }
