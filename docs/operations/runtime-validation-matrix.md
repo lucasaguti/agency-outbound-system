@@ -132,6 +132,12 @@ Step 78 failures are **non-blocking for backend launch** but **blocking for oper
 
 Step 79 enforces final release policy: **no blocking failures**, complete evidence archive for all grouped runtime domains, and warning reason-code ownership/ETA metadata completeness (inline metadata preferred, fallback registry accepted).
 
+### Step 80 runtime UI live polling cadence / visibility / failure backoff trust gates
+
+- `pnpm step80:runtime-ui-live-polling-cadence-visibility-and-failure-backoff`
+
+Step 80 failures are **blocking** for hidden-tab or route-exit polling leaks, unclear live-mode state, and missing failure backoff protections. Data-age metadata omissions are **non-blocking** but required for ops UX signoff.
+
 ## Step 71 harness commands
 
 - Single runtime test:
@@ -217,3 +223,7 @@ Step 79 enforces final release policy: **no blocking failures**, complete eviden
 | `RUNTIME79-LOOP-001` | cross_component_loops | Cross-component grouped runtime loops execute (scheduler/worker/db, storage persistence, protected callbacks, send/webhook/safety, UI/API contract) with archived manifests | `pnpm step79:cross-component-runtime-validation` | `step79/cross-component-runtime-validation/bundle-manifest.json`, `step79/cross-component-runtime-validation/bundle-manifest.md` | Critical | Blocking |
 | `RUNTIME79-GONOGO-001` | go_no_go_policy | Final go/no-go summary blocks release on any blocking failures and emits machine-readable + operator-readable signoff artifacts | `pnpm step79:go-no-go-summary` | `step79/go-no-go-summary/go-no-go-summary.json`, `step79/go-no-go-summary/go-no-go-summary.md` | Critical | Blocking |
 | `RUNTIME79-GONOGO-002` | warning_metadata | Warning reason codes include owner + remediation ETA (inline metadata preferred, fallback registry accepted) | `pnpm step79:go-no-go-summary` | `step79/go-no-go-summary/go-no-go-summary.json`, `docs/operations/runtime-go-no-go-warning-owners.json` | Critical | Blocking |
+| `RUNTIME80-POLLING-001` | ui_live_polling | Adaptive polling cadence resolves to 10s or 30s based on preflight/runtime state with explicit mode controls | `pnpm step80:runtime-ui-live-polling-cadence-visibility-and-failure-backoff` | `apps/web-console/src/lib/observability/polling-policy.ts`, `apps/web-console/src/components/observability/system-ops-live-toolbar.tsx` | Critical | Blocking |
+| `RUNTIME80-POLLING-002` | ui_live_polling_pause | Polling pauses when tab is hidden, route is exited, or live mode is Off | `pnpm step80:runtime-ui-live-polling-cadence-visibility-and-failure-backoff` | `apps/web-console/src/hooks/useSystemOpsLivePolling.ts`, `apps/web-console/src/lib/observability/polling-policy.ts` | Critical | Blocking |
+| `RUNTIME80-POLLING-003` | ui_live_polling_backoff | Repeated refresh failures apply backoff tiers (keep, 30s, 60s) and recover after success | `pnpm step80:runtime-ui-live-polling-cadence-visibility-and-failure-backoff` | `apps/web-console/src/hooks/useSystemOpsLivePolling.ts`, `apps/web-console/src/lib/observability/polling-policy.ts` | Critical | Blocking |
+| `RUNTIME80-POLLING-004` | ui_data_age_visibility | Header and panel metadata render last-updated plus data-age/stale semantics with manual refresh always available | `pnpm step80:runtime-ui-live-polling-cadence-visibility-and-failure-backoff` | `apps/web-console/src/lib/observability/data-age.ts`, `apps/web-console/src/features/system-operations/system-operations-screen.tsx` | Warning | Non-blocking / Required for signoff |

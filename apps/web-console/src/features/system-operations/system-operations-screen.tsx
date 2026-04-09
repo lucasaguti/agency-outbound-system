@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { SystemOpsLiveToolbar } from "@/components/observability/system-ops-live-toolbar";
 import { DependencyStatusCards } from "@/components/system-operations/dependency-status-cards";
 import { PreflightChecklistResults } from "@/components/system-operations/preflight-checklist-results";
 import { PreflightEvidenceTimeline } from "@/components/system-operations/preflight-evidence-timeline";
 import { PreflightHistoryTable } from "@/components/system-operations/preflight-history-table";
 import { PreflightRunPanel } from "@/components/system-operations/preflight-run-panel";
 import { RuntimeStatusGrid } from "@/components/system-operations/runtime-status-grid";
+import { formatTime } from "@/components/system-operations/system-ops-shared";
 import {
   createSystemOperationsApi,
   type PreflightFreshness,
@@ -14,6 +16,8 @@ import {
   type PreflightRunHistoryRecord,
   type SystemHealthSnapshot
 } from "@/features/system-operations/api/system-operations-api";
+import { useSystemOpsLivePolling } from "@/hooks/useSystemOpsLivePolling";
+import { describeDataAge } from "@/lib/observability/data-age";
 import { useApi } from "@/providers/api-provider";
 
 export function SystemOperationsScreen({ surface }: { surface: "admin" | "operator" }) {
@@ -29,8 +33,10 @@ export function SystemOperationsScreen({ surface }: { surface: "admin" | "operat
   const [running, setRunning] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (options?: { silent?: boolean }) => {
+    if (!options?.silent) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const [healthSnapshot, preflightHistory, latest] = await Promise.all([
@@ -48,12 +54,30 @@ export function SystemOperationsScreen({ surface }: { surface: "admin" | "operat
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load system operations data");
     } finally {
-      setLoading(false);
+      if (!options?.silent) {
+        setLoading(false);
+      }
     }
   }, [systemApi]);
 
+  const livePolling = useSystemOpsLivePolling({
+    initialLiveMode: "auto",
+    state: {
+      healthStatus: health?.status ?? null,
+      latestPreflightStatus: selectedRun?.status ?? null
+    },
+    refresh: async () => {
+      await load({ silent: true });
+    }
+  });
+
+  const pollingMeta = describeDataAge({
+    timestamp: livePolling.lastSuccessAt,
+    expectedIntervalMs: livePolling.intervalMs
+  });
+
   useEffect(() => {
-    void load();
+    void load({ silent: false });
   }, [load]);
 
   const selectRun = useCallback(
@@ -93,10 +117,33 @@ export function SystemOperationsScreen({ surface }: { surface: "admin" | "operat
             Runtime health, preflight execution, recent run history, and evidence timeline.
           </p>
         </div>
-        <button type="button" onClick={() => void load()} disabled={loading || running}>
+        <button type="button" onClick={() => void livePolling.manualRefresh()} disabled={loading || running || livePolling.running}>
           {loading ? "Refreshing…" : "Refresh"}
         </button>
       </header>
+
+      <SystemOpsLiveToolbar
+        liveMode={livePolling.liveMode}
+        onLiveMode={livePolling.setLiveMode}
+        running={livePolling.running}
+        cadenceLabel={livePolling.cadenceLabel}
+        paused={livePolling.paused}
+        pauseReason={livePolling.pauseReason}
+        refreshState={livePolling.refreshState}
+        backoffTier={livePolling.backoffTier}
+        lastSuccessAt={livePolling.lastSuccessAt}
+        lastError={livePolling.lastError}
+        onManualRefresh={livePolling.manualRefresh}
+        policyReason={livePolling.policyReason}
+      />
+
+      <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 10, display: "grid", gap: 6 }}>
+        <strong>Refresh metadata</strong>
+        <small>Last successful update: {formatTime(livePolling.lastSuccessAt)}</small>
+        <small>Current data age: {pollingMeta.ageLabel}</small>
+        <small>Data age state: {pollingMeta.state}</small>
+        <small>Consecutive refresh failures: {livePolling.consecutiveFailures}</small>
+      </article>
 
       {error ? (
         <div style={{ border: "1px solid #fecaca", borderRadius: 10, padding: 10, background: "#fef2f2", color: "#991b1b" }}>
