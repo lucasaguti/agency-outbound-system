@@ -1,6 +1,9 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import {
   ReputationStatus,
+  SendingIdentityDnsCheckRunStatus,
+  SendingIdentityDnsRecordPurpose,
+  SendingIdentityDnsRecordStatus,
   SendingIdentityStatus,
   WarmupState,
   prisma
@@ -10,6 +13,14 @@ import { moduleScope } from "../../common/utils/module-scope.util";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { CreateSendingIdentityDto } from "./dto/create-sending-identity.dto";
+import {
+  type SendingIdentityDnsCheckRunRow,
+  type SendingIdentityDnsCheckRunsResponse,
+  type SendingIdentityDnsRecordRow,
+  type SendingIdentityDnsRecordsResponse,
+  type SendingIdentityDnsSummaryResponse
+} from "./dto/sending-identity-dns-response.dto";
+import { buildSendingIdentityDnsSummary } from "./sending-identity-dns-aggregation";
 
 @Injectable()
 export class SendingIdentitiesService {
@@ -32,6 +43,65 @@ export class SendingIdentitiesService {
       throw new NotFoundException("Sending identity not found");
     }
     return this.withComputed(identity);
+  }
+
+  async listDnsRecords(identityId: string): Promise<SendingIdentityDnsRecordsResponse> {
+    const identity = await this.assertIdentityExists(identityId);
+    const [records, checkRuns] = await Promise.all([
+      prisma.sendingIdentityDnsRecord.findMany({
+        where: { sendingIdentityId: identityId },
+        orderBy: [{ purpose: "asc" }, { host: "asc" }, { createdAt: "asc" }]
+      }),
+      prisma.sendingIdentityDnsCheckRun.findMany({
+        where: { sendingIdentityId: identityId },
+        orderBy: [{ startedAt: "desc" }],
+        take: 20
+      })
+    ]);
+
+    return {
+      identityId,
+      records: records.map((record) => this.toDnsRecordRow(record)),
+      summary: this.buildDnsSummary(identity, records, checkRuns)
+    };
+  }
+
+  async listDnsCheckRuns(identityId: string): Promise<SendingIdentityDnsCheckRunsResponse> {
+    const identity = await this.assertIdentityExists(identityId);
+    const [records, checkRuns] = await Promise.all([
+      prisma.sendingIdentityDnsRecord.findMany({
+        where: { sendingIdentityId: identityId },
+        orderBy: [{ purpose: "asc" }, { host: "asc" }, { createdAt: "asc" }]
+      }),
+      prisma.sendingIdentityDnsCheckRun.findMany({
+        where: { sendingIdentityId: identityId },
+        orderBy: [{ startedAt: "desc" }],
+        take: 50
+      })
+    ]);
+
+    return {
+      identityId,
+      runs: checkRuns.map((run) => this.toDnsCheckRunRow(run)),
+      summary: this.buildDnsSummary(identity, records, checkRuns)
+    };
+  }
+
+  async getDnsSummary(identityId: string): Promise<SendingIdentityDnsSummaryResponse> {
+    const identity = await this.assertIdentityExists(identityId);
+    const [records, checkRuns] = await Promise.all([
+      prisma.sendingIdentityDnsRecord.findMany({
+        where: { sendingIdentityId: identityId },
+        orderBy: [{ purpose: "asc" }, { host: "asc" }, { createdAt: "asc" }]
+      }),
+      prisma.sendingIdentityDnsCheckRun.findMany({
+        where: { sendingIdentityId: identityId },
+        orderBy: [{ startedAt: "desc" }],
+        take: 20
+      })
+    ]);
+
+    return this.buildDnsSummary(identity, records, checkRuns);
   }
 
   async createSendingIdentity(dto: CreateSendingIdentityDto, context: TenantRequestContext) {
@@ -223,6 +293,112 @@ export class SendingIdentitiesService {
       throw new NotFoundException("Sending identity not found");
     }
     return identity;
+  }
+
+  private toDnsRecordRow(
+    record: Awaited<ReturnType<typeof prisma.sendingIdentityDnsRecord.findFirstOrThrow>>
+  ): SendingIdentityDnsRecordRow {
+    return {
+      id: record.id,
+      sendingIdentityId: record.sendingIdentityId,
+      recordType: record.recordType,
+      purpose: record.purpose,
+      host: record.host,
+      expectedValue: record.expectedValue,
+      providerRecordId: record.providerRecordId,
+      status: record.status,
+      lastCheckedAt: record.lastCheckedAt?.toISOString() ?? null,
+      ttlSeconds: record.ttlSeconds,
+      evidence: record.evidence,
+      createdAt: record.createdAt.toISOString(),
+      updatedAt: record.updatedAt.toISOString()
+    };
+  }
+
+  private toDnsCheckRunRow(
+    run: Awaited<ReturnType<typeof prisma.sendingIdentityDnsCheckRun.findFirstOrThrow>>
+  ): SendingIdentityDnsCheckRunRow {
+    return {
+      id: run.id,
+      sendingIdentityId: run.sendingIdentityId,
+      runKey: run.runKey,
+      startedAt: run.startedAt.toISOString(),
+      finishedAt: run.finishedAt?.toISOString() ?? null,
+      status: run.status,
+      reasonCodes: run.reasonCodes,
+      resolverOutput: run.resolverOutput,
+      initiatedBy: run.initiatedBy,
+      createdAt: run.createdAt.toISOString(),
+      updatedAt: run.updatedAt.toISOString()
+    };
+  }
+
+  private buildDnsSummary(
+    identity: Awaited<ReturnType<typeof prisma.sendingIdentity.findUniqueOrThrow>>,
+    records: Awaited<ReturnType<typeof prisma.sendingIdentityDnsRecord.findMany>>,
+    checkRuns: Awaited<ReturnType<typeof prisma.sendingIdentityDnsCheckRun.findMany>>
+  ): SendingIdentityDnsSummaryResponse {
+    return buildSendingIdentityDnsSummary({
+      identity: {
+        status: identity.status,
+        spfStatus: identity.spfStatus,
+        dkimStatus: identity.dkimStatus,
+        dmarcStatus: identity.dmarcStatus,
+        warmupState: identity.warmupState,
+        reputationStatus: identity.reputationStatus
+      },
+      records,
+      checkRuns
+    });
+  }
+
+  async seedDefaultDnsRecords(identityId: string) {
+    const identity = await this.assertIdentityExists(identityId);
+
+    await prisma.sendingIdentityDnsRecord.createMany({
+      data: [
+        {
+          sendingIdentityId: identity.id,
+          recordType: "TXT",
+          purpose: SendingIdentityDnsRecordPurpose.SPF,
+          host: identity.domainName,
+          expectedValue: "v=spf1 include:sendgrid.net ~all",
+          status: identity.spfStatus ? SendingIdentityDnsRecordStatus.VERIFIED : SendingIdentityDnsRecordStatus.PENDING,
+          evidence: { seededFromLegacy: true, legacyField: "spfStatus" }
+        },
+        {
+          sendingIdentityId: identity.id,
+          recordType: "CNAME",
+          purpose: SendingIdentityDnsRecordPurpose.DKIM,
+          host: `s1._domainkey.${identity.domainName}`,
+          expectedValue: "pending-provider-target.example.invalid",
+          status: identity.dkimStatus ? SendingIdentityDnsRecordStatus.VERIFIED : SendingIdentityDnsRecordStatus.PENDING,
+          evidence: { seededFromLegacy: true, legacyField: "dkimStatus" }
+        },
+        {
+          sendingIdentityId: identity.id,
+          recordType: "TXT",
+          purpose: SendingIdentityDnsRecordPurpose.DMARC,
+          host: `_dmarc.${identity.domainName}`,
+          expectedValue: `v=DMARC1; p=none; rua=mailto:postmaster@${identity.domainName}`,
+          status: identity.dmarcStatus ? SendingIdentityDnsRecordStatus.VERIFIED : SendingIdentityDnsRecordStatus.PENDING,
+          evidence: { seededFromLegacy: true, legacyField: "dmarcStatus" }
+        }
+      ],
+      skipDuplicates: true
+    });
+
+    await prisma.sendingIdentityDnsCheckRun.create({
+      data: {
+        sendingIdentityId: identity.id,
+        status: SendingIdentityDnsCheckRunStatus.SUCCEEDED,
+        reasonCodes: ["DNS_LEGACY_BACKFILL_SEEDED"],
+        initiatedBy: "step90-migration-compatible-seed",
+        resolverOutput: {
+          seededFromLegacy: true
+        }
+      }
+    });
   }
 
   private async writeIdentityEvent(

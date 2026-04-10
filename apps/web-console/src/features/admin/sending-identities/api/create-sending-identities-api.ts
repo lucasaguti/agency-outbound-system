@@ -2,6 +2,10 @@ import type { ApiRequest } from "@/lib/api-client";
 
 export type SendingIdentityRecord = Record<string, unknown>;
 
+export type SendingIdentityDnsRecord = Record<string, unknown>;
+export type SendingIdentityDnsCheckRun = Record<string, unknown>;
+export type SendingIdentityDnsSummary = Record<string, unknown>;
+
 export type SendingIdentityMutationInput = {
   clientId: string;
   domainType: "SENDING_SUBDOMAIN" | "REPLY_PARSE_SUBDOMAIN";
@@ -85,6 +89,19 @@ export function createSendingIdentitiesApi(request: ApiRequest) {
         method: "POST",
         body: input
       });
+    },
+    getDnsRecords(identityId: string) {
+      return request<{ identityId: string; records: SendingIdentityDnsRecord[]; summary: SendingIdentityDnsSummary }>(
+        `/sending-identities/${identityId}/dns/records`
+      );
+    },
+    getDnsCheckRuns(identityId: string) {
+      return request<{ identityId: string; runs: SendingIdentityDnsCheckRun[]; summary: SendingIdentityDnsSummary }>(
+        `/sending-identities/${identityId}/dns/check-runs`
+      );
+    },
+    getDnsSummary(identityId: string) {
+      return request<SendingIdentityDnsSummary>(`/sending-identities/${identityId}/dns/summary`);
     }
   };
 }

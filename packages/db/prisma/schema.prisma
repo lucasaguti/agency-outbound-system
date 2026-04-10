@@ -79,6 +79,39 @@ enum ReputationStatus {
   CRITICAL
 }
 
+enum SendingIdentityDnsRecordType {
+  TXT
+  CNAME
+  MX
+  A
+  AAAA
+}
+
+enum SendingIdentityDnsRecordPurpose {
+  SPF
+  DKIM
+  DMARC
+  RETURN_PATH
+  CUSTOM
+}
+
+enum SendingIdentityDnsRecordStatus {
+  PENDING
+  PROVISIONED
+  VERIFIED
+  FAILED
+  STALE
+  MANUAL_REQUIRED
+}
+
+enum SendingIdentityDnsCheckRunStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  PARTIAL
+}
+
 enum OfferStatus {
   DRAFT
   APPROVED
@@ -812,9 +845,54 @@ model SendingIdentity {
   client                     Client                   @relation(fields: [clientId], references: [id], onDelete: Cascade)
   sequenceEnrollments        SequenceEnrollment[]
   messages                   Message[]
+  dnsRecords                 SendingIdentityDnsRecord[]
+  dnsCheckRuns               SendingIdentityDnsCheckRun[]
 
   @@unique([clientId, fromEmail])
   @@index([clientId, status])
+}
+
+model SendingIdentityDnsRecord {
+  id                String                        @id @default(cuid())
+  sendingIdentityId String
+  recordType        SendingIdentityDnsRecordType
+  purpose           SendingIdentityDnsRecordPurpose
+  host              String
+  expectedValue     String
+  providerRecordId  String?
+  status            SendingIdentityDnsRecordStatus @default(PENDING)
+  lastCheckedAt     DateTime?
+  ttlSeconds        Int?
+  evidence          Json?
+  createdAt         DateTime                      @default(now())
+  updatedAt         DateTime                      @updatedAt
+
+  sendingIdentity   SendingIdentity               @relation(fields: [sendingIdentityId], references: [id], onDelete: Cascade)
+
+  @@unique([sendingIdentityId, purpose, host])
+  @@index([sendingIdentityId, status])
+  @@index([sendingIdentityId, purpose])
+  @@index([sendingIdentityId, lastCheckedAt])
+}
+
+model SendingIdentityDnsCheckRun {
+  id                String                        @id @default(cuid())
+  sendingIdentityId String
+  runKey            String?
+  startedAt         DateTime                      @default(now())
+  finishedAt        DateTime?
+  status            SendingIdentityDnsCheckRunStatus @default(QUEUED)
+  reasonCodes       String[]                      @default([])
+  resolverOutput    Json?
+  initiatedBy       String?
+  createdAt         DateTime                      @default(now())
+  updatedAt         DateTime                      @updatedAt
+
+  sendingIdentity   SendingIdentity               @relation(fields: [sendingIdentityId], references: [id], onDelete: Cascade)
+
+  @@index([sendingIdentityId, startedAt])
+  @@index([sendingIdentityId, status])
+  @@index([runKey])
 }
 
 model Campaign {

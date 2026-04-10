@@ -22,6 +22,21 @@ export class SendingIdentitiesController {
     return this.sendingIdentitiesService.getSendingIdentity(identityId);
   }
 
+  @Get(":identityId/dns/records")
+  getDnsRecords(@Param("identityId") identityId: string) {
+    return this.sendingIdentitiesService.listDnsRecords(identityId);
+  }
+
+  @Get(":identityId/dns/check-runs")
+  getDnsCheckRuns(@Param("identityId") identityId: string) {
+    return this.sendingIdentitiesService.listDnsCheckRuns(identityId);
+  }
+
+  @Get(":identityId/dns/summary")
+  getDnsSummary(@Param("identityId") identityId: string) {
+    return this.sendingIdentitiesService.getDnsSummary(identityId);
+  }
+
   @Post()
   createSendingIdentity(
     @Body() dto: CreateSendingIdentityDto,
