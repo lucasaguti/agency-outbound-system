@@ -51,6 +51,45 @@ export function SendingIdentitiesScreen() {
     }
   }
 
+  async function activateWithGate(identityId: string) {
+    if (mutatingId) return;
+    setMutatingId(identityId);
+    setError(null);
+    setNotice(null);
+    try {
+      const summary = (await identitiesApi.getDnsSummary(identityId)) as Record<string, unknown>;
+      const aggregate = asArray([summary.aggregate])[0] ?? (summary.aggregate as Record<string, unknown> | undefined) ?? {};
+      const activationGateMet = Boolean((aggregate as Record<string, unknown>).activationGateMet);
+      const reasonCodes = asArray(summary.reasonCodes).map((entry) => asString(entry, "")).filter(Boolean);
+
+      if (!activationGateMet) {
+        const proceed = window.confirm(
+          `Activation is blocked by DNS readiness gate.\n\nBlockers: ${reasonCodes.join(", ") || "SPF/DKIM/DMARC readiness incomplete"}\n\nChoose OK to proceed with break-glass override.`
+        );
+        if (!proceed) {
+          setError("Activation blocked by DNS gate. Open setup wizard to resolve blockers.");
+          return;
+        }
+        const reason = window.prompt("Break-glass override reason (required):");
+        if (!reason || !reason.trim()) {
+          setError("Break-glass activation cancelled: reason is required.");
+          return;
+        }
+        await identitiesApi.activate(identityId);
+        setNotice(`Identity ${identityId} activated with break-glass override. Reason captured: ${reason.trim()}`);
+      } else {
+        await identitiesApi.activate(identityId);
+        setNotice(`Identity ${identityId} activated.`);
+      }
+
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Lifecycle action failed");
+    } finally {
+      setMutatingId(null);
+    }
+  }
+
   return (
     <section style={{ display: "grid", gap: 12 }}>
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -139,11 +178,11 @@ export function SendingIdentitiesScreen() {
                     <td style={{ padding: 8 }}>
                       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                         <Link href={`/admin/sending-identities/${encodeURIComponent(id)}/edit`}>Edit</Link>
-                        <Link href={`/admin/sending-identities/${encodeURIComponent(id)}?panel=dns-setup`}>Set up DNS</Link>
+                        <Link href={`/admin/sending-identities/${encodeURIComponent(id)}/setup`}>Set up DNS</Link>
                         <button
                           type="button"
                           disabled={busy || Boolean(mutatingId)}
-                          onClick={() => void runAction(id, () => identitiesApi.activate(id), `Identity ${id} activated.`)}
+                          onClick={() => void activateWithGate(id)}
                         >
                           {busy ? "Working…" : "Activate"}
                         </button>

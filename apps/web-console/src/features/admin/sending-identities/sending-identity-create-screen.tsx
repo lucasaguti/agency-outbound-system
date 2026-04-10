@@ -26,7 +26,7 @@ export function SendingIdentityCreateScreen() {
       setNotice(`Sending identity created: ${String(created.id ?? "(unknown)")}`);
       const id = typeof created.id === "string" ? created.id : "";
       if (id) {
-        router.push(`/admin/sending-identities/${encodeURIComponent(id)}`);
+        router.push(`/admin/sending-identities/${encodeURIComponent(id)}/setup`);
       } else {
         router.push("/admin/sending-identities");
       }
