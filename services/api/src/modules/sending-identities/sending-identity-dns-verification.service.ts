@@ -3,12 +3,12 @@ import { Injectable, NotFoundException } from "@nestjs/common";
 import {
   Prisma,
   SendingIdentityDnsCheckRunStatus,
+  SendingIdentityDnsProviderMode,
   SendingIdentityDnsRecordPurpose,
   SendingIdentityDnsRecordStatus,
   prisma
 } from "@repo/db";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
-import { moduleScope } from "../../common/utils/module-scope.util";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
 
 type VerifyOptions = {
@@ -65,6 +65,41 @@ export class SendingIdentityDnsVerificationService {
           correlationId,
           force,
           recordCount: records.length
+        }
+      }
+    });
+
+    const providerMode = this.resolveProviderMode(identity.provider);
+    await this.eventLedgerService.writeNormalizedEvent({
+      entityType: "sending_identity_dns",
+      entityId: identity.id,
+      eventType: "sending_identity.dns_verify_started",
+      eventSource: source === "manual" ? "OPERATOR_ACTION" : "SYSTEM_RULE",
+      normalizedPayload: {
+        context,
+        payload: {
+          sendingIdentityId: identity.id,
+          clientId: identity.clientId,
+          providerMode,
+          checkRunId: run.id,
+          idempotencyKey,
+          correlationId,
+          reasonCodes: [],
+          evidenceRefs: [run.id],
+          source,
+          actor: {
+            principalId: context.principalId ?? null,
+            principalType: context.principalType ?? null,
+            role: context.role ?? null,
+            requestedFromSurface: context.requestedFromSurface ?? "unknown"
+          },
+          affectedRecords: records.map((record) => ({
+            id: record.id,
+            purpose: record.purpose,
+            recordType: record.recordType,
+            host: record.host,
+            status: record.status
+          }))
         }
       }
     });
@@ -177,17 +212,36 @@ export class SendingIdentityDnsVerificationService {
     await this.eventLedgerService.writeNormalizedEvent({
       entityType: "sending_identity_dns",
       entityId: identity.id,
-      eventType: moduleScope("sending-identities", "dns_verification_completed"),
-      eventSource: "SYSTEM_RULE",
+      eventType:
+        updatedRun.status === SendingIdentityDnsCheckRunStatus.SUCCEEDED
+          ? "sending_identity.dns_verified"
+          : "sending_identity.dns_verify_failed",
+      eventSource: source === "manual" ? "OPERATOR_ACTION" : "SYSTEM_RULE",
       normalizedPayload: {
         context,
         payload: {
+          sendingIdentityId: identity.id,
+          clientId: identity.clientId,
+          providerMode,
           checkRunId: updatedRun.id,
           status: updatedRun.status,
           idempotencyKey,
           correlationId,
           reasonCodes: updatedRun.reasonCodes,
-          source
+          evidenceRefs: [updatedRun.id],
+          source,
+          actor: {
+            principalId: context.principalId ?? null,
+            principalType: context.principalType ?? null,
+            role: context.role ?? null,
+            requestedFromSurface: context.requestedFromSurface ?? "unknown"
+          },
+          affectedRecords: outputs.map((entry) => ({
+            recordId: entry.recordId,
+            host: entry.host,
+            status: entry.status,
+            reasonCodes: entry.reasonCodes
+          }))
         }
       }
     });
@@ -257,6 +311,13 @@ export class SendingIdentityDnsVerificationService {
         ttlSeconds: null
       };
     }
+  }
+
+  private resolveProviderMode(providerRaw: string): SendingIdentityDnsProviderMode {
+    const value = String(providerRaw || "").trim().toLowerCase();
+    if (value.includes("cloudflare")) return SendingIdentityDnsProviderMode.CLOUDFLARE;
+    if (value.includes("route53") || value.includes("aws")) return SendingIdentityDnsProviderMode.ROUTE53;
+    return SendingIdentityDnsProviderMode.MANUAL;
   }
 }
 

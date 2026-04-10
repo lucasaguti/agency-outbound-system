@@ -104,6 +104,17 @@ type WeeklyReportHealthSnapshot = {
   observedAt: string;
 };
 
+type SendingIdentityDnsHealthSnapshot = {
+  status: "ok" | "degraded";
+  reasonCodes: string[];
+  failedVerificationCount: number;
+  staleVerificationCount: number;
+  authMisconfiguredCount: number;
+  activationBlockedCount: number;
+  repeatedProvisioningFailureCount: number;
+  observedAt: string;
+};
+
 type LlmPreflightEnvShape = ReturnType<typeof loadAppEnv> & {
   LLM_MODE: "mock" | "live" | "disabled";
   LLM_ENABLED: boolean;
@@ -378,6 +389,20 @@ export class SystemOperationsService {
         details: "health_collection_failed"
       }
     );
+    const sendingIdentityDns = await this.safeCollect(
+      "sending_identity_dns",
+      () => this.collectSendingIdentityDnsHealth(),
+      {
+        status: "degraded",
+        reasonCodes: ["dns_health_collection_failed"],
+        failedVerificationCount: 0,
+        staleVerificationCount: 0,
+        authMisconfiguredCount: 0,
+        activationBlockedCount: 0,
+        repeatedProvisioningFailureCount: 0,
+        observedAt: new Date().toISOString()
+      }
+    );
 
     const checkedAt = new Date().toISOString();
     const latestTimelineEvent = await this.prismaService.client.eventLedgerEntry.findFirst({
@@ -560,6 +585,51 @@ export class SystemOperationsService {
         suggestedAction: "Switch composition domain to live mode for production-live posture, or keep explicit emergency override documented."
       });
     }
+    if (sendingIdentityDns.reasonCodes.includes("dns_identity_verification_failure")) {
+      addReason({
+        code: "dns_identity_verification_failure",
+        area: "operational",
+        severity: "degraded",
+        summary: "One or more sending identities have failed or partial DNS verification runs.",
+        suggestedAction: "Review sending identity DNS check runs, inspect evidence, and remediate failed SPF/DKIM/DMARC records."
+      });
+    }
+    if (sendingIdentityDns.reasonCodes.includes("dns_verification_stale")) {
+      addReason({
+        code: "dns_verification_stale",
+        area: "operational",
+        severity: "warning",
+        summary: "Sending identity DNS verification evidence is stale.",
+        suggestedAction: "Trigger DNS verification refresh and confirm latest record checks were captured in event timeline evidence."
+      });
+    }
+    if (sendingIdentityDns.reasonCodes.includes("dns_auth_misconfigured")) {
+      addReason({
+        code: "dns_auth_misconfigured",
+        area: "operational",
+        severity: "degraded",
+        summary: "Sending identity domain authentication is not fully configured.",
+        suggestedAction: "Resolve SPF/DKIM/DMARC misconfiguration before permitting activation or increasing send volume."
+      });
+    }
+    if (sendingIdentityDns.reasonCodes.includes("dns_activation_blocked")) {
+      addReason({
+        code: "dns_activation_blocked",
+        area: "operational",
+        severity: "warning",
+        summary: "Sending identities are blocked from activation due to DNS or readiness gates.",
+        suggestedAction: "Use setup wizard diagnostics and system timeline links to clear readiness blockers or document explicit break-glass override."
+      });
+    }
+    if (sendingIdentityDns.reasonCodes.includes("dns_provisioning_repeated_failures")) {
+      addReason({
+        code: "dns_provisioning_repeated_failures",
+        area: "operational",
+        severity: "degraded",
+        summary: "Repeated sending identity DNS provisioning failures detected.",
+        suggestedAction: "Inspect provider/manual provisioning sessions, resolve provider-side errors, and retry with new idempotency keys after remediation."
+      });
+    }
 
     const summary = {
       dependencies: dependencyStatus,
@@ -622,6 +692,7 @@ export class SystemOperationsService {
           assist: assistPolicy,
           composition: compositionPolicy
         },
+        sendingIdentityDns,
         runtimeGuardrailIssueCodes: runtimeGuardrailIssues.map((issue) => issue.code),
         lastSuccessfulWeeklyReportAt: weeklyReports.lastScheduledSuccessAt
       },
@@ -629,6 +700,7 @@ export class SystemOperationsService {
       llmExecution,
       llmControlPlane,
       weeklyReports,
+      sendingIdentityDns,
       preflightFreshness,
       checks: {
         database: dependencies.database,
@@ -1518,6 +1590,79 @@ export class SystemOperationsService {
         timestamp: true
       }
     });
+  }
+
+  private async collectSendingIdentityDnsHealth(): Promise<SendingIdentityDnsHealthSnapshot> {
+    const observedAt = new Date().toISOString();
+    const staleCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+    const [failedVerificationCount, staleVerificationCount, authMisconfiguredCount, activationBlockedCount, repeatedProvisioningFailures] =
+      await Promise.all([
+        this.prismaService.client.sendingIdentityDnsCheckRun.count({
+          where: {
+            status: {
+              in: ["FAILED", "PARTIAL"]
+            }
+          }
+        }),
+        this.prismaService.client.sendingIdentityDnsRecord.count({
+          where: {
+            lastCheckedAt: { lt: staleCutoff }
+          }
+        }),
+        this.prismaService.client.sendingIdentity.count({
+          where: {
+            OR: [{ spfStatus: false }, { dkimStatus: false }, { dmarcStatus: false }]
+          }
+        }),
+        this.prismaService.client.sendingIdentity.count({
+          where: {
+            status: {
+              in: ["AUTHENTICATED", "WARMING"]
+            },
+            OR: [
+              { spfStatus: false },
+              { dkimStatus: false },
+              { dmarcStatus: false },
+              { warmupState: "NOT_STARTED" },
+              { reputationStatus: "CRITICAL" }
+            ]
+          }
+        }),
+        this.prismaService.client.sendingIdentityDnsProvisioningSession.groupBy({
+          by: ["sendingIdentityId"],
+          where: {
+            status: {
+              in: ["FAILED", "PARTIAL", "MANUAL_REQUIRED"]
+            }
+          },
+          _count: {
+            sendingIdentityId: true
+          }
+        })
+      ]);
+
+    const repeatedProvisioningFailureCount = repeatedProvisioningFailures.filter(
+      (entry) => (entry._count?.sendingIdentityId ?? 0) >= 2
+    ).length;
+
+    const reasonCodes: string[] = [];
+    if (failedVerificationCount > 0) reasonCodes.push("dns_identity_verification_failure");
+    if (staleVerificationCount > 0) reasonCodes.push("dns_verification_stale");
+    if (authMisconfiguredCount > 0) reasonCodes.push("dns_auth_misconfigured");
+    if (activationBlockedCount > 0) reasonCodes.push("dns_activation_blocked");
+    if (repeatedProvisioningFailureCount > 0) reasonCodes.push("dns_provisioning_repeated_failures");
+
+    return {
+      status: reasonCodes.length > 0 ? "degraded" : "ok",
+      reasonCodes,
+      failedVerificationCount,
+      staleVerificationCount,
+      authMisconfiguredCount,
+      activationBlockedCount,
+      repeatedProvisioningFailureCount,
+      observedAt
+    };
   }
 
   private async findLatestWeeklyBacklogClearedAt(): Promise<Date | null> {

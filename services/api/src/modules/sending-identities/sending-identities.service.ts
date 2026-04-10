@@ -224,7 +224,90 @@ export class SendingIdentitiesService {
     targetStatus: SendingIdentityStatus,
     context: TenantRequestContext
   ) {
-    await this.assertIdentityExists(identityId);
+    const existing = await this.assertIdentityExists(identityId);
+
+    const [records, checkRuns] = await Promise.all([
+      prisma.sendingIdentityDnsRecord.findMany({
+        where: { sendingIdentityId: identityId },
+        orderBy: [{ purpose: "asc" }, { host: "asc" }, { createdAt: "asc" }]
+      }),
+      prisma.sendingIdentityDnsCheckRun.findMany({
+        where: { sendingIdentityId: identityId },
+        orderBy: [{ startedAt: "desc" }],
+        take: 20
+      })
+    ]);
+
+    const dnsSummary = this.buildDnsSummary(existing, records, checkRuns);
+    const providerMode = this.resolveProviderMode(existing.provider);
+
+    if (targetStatus === SendingIdentityStatus.ACTIVE && !dnsSummary.aggregate.activationGateMet) {
+      await this.eventLedgerService.writeNormalizedEvent({
+        entityType: "sending_identity",
+        entityId: existing.id,
+        eventType: "sending_identity.activation_blocked_dns",
+        eventSource: "OPERATOR_ACTION",
+        normalizedPayload: {
+          context,
+          payload: {
+            sendingIdentityId: existing.id,
+            clientId: existing.clientId,
+            providerMode,
+            status: existing.status,
+            reasonCodes: dnsSummary.reasonCodes,
+            evidenceRefs: checkRuns.map((run) => run.id).slice(0, 3),
+            source: "lifecycle_activate",
+            actor: {
+              principalId: context.principalId ?? null,
+              principalType: context.principalType ?? null,
+              role: context.role ?? null,
+              requestedFromSurface: context.requestedFromSurface ?? "unknown"
+            },
+            affectedRecords: records.map((record) => ({
+              id: record.id,
+              purpose: record.purpose,
+              recordType: record.recordType,
+              host: record.host,
+              status: record.status
+            }))
+          }
+        }
+      });
+    }
+
+    if (targetStatus === SendingIdentityStatus.ACTIVE && dnsSummary.aggregate.activationGateMet) {
+      await this.eventLedgerService.writeNormalizedEvent({
+        entityType: "sending_identity",
+        entityId: existing.id,
+        eventType: "sending_identity.activation_ready",
+        eventSource: "OPERATOR_ACTION",
+        normalizedPayload: {
+          context,
+          payload: {
+            sendingIdentityId: existing.id,
+            clientId: existing.clientId,
+            providerMode,
+            status: existing.status,
+            reasonCodes: dnsSummary.reasonCodes,
+            evidenceRefs: checkRuns.map((run) => run.id).slice(0, 3),
+            source: "lifecycle_activate",
+            actor: {
+              principalId: context.principalId ?? null,
+              principalType: context.principalType ?? null,
+              role: context.role ?? null,
+              requestedFromSurface: context.requestedFromSurface ?? "unknown"
+            },
+            affectedRecords: records.map((record) => ({
+              id: record.id,
+              purpose: record.purpose,
+              recordType: record.recordType,
+              host: record.host,
+              status: record.status
+            }))
+          }
+        }
+      });
+    }
 
     const updated = await prisma.sendingIdentity.update({
       where: { id: identityId },
@@ -417,5 +500,12 @@ export class SendingIdentitiesService {
         payload
       }
     });
+  }
+
+  private resolveProviderMode(providerRaw: string): "MANUAL" | "CLOUDFLARE" | "ROUTE53" {
+    const value = String(providerRaw || "").trim().toLowerCase();
+    if (value.includes("cloudflare")) return "CLOUDFLARE";
+    if (value.includes("route53") || value.includes("aws")) return "ROUTE53";
+    return "MANUAL";
   }
 }

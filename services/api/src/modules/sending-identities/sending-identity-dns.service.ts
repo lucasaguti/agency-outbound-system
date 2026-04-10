@@ -9,7 +9,6 @@ import {
   prisma
 } from "@repo/db";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
-import { moduleScope } from "../../common/utils/module-scope.util";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
 import type { ProvisionSendingIdentityDnsDto } from "./dto/provision-sending-identity-dns.dto";
 import type {
@@ -111,11 +110,28 @@ export class SendingIdentityDnsService {
       }
     });
 
-    await this.writeDnsEvent(identity.id, "dns_provisioning_requested", context, {
+    await this.writeDnsEvent(identity.id, "sending_identity.dns_provision_requested", context, {
+      sendingIdentityId: identity.id,
+      clientId: identity.clientId,
       providerMode,
       idempotencyKey,
       sessionId: session.id,
-      affectedRecordIds: records.map((record) => record.id)
+      reasonCodes: ["DNS_PROVISION_REQUESTED"],
+      evidenceRefs: [session.id],
+      source: "provision_api",
+      actor: {
+        principalId: context.principalId ?? null,
+        principalType: context.principalType ?? null,
+        role: context.role ?? null,
+        requestedFromSurface: context.requestedFromSurface ?? "unknown"
+      },
+      affectedRecords: records.map((record) => ({
+        id: record.id,
+        purpose: record.purpose,
+        recordType: record.recordType,
+        host: record.host,
+        status: record.status
+      }))
     });
 
     const adapterInput: DnsProviderProvisionInput = {
@@ -190,22 +206,30 @@ export class SendingIdentityDnsService {
       }
     });
 
-    const eventType =
-      sessionStatus === SendingIdentityDnsProvisioningStatus.COMPLETED
-        ? "dns_provisioning_completed"
-        : sessionStatus === SendingIdentityDnsProvisioningStatus.PARTIAL
-          ? "dns_provisioning_partially_completed"
-          : sessionStatus === SendingIdentityDnsProvisioningStatus.FAILED
-            ? "dns_provisioning_failed"
-            : "dns_provisioning_manual_required";
-
-    await this.writeDnsEvent(identity.id, eventType, context, {
+    await this.writeDnsEvent(identity.id, "sending_identity.dns_provision_completed", context, {
+      sendingIdentityId: identity.id,
+      clientId: identity.clientId,
       providerMode,
       idempotencyKey,
+      provisioningStatus: sessionStatus,
       sessionId: updatedSession.id,
-      affectedRecordIds: records.map((record) => record.id),
       reasonCodes: updatedSession.reasonCodes,
-      providerWorkflowId: updatedSession.providerWorkflowId
+      providerWorkflowId: updatedSession.providerWorkflowId,
+      evidenceRefs: [updatedSession.id],
+      source: "provision_api",
+      actor: {
+        principalId: context.principalId ?? null,
+        principalType: context.principalType ?? null,
+        role: context.role ?? null,
+        requestedFromSurface: context.requestedFromSurface ?? "unknown"
+      },
+      affectedRecords: records.map((record) => ({
+        id: record.id,
+        purpose: record.purpose,
+        recordType: record.recordType,
+        host: record.host,
+        status: record.status
+      }))
     });
 
     return {
@@ -331,14 +355,14 @@ export class SendingIdentityDnsService {
 
   private async writeDnsEvent(
     identityId: string,
-    action: string,
+    eventType: string,
     context: TenantRequestContext,
     payload: Record<string, unknown>
   ) {
     await this.eventLedgerService.writeNormalizedEvent({
       entityType: "sending_identity_dns",
       entityId: identityId,
-      eventType: moduleScope("sending-identities", action),
+      eventType,
       eventSource: "OPERATOR_ACTION",
       normalizedPayload: {
         context,

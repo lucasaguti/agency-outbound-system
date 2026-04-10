@@ -54,6 +54,31 @@ const ROUTING: Record<string, ReasonRouteDefinition> = {
     summary: "Preflight freshness stale. Open latest preflight and timeline.",
     panelAnchor: "#preflight-freshness",
     timelineFilter: { entityType: "llm_preflight", eventType: "runtime.preflight" }
+  },
+  dns_identity_verification_failure: {
+    summary: "Sending identity DNS verification failures detected. Review sending-identity DNS events.",
+    panelAnchor: "#runtime-timeline",
+    timelineFilter: { entityType: "sending_identity_dns", eventType: "sending_identity.dns_verify_failed" }
+  },
+  dns_verification_stale: {
+    summary: "Sending identity DNS evidence is stale. Trigger verification and inspect timeline evidence.",
+    panelAnchor: "#runtime-timeline",
+    timelineFilter: { entityType: "sending_identity_dns", eventType: "sending_identity.dns_verify_started" }
+  },
+  dns_auth_misconfigured: {
+    summary: "Sending identity auth signals are incomplete. Confirm SPF/DKIM/DMARC readiness.",
+    panelAnchor: "#runtime-timeline",
+    timelineFilter: { entityType: "sending_identity", eventType: "sending_identity.activation_blocked_dns" }
+  },
+  dns_activation_blocked: {
+    summary: "Activation blocked due to DNS/auth readiness gates.",
+    panelAnchor: "#runtime-timeline",
+    timelineFilter: { entityType: "sending_identity", eventType: "sending_identity.activation_blocked_dns" }
+  },
+  dns_provisioning_repeated_failures: {
+    summary: "Repeated DNS provisioning failures detected.",
+    panelAnchor: "#runtime-timeline",
+    timelineFilter: { entityType: "sending_identity_dns", eventType: "sending_identity.dns_provision_completed" }
   }
 };
 

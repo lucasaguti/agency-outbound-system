@@ -18,3 +18,8 @@ Validate sending-domain readiness before campaign launch.
 - [ ] Sending identity readiness checks pass in API.
 - [ ] Evidence captured: domain, selectors, verification timestamp.
 
+## Step 94 Operational Diagnostics
+- [ ] Step 94 timeline diagnostics reviewed (`/admin/system#runtime-timeline`) for sending identity DNS events.
+- [ ] Step 94 system health diagnostics reviewed (`/admin/system`) for DNS/auth reason codes.
+- [ ] Break-glass activation decisions include explicit reason capture and timeline evidence references.
+

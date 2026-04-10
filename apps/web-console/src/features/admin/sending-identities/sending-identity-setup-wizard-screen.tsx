@@ -143,6 +143,8 @@ export function SendingIdentitySetupWizardScreen({ identityId }: { identityId: s
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           <Link href={`/admin/sending-identities/${encodeURIComponent(identityId)}`}>Back to detail</Link>
           <Link href="/admin/sending-identities">Back to list</Link>
+          <Link href="/admin/system#runtime-timeline">Open timeline diagnostics</Link>
+          <Link href="/admin/system">Open system health diagnostics</Link>
         </div>
       </header>
 
@@ -363,6 +365,10 @@ export function SendingIdentitySetupWizardScreen({ identityId }: { identityId: s
                   disabled={submitting}
                 />
               </label>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                <Link href="/admin/system#runtime-timeline">View timeline evidence</Link>
+                <Link href="/admin/system">View system health</Link>
+              </div>
             </section>
           ) : null}
 

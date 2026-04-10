@@ -111,6 +111,8 @@ export function SendingIdentityDetailScreen({ identityId }: { identityId: string
           <Link href="/admin/sending-identities">Back to list</Link>
           <Link href={`/admin/sending-identities/${encodeURIComponent(identityId)}/edit`}>Edit</Link>
           <Link href={`/admin/sending-identities/${encodeURIComponent(identityId)}/setup`}>Open setup wizard</Link>
+          <Link href="/admin/system#runtime-timeline">Timeline diagnostics</Link>
+          <Link href="/admin/system">System health diagnostics</Link>
         </div>
       </header>
 
@@ -156,6 +158,11 @@ export function SendingIdentityDetailScreen({ identityId }: { identityId: string
                   ))}
                 </ul>
               ) : null}
+
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                <Link href="/admin/system#runtime-timeline">View timeline evidence</Link>
+                <Link href="/admin/system">View system health</Link>
+              </div>
 
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
                 <button type="button" onClick={() => void activateWithGate()} disabled={mutating}>
