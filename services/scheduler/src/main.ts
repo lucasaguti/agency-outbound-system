@@ -11,10 +11,23 @@ type EnqueueWeeklyReportsJobData = {
   correlationId: string;
 };
 
+type EnqueueSendingIdentityDnsVerificationJobData = {
+  enqueuedAt: string;
+  correlationId: string;
+  source: "scheduler" | "manual";
+};
+
 const env = loadAppEnv();
 assertCriticalEnv("scheduler", env);
 
-function readCron(key: "SCHEDULER_DUE_SEQUENCE_CRON" | "SCHEDULER_WEEKLY_REPORT_CRON" | "SCHEDULER_MAINTENANCE_CRON", fallback: string) {
+function readCron(
+  key:
+    | "SCHEDULER_DUE_SEQUENCE_CRON"
+    | "SCHEDULER_WEEKLY_REPORT_CRON"
+    | "SCHEDULER_MAINTENANCE_CRON"
+    | "SCHEDULER_DNS_VERIFICATION_CRON",
+  fallback: string
+) {
   const fromEnv = (env as Record<string, unknown>)[key];
   if (typeof fromEnv === "string" && fromEnv.trim().length > 0) {
     return fromEnv;
@@ -25,6 +38,7 @@ function readCron(key: "SCHEDULER_DUE_SEQUENCE_CRON" | "SCHEDULER_WEEKLY_REPORT_
 const dueSequenceCron = readCron("SCHEDULER_DUE_SEQUENCE_CRON", "*/5 * * * *");
 const weeklyReportCron = readCron("SCHEDULER_WEEKLY_REPORT_CRON", "0 8 * * 1");
 const maintenanceCron = readCron("SCHEDULER_MAINTENANCE_CRON", "0 */6 * * *");
+const dnsVerificationCron = readCron("SCHEDULER_DNS_VERIFICATION_CRON", "*/2 * * * *");
 
 function log(event: string, payload: Record<string, unknown> = {}) {
   // eslint-disable-next-line no-console
@@ -61,7 +75,8 @@ const queues = {
   sendSequenceStep: createQueue(QUEUE_NAMES.SEND_SEQUENCE_STEP),
   generateWeeklyReport: createQueue(QUEUE_NAMES.GENERATE_WEEKLY_REPORT),
   cleanupCooldowns: createQueue(QUEUE_NAMES.CLEANUP_COOLDOWNS),
-  recheckSendEligibility: createQueue(QUEUE_NAMES.RECHECK_SEND_ELIGIBILITY)
+  recheckSendEligibility: createQueue(QUEUE_NAMES.RECHECK_SEND_ELIGIBILITY),
+  sendingIdentityDnsVerification: createQueue(QUEUE_NAMES.SENDING_IDENTITY_DNS_VERIFICATION)
 };
 
 const tasks = [
@@ -96,6 +111,17 @@ const tasks = [
     });
 
     log("enqueue_maintenance_jobs", { correlationId });
+  }),
+  cron.schedule(dnsVerificationCron, async () => {
+    const correlationId = randomUUID();
+    const payload: EnqueueSendingIdentityDnsVerificationJobData = {
+      enqueuedAt: new Date().toISOString(),
+      correlationId,
+      source: "scheduler"
+    };
+
+    await queues.sendingIdentityDnsVerification.add(JOB_NAMES.ENQUEUE_SENDING_IDENTITY_DNS_VERIFICATION, payload);
+    log("enqueue_dns_verification", { correlationId });
   })
 ];
 
@@ -151,6 +177,7 @@ log("cron_jobs_registered", {
   schedules: {
     dueSequenceCron,
     weeklyReportCron,
-    maintenanceCron
+    maintenanceCron,
+    dnsVerificationCron
   }
 });

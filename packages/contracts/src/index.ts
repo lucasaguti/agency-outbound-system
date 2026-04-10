@@ -1,6 +1,7 @@
 export const QUEUE_NAMES = {
   SEND_SEQUENCE_STEP: "send-sequence-step",
   OUTBOUND_COMPOSITION: "outbound-composition",
+  SENDING_IDENTITY_DNS_VERIFICATION: "sending-identity-dns-verification",
   INGESTION_LLM_ASSIST: "ingestion-llm-assist",
   CANDIDATE_RESEARCH: "candidate-research",
   PROCESS_EVENT_WEBHOOK: "process-event-webhook",
@@ -18,6 +19,8 @@ export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];
 export const JOB_NAMES = {
   ENQUEUE_DAILY_SENDS: "enqueue-daily-sends",
   ENQUEUE_DUE_SEQUENCE_STEPS: "enqueue-due-sequence-steps",
+  ENQUEUE_SENDING_IDENTITY_DNS_VERIFICATION: "enqueue-sending-identity-dns-verification",
+  PROCESS_SENDING_IDENTITY_DNS_VERIFICATION: "process-sending-identity-dns-verification",
   PROCESS_SEQUENCE_STEP: "process-sequence-step",
   PROCESS_OUTBOUND_COMPOSITION: "process-outbound-composition",
   COMPOSE_SEQUENCE_STEP: "compose-sequence-step",
@@ -37,6 +40,22 @@ export interface ProcessSequenceStepJobData {
   enqueuedAt: string;
   source: "scheduler" | "operator";
   correlationId?: string;
+}
+
+export interface EnqueueSendingIdentityDnsVerificationJobData {
+  enqueuedAt: string;
+  correlationId: string;
+  source: "scheduler" | "manual";
+  identityIds?: string[];
+}
+
+export interface ProcessSendingIdentityDnsVerificationJobData {
+  identityId: string;
+  enqueuedAt: string;
+  correlationId: string;
+  source: "scheduler" | "manual";
+  idempotencyKey?: string;
+  force?: boolean;
 }
 
 export interface ProcessLlmAssistExecutionJobData {

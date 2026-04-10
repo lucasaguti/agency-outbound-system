@@ -3,6 +3,8 @@ import { loadAppEnv } from "@repo/config";
 import { assertCriticalEnv } from "@repo/config";
 import {
   CandidateResearchJobData,
+  EnqueueSendingIdentityDnsVerificationJobData,
+  ProcessSendingIdentityDnsVerificationJobData,
   JOB_NAMES,
   QUEUE_NAMES,
   computeNextSendAt,
@@ -39,6 +41,7 @@ const weeklyReportWorkerConcurrency = Math.max(
   Number((env as Record<string, unknown>).WEEKLY_REPORT_WORKER_CONCURRENCY ?? 5)
 );
 const outboundCompositionInternalToken = String((env as Record<string, unknown>).OUTBOUND_COMPOSITION_INTERNAL_TOKEN ?? "").trim();
+const sendingIdentityDnsInternalToken = String((env as Record<string, unknown>).SENDING_IDENTITY_DNS_INTERNAL_TOKEN ?? "").trim();
 const outboundCompositionQueueEnabled =
   ["1", "true", "yes", "on"].includes((process.env.OUTBOUND_COMPOSITION_QUEUE_ENABLED || "").toLowerCase());
 
@@ -147,6 +150,21 @@ const weeklyReportQueue = new Queue<EnqueueWeeklyReportsJobData | ProcessWeeklyR
     }
   }
 );
+
+const sendingIdentityDnsVerificationQueue = new Queue<
+  EnqueueSendingIdentityDnsVerificationJobData | ProcessSendingIdentityDnsVerificationJobData
+>(QUEUE_NAMES.SENDING_IDENTITY_DNS_VERIFICATION, {
+  connection,
+  defaultJobOptions: {
+    attempts: 3,
+    backoff: {
+      type: "exponential",
+      delay: 10_000
+    },
+    removeOnComplete: 200,
+    removeOnFail: 500
+  }
+});
 
 const workers = [
   new Worker(
@@ -364,6 +382,76 @@ const workers = [
       concurrency: weeklyReportWorkerConcurrency
     }
   ),
+  new Worker(
+    QUEUE_NAMES.SENDING_IDENTITY_DNS_VERIFICATION,
+    async (job) => {
+      if (job.name === JOB_NAMES.ENQUEUE_SENDING_IDENTITY_DNS_VERIFICATION) {
+        const data = job.data as EnqueueSendingIdentityDnsVerificationJobData;
+        const correlationId =
+          typeof data?.correlationId === "string" && data.correlationId.trim().length > 0 ? data.correlationId : randomUUID();
+
+        const url = `${env.NEXT_PUBLIC_API_BASE_URL}/sending-identities/internal/dns/enqueue-verification`;
+        const response = await fetch(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-sending-identity-dns-token": sendingIdentityDnsInternalToken
+          },
+          body: JSON.stringify({
+            correlationId
+          })
+        });
+
+        if (!response.ok) {
+          const raw = await response.text().catch(() => "");
+          throw new Error(`dns_enqueue_http_${response.status}:${raw.slice(0, 400) || "empty"}`);
+        }
+
+        return {
+          correlationId,
+          acknowledged: true
+        };
+      }
+
+      if (job.name === JOB_NAMES.PROCESS_SENDING_IDENTITY_DNS_VERIFICATION) {
+        const data = job.data as ProcessSendingIdentityDnsVerificationJobData;
+        const url = `${env.NEXT_PUBLIC_API_BASE_URL}/sending-identities/internal/dns/verify`;
+        const response = await fetch(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-sending-identity-dns-token": sendingIdentityDnsInternalToken,
+            "x-client-request-id": data.correlationId
+          },
+          body: JSON.stringify({
+            identityId: data.identityId,
+            idempotencyKey: data.idempotencyKey,
+            correlationId: data.correlationId,
+            force: Boolean(data.force)
+          })
+        });
+
+        if (!response.ok) {
+          const raw = await response.text().catch(() => "");
+          throw new Error(`dns_verify_http_${response.status}:${raw.slice(0, 400) || "empty"}`);
+        }
+
+        return {
+          identityId: data.identityId,
+          correlationId: data.correlationId,
+          processed: true
+        };
+      }
+
+      log("job_unhandled", {
+        queue: QUEUE_NAMES.SENDING_IDENTITY_DNS_VERIFICATION,
+        jobName: job.name,
+        jobId: job.id ?? null
+      });
+      return null;
+    },
+    { connection }
+  ),
   ...Object.values(QUEUE_NAMES)
     .filter(
       (queueName) =>
@@ -371,7 +459,8 @@ const workers = [
         queueName !== QUEUE_NAMES.INGESTION_LLM_ASSIST &&
         queueName !== QUEUE_NAMES.CANDIDATE_RESEARCH &&
         queueName !== QUEUE_NAMES.OUTBOUND_COMPOSITION &&
-        queueName !== QUEUE_NAMES.GENERATE_WEEKLY_REPORT
+        queueName !== QUEUE_NAMES.GENERATE_WEEKLY_REPORT &&
+        queueName !== QUEUE_NAMES.SENDING_IDENTITY_DNS_VERIFICATION
     )
     .map(
       (queueName) =>
@@ -1242,6 +1331,7 @@ async function shutdown() {
   await ingestionLlmAssistQueue.close();
   await candidateResearchQueue.close();
   await weeklyReportQueue.close();
+  await sendingIdentityDnsVerificationQueue.close();
   log("shutdown_complete");
   process.exit(0);
 }

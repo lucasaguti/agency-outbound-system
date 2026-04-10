@@ -75,6 +75,7 @@ export const appEnvSchema = z.object({
 
     OUTBOUND_COMPOSITION_INTERNAL_TOKEN: z.string().min(1),
     OUTBOUND_COMPOSITION_QUEUE_ENABLED: booleanFromString.default(false),
+    SENDING_IDENTITY_DNS_INTERNAL_TOKEN: z.string().min(1),
     OUTBOUND_COMPOSITION_PREAPPROVAL_GUARDRAIL_FAILURE_THRESHOLD: z.coerce.number().int().min(1).max(100).default(3),
     OUTBOUND_COMPOSITION_PREAPPROVAL_VALIDATION_FAILURE_THRESHOLD: z.coerce.number().int().min(1).max(100).default(3),
     OUTBOUND_COMPOSITION_PREAPPROVAL_LOOKBACK_HOURS: z.coerce.number().int().min(1).max(24 * 30).default(24),
@@ -102,7 +103,8 @@ export const appEnvSchema = z.object({
     WEEKLY_REPORT_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(50).default(5),
     SCHEDULER_DUE_SEQUENCE_CRON: z.string().min(1).default("*/5 * * * *"),
     SCHEDULER_WEEKLY_REPORT_CRON: z.string().min(1).default("0 8 * * 1"),
-    SCHEDULER_MAINTENANCE_CRON: z.string().min(1).default("0 */6 * * *")
+    SCHEDULER_MAINTENANCE_CRON: z.string().min(1).default("0 */6 * * *"),
+    SCHEDULER_DNS_VERIFICATION_CRON: z.string().min(1).default("*/2 * * * *")
   });
 
 export type AppEnv = z.infer<typeof appEnvSchema>;
@@ -141,6 +143,7 @@ export function assertCriticalEnv(service: "api" | "worker" | "scheduler", env: 
   if (service === "api" || service === "worker") {
     requireValue("LLM_EXECUTION_INTERNAL_TOKEN");
     requireValue("OUTBOUND_COMPOSITION_INTERNAL_TOKEN");
+    requireValue("SENDING_IDENTITY_DNS_INTERNAL_TOKEN");
     requireValue("WEEKLY_REPORT_INTERNAL_TOKEN");
   }
 

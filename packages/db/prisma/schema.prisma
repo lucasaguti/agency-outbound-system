@@ -102,6 +102,7 @@ enum SendingIdentityDnsRecordStatus {
   FAILED
   STALE
   MANUAL_REQUIRED
+  UNAVAILABLE
 }
 
 enum SendingIdentityDnsCheckRunStatus {

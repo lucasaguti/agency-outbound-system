@@ -110,6 +110,12 @@ export function createSendingIdentitiesApi(request: ApiRequest) {
         body: input ?? {}
       });
     },
+    verifyDns(identityId: string, input?: { idempotencyKey?: string; correlationId?: string; force?: boolean }) {
+      return request<Record<string, unknown>>(`/sending-identities/${identityId}/dns/verify`, {
+        method: "POST",
+        body: input ?? {}
+      });
+    },
     getDnsProvisioningSession(identityId: string) {
       return request<SendingIdentityDnsProvisioningSession | null>(
         `/sending-identities/${identityId}/dns/provisioning-session`
