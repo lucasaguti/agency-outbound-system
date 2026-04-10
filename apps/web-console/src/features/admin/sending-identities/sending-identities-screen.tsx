@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { MutationStatus } from "@/components/workflow/mutation-status";
 import { createSendingIdentitiesApi } from "@/features/admin/sending-identities/api/sending-identities-api";
@@ -56,17 +57,31 @@ export function SendingIdentitiesScreen() {
         <div>
           <h1 style={{ margin: 0 }}>Sending identities</h1>
           <p style={{ marginTop: 6, marginBottom: 0 }}>
-            Status evidence with lifecycle controls (activate, pause, fail).
+            First-class identity control surface for CRUD, lifecycle, and DNS setup entrypoints.
           </p>
+          <small style={{ color: "#4b5563" }}>
+            Lifecycle status and DNS/auth posture are shown separately. New identities typically require DNS setup before activation.
+          </small>
         </div>
-        <button type="button" onClick={() => void load()} disabled={loading || Boolean(mutatingId)}>
-          {loading ? "Refreshing…" : "Refresh"}
-        </button>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <Link href="/admin/sending-identities/new">Create identity</Link>
+          <button type="button" onClick={() => void load()} disabled={loading || Boolean(mutatingId)}>
+            {loading ? "Refreshing…" : "Refresh"}
+          </button>
+        </div>
       </header>
 
       <MutationStatus error={error} notice={notice} onRetry={() => void load()} />
       {loading ? <p>Loading sending identities…</p> : null}
-      {!loading && identities.length === 0 ? <p>No sending identities.</p> : null}
+      {!loading && identities.length === 0 ? (
+        <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, background: "#ffffff", padding: 12 }}>
+          <h2 style={{ marginTop: 0 }}>No sending identities</h2>
+          <p style={{ marginTop: 6 }}>
+            Create your first sending identity to begin DNS/auth setup and lifecycle activation.
+          </p>
+          <Link href="/admin/sending-identities/new">Create sending identity</Link>
+        </article>
+      ) : null}
 
       {!loading && identities.length > 0 ? (
         <div style={{ overflowX: "auto", border: "1px solid #e5e7eb", borderRadius: 10 }}>
@@ -75,8 +90,8 @@ export function SendingIdentitiesScreen() {
               <tr>
                 <th style={{ textAlign: "left", padding: 8 }}>From</th>
                 <th style={{ textAlign: "left", padding: 8 }}>Domain</th>
-                <th style={{ textAlign: "left", padding: 8 }}>Lifecycle</th>
-                <th style={{ textAlign: "left", padding: 8 }}>Auth</th>
+                <th style={{ textAlign: "left", padding: 8 }}>Lifecycle status</th>
+                <th style={{ textAlign: "left", padding: 8 }}>DNS/Auth status</th>
                 <th style={{ textAlign: "left", padding: 8 }}>Warmup / reputation</th>
                 <th style={{ textAlign: "left", padding: 8 }}>Safe send cap</th>
                 <th style={{ textAlign: "left", padding: 8 }}>Indicators</th>
@@ -92,6 +107,11 @@ export function SendingIdentitiesScreen() {
                     <td style={{ padding: 8 }}>
                       <div>{asString(identity.fromEmail)}</div>
                       <small>{asString(identity.fromName, "n/a")}</small>
+                      <div>
+                        <small>
+                          <Link href={`/admin/sending-identities/${encodeURIComponent(id)}`}>Open detail</Link>
+                        </small>
+                      </div>
                     </td>
                     <td style={{ padding: 8 }}>
                       <div>{asString(identity.domainName)}</div>
@@ -118,6 +138,8 @@ export function SendingIdentitiesScreen() {
                     </td>
                     <td style={{ padding: 8 }}>
                       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                        <Link href={`/admin/sending-identities/${encodeURIComponent(id)}/edit`}>Edit</Link>
+                        <Link href={`/admin/sending-identities/${encodeURIComponent(id)}?panel=dns-setup`}>Set up DNS</Link>
                         <button
                           type="button"
                           disabled={busy || Boolean(mutatingId)}
@@ -138,6 +160,19 @@ export function SendingIdentitiesScreen() {
                           onClick={() => void runAction(id, () => identitiesApi.fail(id), `Identity ${id} marked failed.`)}
                         >
                           {busy ? "Working…" : "Fail"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy || Boolean(mutatingId)}
+                          onClick={() => {
+                            const approved = window.confirm(
+                              `Delete sending identity ${id}? This cannot be undone and may affect linked enrollment workflows.`
+                            );
+                            if (!approved) return;
+                            void runAction(id, () => identitiesApi.deleteIdentity(id), `Identity ${id} deleted.`);
+                          }}
+                        >
+                          {busy ? "Working…" : "Delete"}
                         </button>
                       </div>
                     </td>

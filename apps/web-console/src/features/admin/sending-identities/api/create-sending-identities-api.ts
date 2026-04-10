@@ -1,0 +1,91 @@
+import type { ApiRequest } from "@/lib/api-client";
+
+export type SendingIdentityRecord = Record<string, unknown>;
+
+export type SendingIdentityMutationInput = {
+  clientId: string;
+  domainType: "SENDING_SUBDOMAIN" | "REPLY_PARSE_SUBDOMAIN";
+  domainName: string;
+  fromName: string;
+  fromEmail: string;
+  provider: string;
+  status?: "PROVISIONING" | "AUTHENTICATED" | "WARMING" | "ACTIVE" | "PAUSED" | "FAILED";
+  spfStatus?: boolean;
+  dkimStatus?: boolean;
+  dmarcStatus?: boolean;
+  unsubscribeMode?: string;
+  complaintThreshold?: number;
+  bounceThreshold?: number;
+  dailySafeSendCap?: number;
+  warmupState?: "NOT_STARTED" | "WARMING" | "WARMED";
+  reputationStatus?: "NORMAL" | "WARNING" | "CRITICAL";
+};
+
+export function createSendingIdentitiesApi(request: ApiRequest) {
+  return {
+    listIdentities() {
+      return request<SendingIdentityRecord[]>("/sending-identities");
+    },
+    list() {
+      return request<SendingIdentityRecord[]>("/sending-identities");
+    },
+    getIdentity(identityId: string) {
+      return request<SendingIdentityRecord>(`/sending-identities/${identityId}`);
+    },
+    get(identityId: string) {
+      return request<SendingIdentityRecord>(`/sending-identities/${identityId}`);
+    },
+    createIdentity(input: SendingIdentityMutationInput) {
+      return request<SendingIdentityRecord>("/sending-identities", {
+        method: "POST",
+        body: input
+      });
+    },
+    updateIdentity(identityId: string, input: Partial<SendingIdentityMutationInput>) {
+      return request<SendingIdentityRecord>(`/sending-identities/${identityId}`, {
+        method: "PATCH",
+        body: input
+      });
+    },
+    deleteIdentity(identityId: string) {
+      return request<Record<string, unknown>>(`/sending-identities/${identityId}`, {
+        method: "DELETE"
+      });
+    },
+    activate(identityId: string) {
+      return request<SendingIdentityRecord>(`/sending-identities/${identityId}/activate`, {
+        method: "POST"
+      });
+    },
+    pause(identityId: string) {
+      return request<SendingIdentityRecord>(`/sending-identities/${identityId}/pause`, {
+        method: "POST"
+      });
+    },
+    fail(identityId: string) {
+      return request<SendingIdentityRecord>(`/sending-identities/${identityId}/fail`, {
+        method: "POST"
+      });
+    },
+    setAuthStatus(identityId: string, input: { spfStatus?: boolean; dkimStatus?: boolean; dmarcStatus?: boolean }) {
+      return request<SendingIdentityRecord>(`/sending-identities/${identityId}/auth-status`, {
+        method: "POST",
+        body: input
+      });
+    },
+    setWarmupState(
+      identityId: string,
+      input: {
+        warmupState?: "NOT_STARTED" | "WARMING" | "WARMED";
+        dailySafeSendCap?: number;
+        reputationStatus?: "NORMAL" | "WARNING" | "CRITICAL";
+      }
+    ) {
+      return request<SendingIdentityRecord>(`/sending-identities/${identityId}/warmup-state`, {
+        method: "POST",
+        body: input
+      });
+    }
+  };
+}
+
