@@ -4,13 +4,18 @@ import { RequestContext } from "../../common/decorators/request-context.decorato
 import { Roles } from "../../common/decorators/roles.decorator";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { CreateSendingIdentityDto } from "./dto/create-sending-identity.dto";
+import { ProvisionSendingIdentityDnsDto } from "./dto/provision-sending-identity-dns.dto";
+import { SendingIdentityDnsService } from "./sending-identity-dns.service";
 import { SendingIdentitiesService } from "./sending-identities.service";
 
 @PrincipalTypes("operator")
 @Roles("ADMIN")
 @Controller("sending-identities")
 export class SendingIdentitiesController {
-  constructor(private readonly sendingIdentitiesService: SendingIdentitiesService) {}
+  constructor(
+    private readonly sendingIdentitiesService: SendingIdentitiesService,
+    private readonly sendingIdentityDnsService: SendingIdentityDnsService
+  ) {}
 
   @Get()
   listSendingIdentities() {
@@ -35,6 +40,20 @@ export class SendingIdentitiesController {
   @Get(":identityId/dns/summary")
   getDnsSummary(@Param("identityId") identityId: string) {
     return this.sendingIdentitiesService.getDnsSummary(identityId);
+  }
+
+  @Post(":identityId/dns/provision")
+  provisionDns(
+    @Param("identityId") identityId: string,
+    @Body() dto: ProvisionSendingIdentityDnsDto,
+    @RequestContext() context: TenantRequestContext
+  ) {
+    return this.sendingIdentityDnsService.provisionRecords(identityId, dto, context);
+  }
+
+  @Get(":identityId/dns/provisioning-session")
+  getDnsProvisioningSession(@Param("identityId") identityId: string) {
+    return this.sendingIdentityDnsService.getProvisioningSession(identityId);
   }
 
   @Post()

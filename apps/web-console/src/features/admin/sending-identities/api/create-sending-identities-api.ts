@@ -5,6 +5,7 @@ export type SendingIdentityRecord = Record<string, unknown>;
 export type SendingIdentityDnsRecord = Record<string, unknown>;
 export type SendingIdentityDnsCheckRun = Record<string, unknown>;
 export type SendingIdentityDnsSummary = Record<string, unknown>;
+export type SendingIdentityDnsProvisioningSession = Record<string, unknown>;
 
 export type SendingIdentityMutationInput = {
   clientId: string;
@@ -102,6 +103,17 @@ export function createSendingIdentitiesApi(request: ApiRequest) {
     },
     getDnsSummary(identityId: string) {
       return request<SendingIdentityDnsSummary>(`/sending-identities/${identityId}/dns/summary`);
+    },
+    provisionDns(identityId: string, input?: { idempotencyKey?: string }) {
+      return request<Record<string, unknown>>(`/sending-identities/${identityId}/dns/provision`, {
+        method: "POST",
+        body: input ?? {}
+      });
+    },
+    getDnsProvisioningSession(identityId: string) {
+      return request<SendingIdentityDnsProvisioningSession | null>(
+        `/sending-identities/${identityId}/dns/provisioning-session`
+      );
     }
   };
 }

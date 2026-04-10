@@ -112,6 +112,21 @@ enum SendingIdentityDnsCheckRunStatus {
   PARTIAL
 }
 
+enum SendingIdentityDnsProviderMode {
+  MANUAL
+  CLOUDFLARE
+  ROUTE53
+}
+
+enum SendingIdentityDnsProvisioningStatus {
+  REQUESTED
+  RUNNING
+  COMPLETED
+  PARTIAL
+  FAILED
+  MANUAL_REQUIRED
+}
+
 enum OfferStatus {
   DRAFT
   APPROVED
@@ -847,6 +862,7 @@ model SendingIdentity {
   messages                   Message[]
   dnsRecords                 SendingIdentityDnsRecord[]
   dnsCheckRuns               SendingIdentityDnsCheckRun[]
+  dnsProvisioningSessions    SendingIdentityDnsProvisioningSession[]
 
   @@unique([clientId, fromEmail])
   @@index([clientId, status])
@@ -893,6 +909,29 @@ model SendingIdentityDnsCheckRun {
   @@index([sendingIdentityId, startedAt])
   @@index([sendingIdentityId, status])
   @@index([runKey])
+}
+
+model SendingIdentityDnsProvisioningSession {
+  id                String                               @id @default(cuid())
+  sendingIdentityId String
+  providerMode      SendingIdentityDnsProviderMode
+  idempotencyKey    String
+  status            SendingIdentityDnsProvisioningStatus @default(REQUESTED)
+  startedAt         DateTime                             @default(now())
+  finishedAt        DateTime?
+  providerWorkflowId String?
+  reasonCodes       String[]                             @default([])
+  metadata          Json?
+  evidence          Json?
+  createdAt         DateTime                             @default(now())
+  updatedAt         DateTime                             @updatedAt
+
+  sendingIdentity   SendingIdentity                      @relation(fields: [sendingIdentityId], references: [id], onDelete: Cascade)
+
+  @@unique([sendingIdentityId, idempotencyKey])
+  @@index([sendingIdentityId, createdAt])
+  @@index([sendingIdentityId, status])
+  @@index([providerMode])
 }
 
 model Campaign {
