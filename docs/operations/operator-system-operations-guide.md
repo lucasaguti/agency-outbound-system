@@ -296,3 +296,33 @@ Each row should provide:
 
 If active incidents are missing while degraded/down reasons exist, treat as an ops UX verification regression.
 
+## SendGrid sending-identity diagnostics (Step 99)
+
+Use this checklist when outbound readiness is unclear for a SendGrid-backed identity:
+
+1. Open provider timeline diagnostics (`/admin/system#runtime-timeline`) from sending-identity detail/setup links.
+2. Review provider lifecycle evidence events:
+   - `sending_identity.provider_sendgrid_provision_requested`
+   - `sending_identity.provider_sendgrid_provision_completed`
+   - `sending_identity.provider_sendgrid_sync_completed`
+   - `sending_identity.provider_sendgrid_sync_failed`
+   - `sending_identity.activation_blocked_provider`
+3. Open system health (`/admin/system`) and inspect reason codes:
+   - `sendgrid_identity_unconfigured`
+   - `sendgrid_identity_auth_pending`
+   - `sendgrid_identity_auth_failed`
+   - `sendgrid_identity_sync_stale`
+   - `sendgrid_identity_activation_blocked`
+   - `sendgrid_identity_provider_mismatch`
+4. Distinguish readiness layers before escalation:
+   - DNS-ready (`SPF`/`DKIM`/`DMARC`) can be true while provider-ready is false.
+   - Provider-ready requires SendGrid authenticated-domain status `VERIFIED` with fresh sync evidence.
+5. Apply policy correctly:
+   - Break-glass is activation-only.
+   - Automated outbound and manual reply stay hard-blocked until provider-ready.
+
+Manual link vs provision guidance:
+
+- Use **Provision** when creating a new authenticated domain in SendGrid.
+- Use **Manual link** when the authenticated domain already exists in SendGrid and you have its external ID.
+

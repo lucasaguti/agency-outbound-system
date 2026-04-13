@@ -164,7 +164,7 @@ export function SendingIdentityDetailScreen({ identityId }: { identityId: string
           <Link href="/admin/sending-identities">Back to list</Link>
           <Link href={`/admin/sending-identities/${encodeURIComponent(identityId)}/edit`}>Edit</Link>
           <Link href={`/admin/sending-identities/${encodeURIComponent(identityId)}/setup`}>Open setup wizard</Link>
-          <Link href="/admin/system#runtime-timeline">Timeline diagnostics</Link>
+          <Link href="/admin/system#runtime-timeline">Provider timeline diagnostics</Link>
           <Link href="/admin/system">System health diagnostics</Link>
         </div>
       </header>

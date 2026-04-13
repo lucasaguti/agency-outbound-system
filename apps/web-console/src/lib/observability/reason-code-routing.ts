@@ -79,6 +79,36 @@ const ROUTING: Record<string, ReasonRouteDefinition> = {
     summary: "Repeated DNS provisioning failures detected.",
     panelAnchor: "#runtime-timeline",
     timelineFilter: { entityType: "sending_identity_dns", eventType: "sending_identity.dns_provision_completed" }
+  },
+  sendgrid_identity_unconfigured: {
+    summary: "SendGrid identity is unconfigured. Review provider provisioning/link events.",
+    panelAnchor: "#runtime-timeline",
+    timelineFilter: { entityType: "sending_identity", eventType: "sending_identity.provider_sendgrid_provision_requested" }
+  },
+  sendgrid_identity_auth_pending: {
+    summary: "SendGrid authentication is pending. Inspect provider sync evidence and expected DNS records.",
+    panelAnchor: "#runtime-timeline",
+    timelineFilter: { entityType: "sending_identity", eventType: "sending_identity.provider_sendgrid_sync_completed" }
+  },
+  sendgrid_identity_auth_failed: {
+    summary: "SendGrid authentication failed. Review provider sync failure evidence.",
+    panelAnchor: "#runtime-timeline",
+    timelineFilter: { entityType: "sending_identity", eventType: "sending_identity.provider_sendgrid_sync_failed" }
+  },
+  sendgrid_identity_sync_stale: {
+    summary: "SendGrid provider sync is stale. Confirm latest provider sync evidence.",
+    panelAnchor: "#runtime-timeline",
+    timelineFilter: { entityType: "sending_identity", eventType: "sending_identity.provider_sendgrid_sync_completed" }
+  },
+  sendgrid_identity_activation_blocked: {
+    summary: "SendGrid provider readiness blocked activation.",
+    panelAnchor: "#runtime-timeline",
+    timelineFilter: { entityType: "sending_identity", eventType: "sending_identity.activation_blocked_provider" }
+  },
+  sendgrid_identity_provider_mismatch: {
+    summary: "SendGrid provider metadata mismatch detected. Inspect provider events and identity configuration.",
+    panelAnchor: "#runtime-timeline",
+    timelineFilter: { entityType: "sending_identity", eventType: "sending_identity.provider_sendgrid_sync_failed" }
   }
 };
 

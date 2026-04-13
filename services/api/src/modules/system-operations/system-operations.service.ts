@@ -112,6 +112,12 @@ type SendingIdentityDnsHealthSnapshot = {
   authMisconfiguredCount: number;
   activationBlockedCount: number;
   repeatedProvisioningFailureCount: number;
+  sendgridUnconfiguredCount: number;
+  sendgridAuthPendingCount: number;
+  sendgridAuthFailedCount: number;
+  sendgridSyncStaleCount: number;
+  sendgridActivationBlockedCount: number;
+  sendgridProviderMismatchCount: number;
   observedAt: string;
 };
 
@@ -400,6 +406,12 @@ export class SystemOperationsService {
         authMisconfiguredCount: 0,
         activationBlockedCount: 0,
         repeatedProvisioningFailureCount: 0,
+        sendgridUnconfiguredCount: 0,
+        sendgridAuthPendingCount: 0,
+        sendgridAuthFailedCount: 0,
+        sendgridSyncStaleCount: 0,
+        sendgridActivationBlockedCount: 0,
+        sendgridProviderMismatchCount: 0,
         observedAt: new Date().toISOString()
       }
     );
@@ -628,6 +640,60 @@ export class SystemOperationsService {
         severity: "degraded",
         summary: "Repeated sending identity DNS provisioning failures detected.",
         suggestedAction: "Inspect provider/manual provisioning sessions, resolve provider-side errors, and retry with new idempotency keys after remediation."
+      });
+    }
+    if (sendingIdentityDns.reasonCodes.includes("sendgrid_identity_unconfigured")) {
+      addReason({
+        code: "sendgrid_identity_unconfigured",
+        area: "operational",
+        severity: "warning",
+        summary: "One or more SendGrid identities are unconfigured.",
+        suggestedAction: "Provision or link an existing SendGrid authenticated domain, then run provider sync."
+      });
+    }
+    if (sendingIdentityDns.reasonCodes.includes("sendgrid_identity_auth_pending")) {
+      addReason({
+        code: "sendgrid_identity_auth_pending",
+        area: "operational",
+        severity: "warning",
+        summary: "One or more SendGrid identities are pending provider verification.",
+        suggestedAction: "Complete provider-required DNS records and re-run SendGrid provider sync until VERIFIED."
+      });
+    }
+    if (sendingIdentityDns.reasonCodes.includes("sendgrid_identity_auth_failed")) {
+      addReason({
+        code: "sendgrid_identity_auth_failed",
+        area: "operational",
+        severity: "degraded",
+        summary: "One or more SendGrid identities failed provider authentication.",
+        suggestedAction: "Inspect provider reason codes and drift evidence, remediate, and sync provider state again."
+      });
+    }
+    if (sendingIdentityDns.reasonCodes.includes("sendgrid_identity_sync_stale")) {
+      addReason({
+        code: "sendgrid_identity_sync_stale",
+        area: "operational",
+        severity: "warning",
+        summary: "SendGrid provider sync status is stale for one or more identities.",
+        suggestedAction: "Run provider sync and confirm providerLastCheckedAt is current in timeline evidence."
+      });
+    }
+    if (sendingIdentityDns.reasonCodes.includes("sendgrid_identity_activation_blocked")) {
+      addReason({
+        code: "sendgrid_identity_activation_blocked",
+        area: "operational",
+        severity: "warning",
+        summary: "SendGrid identities are blocked from activation by provider readiness.",
+        suggestedAction: "Resolve provider readiness first; use break-glass only for explicit, documented exceptions."
+      });
+    }
+    if (sendingIdentityDns.reasonCodes.includes("sendgrid_identity_provider_mismatch")) {
+      addReason({
+        code: "sendgrid_identity_provider_mismatch",
+        area: "operational",
+        severity: "degraded",
+        summary: "SendGrid provider metadata does not match identity provider configuration.",
+        suggestedAction: "Reconcile provider label/type alignment and run provider sync to refresh canonical state."
       });
     }
 
@@ -1596,8 +1662,19 @@ export class SystemOperationsService {
     const observedAt = new Date().toISOString();
     const staleCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
-    const [failedVerificationCount, staleVerificationCount, authMisconfiguredCount, activationBlockedCount, repeatedProvisioningFailures] =
-      await Promise.all([
+    const [
+      failedVerificationCount,
+      staleVerificationCount,
+      authMisconfiguredCount,
+      activationBlockedCount,
+      repeatedProvisioningFailures,
+      sendgridUnconfiguredCount,
+      sendgridAuthPendingCount,
+      sendgridAuthFailedCount,
+      sendgridSyncStaleCount,
+      sendgridActivationBlockedCount,
+      sendgridProviderMismatchCount
+    ] = await Promise.all([
         this.prismaService.client.sendingIdentityDnsCheckRun.count({
           where: {
             status: {
@@ -1612,7 +1689,17 @@ export class SystemOperationsService {
         }),
         this.prismaService.client.sendingIdentity.count({
           where: {
-            OR: [{ spfStatus: false }, { dkimStatus: false }, { dmarcStatus: false }]
+            AND: [
+              {
+                OR: [{ spfStatus: false }, { dkimStatus: false }, { dmarcStatus: false }]
+              },
+              {
+                OR: [
+                  { providerType: { not: "SENDGRID" } },
+                  { providerType: "SENDGRID", providerAuthStatus: "VERIFIED" }
+                ]
+              }
+            ]
           }
         }),
         this.prismaService.client.sendingIdentity.count({
@@ -1620,12 +1707,22 @@ export class SystemOperationsService {
             status: {
               in: ["AUTHENTICATED", "WARMING"]
             },
-            OR: [
-              { spfStatus: false },
-              { dkimStatus: false },
-              { dmarcStatus: false },
-              { warmupState: "NOT_STARTED" },
-              { reputationStatus: "CRITICAL" }
+            AND: [
+              {
+                OR: [
+                  { spfStatus: false },
+                  { dkimStatus: false },
+                  { dmarcStatus: false },
+                  { warmupState: "NOT_STARTED" },
+                  { reputationStatus: "CRITICAL" }
+                ]
+              },
+              {
+                OR: [
+                  { providerType: { not: "SENDGRID" } },
+                  { providerType: "SENDGRID", providerAuthStatus: "VERIFIED" }
+                ]
+              }
             ]
           }
         }),
@@ -1638,6 +1735,63 @@ export class SystemOperationsService {
           },
           _count: {
             sendingIdentityId: true
+          }
+        }),
+        this.prismaService.client.sendingIdentity.count({
+          where: {
+            providerType: "SENDGRID",
+            providerAuthStatus: "UNCONFIGURED"
+          }
+        }),
+        this.prismaService.client.sendingIdentity.count({
+          where: {
+            providerType: "SENDGRID",
+            providerAuthStatus: "PENDING"
+          }
+        }),
+        this.prismaService.client.sendingIdentity.count({
+          where: {
+            providerType: "SENDGRID",
+            providerAuthStatus: "FAILED"
+          }
+        }),
+        this.prismaService.client.sendingIdentity.count({
+          where: {
+            providerType: "SENDGRID",
+            OR: [{ providerLastCheckedAt: null }, { providerLastCheckedAt: { lt: staleCutoff } }]
+          }
+        }),
+        this.prismaService.client.sendingIdentity.count({
+          where: {
+            providerType: "SENDGRID",
+            status: {
+              in: ["AUTHENTICATED", "WARMING"]
+            },
+            providerAuthStatus: {
+              not: "VERIFIED"
+            }
+          }
+        }),
+        this.prismaService.client.sendingIdentity.count({
+          where: {
+            OR: [
+              {
+                providerType: "SENDGRID",
+                provider: {
+                  not: {
+                    in: ["sendgrid", "SendGrid", "SENDGRID"]
+                  }
+                }
+              },
+              {
+                provider: {
+                  in: ["sendgrid", "SendGrid", "SENDGRID"]
+                },
+                providerType: {
+                  not: "SENDGRID"
+                }
+              }
+            ]
           }
         })
       ]);
@@ -1652,6 +1806,12 @@ export class SystemOperationsService {
     if (authMisconfiguredCount > 0) reasonCodes.push("dns_auth_misconfigured");
     if (activationBlockedCount > 0) reasonCodes.push("dns_activation_blocked");
     if (repeatedProvisioningFailureCount > 0) reasonCodes.push("dns_provisioning_repeated_failures");
+    if (sendgridUnconfiguredCount > 0) reasonCodes.push("sendgrid_identity_unconfigured");
+    if (sendgridAuthPendingCount > 0) reasonCodes.push("sendgrid_identity_auth_pending");
+    if (sendgridAuthFailedCount > 0) reasonCodes.push("sendgrid_identity_auth_failed");
+    if (sendgridSyncStaleCount > 0) reasonCodes.push("sendgrid_identity_sync_stale");
+    if (sendgridActivationBlockedCount > 0) reasonCodes.push("sendgrid_identity_activation_blocked");
+    if (sendgridProviderMismatchCount > 0) reasonCodes.push("sendgrid_identity_provider_mismatch");
 
     return {
       status: reasonCodes.length > 0 ? "degraded" : "ok",
@@ -1661,6 +1821,12 @@ export class SystemOperationsService {
       authMisconfiguredCount,
       activationBlockedCount,
       repeatedProvisioningFailureCount,
+      sendgridUnconfiguredCount,
+      sendgridAuthPendingCount,
+      sendgridAuthFailedCount,
+      sendgridSyncStaleCount,
+      sendgridActivationBlockedCount,
+      sendgridProviderMismatchCount,
       observedAt
     };
   }

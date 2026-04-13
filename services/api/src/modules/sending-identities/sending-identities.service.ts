@@ -343,6 +343,33 @@ export class SendingIdentitiesService {
       activationBlockedReasonCodes.length > 0 &&
       breakGlassReason.length === 0
     ) {
+      if (providerGateBlocked) {
+        await this.eventLedgerService.writeNormalizedEvent({
+          entityType: "sending_identity",
+          entityId: existing.id,
+          eventType: "sending_identity.activation_blocked_provider",
+          eventSource: "OPERATOR_ACTION",
+          normalizedPayload: {
+            context,
+            payload: {
+              sendingIdentityId: existing.id,
+              clientId: existing.clientId,
+              providerMode,
+              providerType: providerSummary.providerType,
+              providerAuthStatus: providerSummary.providerAuthStatus,
+              status: existing.status,
+              reasonCodes: ["sendgrid_provider_not_ready_for_activation", ...providerSummary.providerReasonCodes],
+              source: "lifecycle_activate",
+              actor: {
+                principalId: context.principalId ?? null,
+                principalType: context.principalType ?? null,
+                role: context.role ?? null,
+                requestedFromSurface: context.requestedFromSurface ?? "unknown"
+              }
+            }
+          }
+        });
+      }
       await this.eventLedgerService.writeNormalizedEvent({
         entityType: "sending_identity",
         entityId: existing.id,
@@ -416,6 +443,34 @@ export class SendingIdentitiesService {
     }
 
     if (targetStatus === SendingIdentityStatus.ACTIVE && activationBlockedReasonCodes.length > 0 && breakGlassReason.length > 0) {
+      if (providerGateBlocked) {
+        await this.eventLedgerService.writeNormalizedEvent({
+          entityType: "sending_identity",
+          entityId: existing.id,
+          eventType: "sending_identity.activation_blocked_provider",
+          eventSource: "OPERATOR_ACTION",
+          normalizedPayload: {
+            context,
+            payload: {
+              sendingIdentityId: existing.id,
+              clientId: existing.clientId,
+              providerMode,
+              providerType: providerSummary.providerType,
+              providerAuthStatus: providerSummary.providerAuthStatus,
+              status: existing.status,
+              breakGlassReason,
+              reasonCodes: ["sendgrid_provider_not_ready_for_activation", ...providerSummary.providerReasonCodes],
+              source: "lifecycle_activate",
+              actor: {
+                principalId: context.principalId ?? null,
+                principalType: context.principalType ?? null,
+                role: context.role ?? null,
+                requestedFromSurface: context.requestedFromSurface ?? "unknown"
+              }
+            }
+          }
+        });
+      }
       await this.eventLedgerService.writeNormalizedEvent({
         entityType: "sending_identity",
         entityId: existing.id,
@@ -716,6 +771,27 @@ export class SendingIdentitiesService {
         disabled: true,
         reasonCodes: disabled.reasonCodes
       };
+    }
+
+    if (input.action === "provision") {
+      await this.writeProviderEvent(
+        input.identity.id,
+        "sending_identity.provider_sendgrid_provision_requested",
+        input.context,
+        {
+          providerExternalId: input.identity.providerExternalId,
+          providerAuthStatus: input.identity.providerAuthStatus,
+          reasonCodes: [],
+          checkedAt: new Date(),
+          verifiedAt: input.identity.providerVerifiedAt,
+          expectedDnsRecords: [],
+          payloadEvidence: {
+            action: input.action,
+            idempotencyKey: input.idempotencyKey,
+            source: "provider_operation_requested"
+          }
+        }
+      );
     }
 
     let result = await input.invoke({
