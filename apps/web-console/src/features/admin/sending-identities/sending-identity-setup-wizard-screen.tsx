@@ -58,6 +58,46 @@ function toSummary(value: unknown): {
   };
 }
 
+function toProviderSummary(value: unknown): {
+  providerType: string;
+  providerAuthStatus: string;
+  providerReady: boolean;
+  providerExternalId: string | null;
+  providerReasonCodes: string[];
+  expectedDnsRecords: Array<{ host: string; recordType: string; expectedValue: string }>;
+  dnsDrift: Array<{ host: string; recordType: string; expectedValue: string; actualValue: string | null }>;
+} {
+  const root = asObject(value);
+  const provider = asObject(root.provider);
+  const latestSnapshot = asObject(root.latestSnapshot);
+  const payloadEvidence = asObject(latestSnapshot.payloadEvidence);
+  const dnsDrift = asObject(payloadEvidence.dnsDrift);
+  return {
+    providerType: asString(provider.providerType, "NONE"),
+    providerAuthStatus: asString(provider.providerAuthStatus, "UNCONFIGURED"),
+    providerReady: asBoolean(provider.providerReady, false),
+    providerExternalId: asString(provider.providerExternalId, "") || null,
+    providerReasonCodes: asArray(provider.providerReasonCodes).map((entry) => asString(entry, "")).filter(Boolean),
+    expectedDnsRecords: asArray(payloadEvidence.expectedDnsRecords)
+      .map((entry) => asObject(entry))
+      .map((entry) => ({
+        host: asString(entry.host, ""),
+        recordType: asString(entry.recordType, ""),
+        expectedValue: asString(entry.expectedValue, "")
+      }))
+      .filter((entry) => entry.host && entry.expectedValue),
+    dnsDrift: asArray(dnsDrift.missingOrMismatch)
+      .map((entry) => asObject(entry))
+      .map((entry) => ({
+        host: asString(entry.host, ""),
+        recordType: asString(entry.recordType, ""),
+        expectedValue: asString(entry.expectedValue, ""),
+        actualValue: asString(entry.actualValue, "") || null
+      }))
+      .filter((entry) => entry.host)
+  };
+}
+
 export function SendingIdentitySetupWizardScreen({ identityId }: { identityId: string }) {
   const api = useApi();
   const identitiesApi = useMemo(() => createSendingIdentitiesApi(api), [api]);
@@ -68,11 +108,13 @@ export function SendingIdentitySetupWizardScreen({ identityId }: { identityId: s
   const [runs, setRuns] = useState<Array<Record<string, unknown>>>([]);
   const [summary, setSummary] = useState<ReturnType<typeof toSummary> | null>(null);
   const [provisioningSession, setProvisioningSession] = useState<Record<string, unknown> | null>(null);
+  const [providerSummary, setProviderSummary] = useState<ReturnType<typeof toProviderSummary> | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [breakGlassReason, setBreakGlassReason] = useState("");
+  const [manualLinkExternalId, setManualLinkExternalId] = useState("");
 
   const expectedIntervalMs = 60_000;
   const dataAge = describeDataAge({ timestamp: summary?.lastCheckedAt, expectedIntervalMs });
@@ -81,12 +123,13 @@ export function SendingIdentitySetupWizardScreen({ identityId }: { identityId: s
     setLoading(true);
     setError(null);
     try {
-      const [identityRow, recordsRow, runsRow, summaryRow, provisioningRow] = await Promise.all([
+      const [identityRow, recordsRow, runsRow, summaryRow, provisioningRow, providerRow] = await Promise.all([
         identitiesApi.getIdentity(identityId),
         identitiesApi.getDnsRecords(identityId),
         identitiesApi.getDnsCheckRuns(identityId),
         identitiesApi.getDnsSummary(identityId),
-        identitiesApi.getDnsProvisioningSession(identityId)
+        identitiesApi.getDnsProvisioningSession(identityId),
+        identitiesApi.getProviderSummary(identityId)
       ]);
 
       setIdentity(asObject(identityRow));
@@ -94,6 +137,7 @@ export function SendingIdentitySetupWizardScreen({ identityId }: { identityId: s
       setRuns(toRunRows(runsRow));
       setSummary(toSummary(summaryRow));
       setProvisioningSession(provisioningRow ? asObject(provisioningRow) : null);
+      setProviderSummary(toProviderSummary(providerRow));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load wizard state");
     } finally {
@@ -255,6 +299,100 @@ export function SendingIdentitySetupWizardScreen({ identityId }: { identityId: s
           <p style={{ marginTop: 0, color: "#4b5563" }}>
             Auto-refresh runs every {Math.round(expectedIntervalMs / 1000)} seconds while this step is open. Use manual recheck as needed.
           </p>
+
+          <section style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10, display: "grid", gap: 8 }}>
+            <strong>SendGrid provider setup</strong>
+            <p style={{ margin: 0, color: "#4b5563" }}>
+              DNS readiness and provider readiness are separate. providerAuthStatus: <strong>{providerSummary?.providerAuthStatus ?? "UNCONFIGURED"}</strong>
+              {providerSummary?.providerExternalId ? ` · externalId: ${providerSummary.providerExternalId}` : " · externalId: not linked"}
+            </p>
+
+            {!providerSummary?.providerReady ? (
+              <p style={{ margin: 0, color: "#92400e" }}>
+                DNS records may verify internally, but SendGrid has not confirmed authenticated-domain readiness yet.
+              </p>
+            ) : (
+              <p style={{ margin: 0, color: "#166534" }}>SendGrid authenticated domain is verified and ready.</p>
+            )}
+
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void runAction(() => identitiesApi.provisionProviderSendgrid(identityId), "SendGrid provider provisioning requested.")}
+              >
+                {submitting ? "Working…" : "Provision in SendGrid"}
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void runAction(() => identitiesApi.syncProviderSendgrid(identityId), "SendGrid provider sync requested.")}
+              >
+                {submitting ? "Working…" : "Sync provider status"}
+              </button>
+            </div>
+
+            <div style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 8, display: "grid", gap: 6 }}>
+              <strong>Manual link existing authenticated domain</strong>
+              <label style={{ display: "grid", gap: 6 }}>
+                SendGrid external id
+                <input
+                  value={manualLinkExternalId}
+                  onChange={(event) => setManualLinkExternalId(event.target.value)}
+                  placeholder="e.g. 1234567"
+                  disabled={submitting}
+                />
+              </label>
+              <div>
+                <button
+                  type="button"
+                  disabled={submitting || !manualLinkExternalId.trim()}
+                  onClick={() =>
+                    void runAction(
+                      () => identitiesApi.linkExistingProviderSendgrid(identityId, { providerExternalId: manualLinkExternalId.trim() }),
+                      "Existing SendGrid authenticated domain linked and synced."
+                    )
+                  }
+                >
+                  {submitting ? "Working…" : "Link existing and sync"}
+                </button>
+              </div>
+            </div>
+
+            {providerSummary?.providerReasonCodes?.length ? (
+              <ul style={{ margin: 0 }}>
+                {providerSummary.providerReasonCodes.map((code) => (
+                  <li key={code}>{code}</li>
+                ))}
+              </ul>
+            ) : null}
+
+            {providerSummary?.expectedDnsRecords?.length ? (
+              <details>
+                <summary>Provider-issued DNS expectations</summary>
+                <ul style={{ marginTop: 8 }}>
+                  {providerSummary.expectedDnsRecords.map((row, index) => (
+                    <li key={`${row.host}-${row.recordType}-${index}`}>
+                      {row.recordType} {row.host} → <code>{row.expectedValue}</code>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
+
+            {providerSummary?.dnsDrift?.length ? (
+              <details>
+                <summary>Provider-vs-internal DNS drift</summary>
+                <ul style={{ marginTop: 8 }}>
+                  {providerSummary.dnsDrift.map((row, index) => (
+                    <li key={`${row.host}-${row.recordType}-${index}`}>
+                      {row.recordType} {row.host}: provider=<code>{row.expectedValue}</code>, internal=<code>{row.actualValue ?? "missing"}</code>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
+          </section>
 
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             <button

@@ -12,3 +12,11 @@ export class SendGridProviderSyncDto {
   idempotencyKey?: string;
 }
 
+export class SendGridProviderLinkExistingDto {
+  @IsString()
+  providerExternalId!: string;
+
+  @IsOptional()
+  @IsString()
+  idempotencyKey?: string;
+}

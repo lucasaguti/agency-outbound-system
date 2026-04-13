@@ -6,6 +6,7 @@ export type SendingIdentityDnsRecord = Record<string, unknown>;
 export type SendingIdentityDnsCheckRun = Record<string, unknown>;
 export type SendingIdentityDnsSummary = Record<string, unknown>;
 export type SendingIdentityDnsProvisioningSession = Record<string, unknown>;
+export type SendingIdentityProviderSummaryResponse = Record<string, unknown>;
 
 export type SendingIdentityMutationInput = {
   clientId: string;
@@ -120,6 +121,27 @@ export function createSendingIdentitiesApi(request: ApiRequest) {
       return request<SendingIdentityDnsProvisioningSession | null>(
         `/sending-identities/${identityId}/dns/provisioning-session`
       );
+    },
+    getProviderSummary(identityId: string) {
+      return request<SendingIdentityProviderSummaryResponse>(`/sending-identities/${identityId}/provider/summary`);
+    },
+    provisionProviderSendgrid(identityId: string, input?: { idempotencyKey?: string }) {
+      return request<Record<string, unknown>>(`/sending-identities/${identityId}/provider/sendgrid/provision`, {
+        method: "POST",
+        body: input ?? {}
+      });
+    },
+    syncProviderSendgrid(identityId: string, input?: { idempotencyKey?: string }) {
+      return request<Record<string, unknown>>(`/sending-identities/${identityId}/provider/sendgrid/sync`, {
+        method: "POST",
+        body: input ?? {}
+      });
+    },
+    linkExistingProviderSendgrid(identityId: string, input: { providerExternalId: string; idempotencyKey?: string }) {
+      return request<Record<string, unknown>>(`/sending-identities/${identityId}/provider/sendgrid/link-existing`, {
+        method: "POST",
+        body: input
+      });
     }
   };
 }

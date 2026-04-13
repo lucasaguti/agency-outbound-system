@@ -164,6 +164,28 @@ export class SendingIdentitiesService {
     });
   }
 
+  async linkExistingSendgridProvider(
+    identityId: string,
+    dto: { providerExternalId: string; idempotencyKey?: string },
+    context: TenantRequestContext
+  ) {
+    const identity = await this.assertIdentityExists(identityId);
+    const providerExternalId = String(dto.providerExternalId ?? "").trim();
+    if (!providerExternalId) {
+      throw new NotFoundException("provider_external_id_required");
+    }
+    const idempotencyKey = this.resolveProviderIdempotencyKey("link-existing", identityId, dto.idempotencyKey);
+
+    return this.runSendgridProviderOperation({
+      identity,
+      idempotencyKey,
+      context,
+      action: "link_existing",
+      overrideExternalId: providerExternalId,
+      invoke: (input) => this.sendGridProviderAdapter.getAuthenticatedDomain(String(input.providerExternalId ?? ""))
+    });
+  }
+
   async createSendingIdentity(dto: CreateSendingIdentityDto, context: TenantRequestContext) {
     const created = await prisma.sendingIdentity.create({
       data: {
@@ -583,7 +605,11 @@ export class SendingIdentitiesService {
     return "NONE";
   }
 
-  private resolveProviderIdempotencyKey(action: "provision" | "sync", identityId: string, input: string | undefined): string {
+  private resolveProviderIdempotencyKey(
+    action: "provision" | "sync" | "link-existing",
+    identityId: string,
+    input: string | undefined
+  ): string {
     const value = String(input ?? "").trim();
     if (value.length > 0) return value;
     return `provider-${action}-${identityId}-${Date.now()}`;
@@ -593,7 +619,8 @@ export class SendingIdentitiesService {
     identity: Awaited<ReturnType<typeof prisma.sendingIdentity.findUniqueOrThrow>>;
     idempotencyKey: string;
     context: TenantRequestContext;
-    action: "provision" | "sync";
+    action: "provision" | "sync" | "link_existing";
+    overrideExternalId?: string;
     invoke: (payload: {
       sendingIdentityId: string;
       domainName: string;
@@ -639,7 +666,7 @@ export class SendingIdentitiesService {
       sendingIdentityId: input.identity.id,
       domainName: input.identity.domainName,
       fromEmail: input.identity.fromEmail,
-      providerExternalId: input.identity.providerExternalId,
+      providerExternalId: input.overrideExternalId ?? input.identity.providerExternalId,
       idempotencyKey: input.idempotencyKey
     });
 
@@ -655,6 +682,7 @@ export class SendingIdentitiesService {
       reasonCodes,
       payloadEvidence: {
         ...(result.payloadEvidence ?? {}),
+        expectedDnsRecords: result.expectedDnsRecords,
         dnsDrift: driftEvidence,
         action: input.action,
         idempotencyKey: input.idempotencyKey
@@ -665,7 +693,9 @@ export class SendingIdentitiesService {
     const eventType =
       input.action === "provision"
         ? "sending_identity.provider_sendgrid_provision_completed"
-        : result.providerAuthStatus === "FAILED"
+        : input.action === "link_existing"
+          ? "sending_identity.provider_sendgrid_sync_completed"
+          : result.providerAuthStatus === "FAILED"
           ? "sending_identity.provider_sendgrid_sync_failed"
           : "sending_identity.provider_sendgrid_sync_completed";
 

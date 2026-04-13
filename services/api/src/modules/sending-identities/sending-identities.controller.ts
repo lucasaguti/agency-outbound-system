@@ -6,7 +6,7 @@ import { RequestContext } from "../../common/decorators/request-context.decorato
 import { Roles } from "../../common/decorators/roles.decorator";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { CreateSendingIdentityDto } from "./dto/create-sending-identity.dto";
-import { SendGridProviderProvisionDto, SendGridProviderSyncDto } from "./dto/provider-auth.dto";
+import { SendGridProviderLinkExistingDto, SendGridProviderProvisionDto, SendGridProviderSyncDto } from "./dto/provider-auth.dto";
 import { ProvisionSendingIdentityDnsDto, VerifySendingIdentityDnsDto } from "./dto/provision-sending-identity-dns.dto";
 import { SendingIdentityDnsVerificationScheduler } from "./sending-identity-dns-verification.scheduler";
 import { SendingIdentityDnsVerificationService } from "./sending-identity-dns-verification.service";
@@ -72,6 +72,15 @@ export class SendingIdentitiesController {
     @RequestContext() context: TenantRequestContext
   ) {
     return this.sendingIdentitiesService.syncSendgridProvider(identityId, dto, context);
+  }
+
+  @Post(":identityId/provider/sendgrid/link-existing")
+  linkExistingSendgridProvider(
+    @Param("identityId") identityId: string,
+    @Body() dto: SendGridProviderLinkExistingDto,
+    @RequestContext() context: TenantRequestContext
+  ) {
+    return this.sendingIdentitiesService.linkExistingSendgridProvider(identityId, dto, context);
   }
 
   @Post(":identityId/dns/provision")
