@@ -50,6 +50,16 @@ export type SendingIdentityDnsSummaryResponse = {
   lastCheckedAt: string | null;
   reasonCodes: string[];
   remediationHints: string[];
+  provider: {
+    providerType: "NONE" | "SENDGRID";
+    providerAuthStatus: "UNCONFIGURED" | "PENDING" | "VERIFIED" | "FAILED" | "OVERRIDDEN";
+    providerReady: boolean;
+    providerExternalId: string | null;
+    providerLastCheckedAt: string | null;
+    providerVerifiedAt: string | null;
+    providerReasonCodes: string[];
+    providerEvidenceAvailable: boolean;
+  };
 };
 
 export type SendingIdentityDnsRecordsResponse = {

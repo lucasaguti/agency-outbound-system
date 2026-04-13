@@ -21,6 +21,7 @@ import {
   type SendingIdentityDnsSummaryResponse
 } from "./dto/sending-identity-dns-response.dto";
 import { buildSendingIdentityDnsSummary } from "./sending-identity-dns-aggregation";
+import { buildSendingIdentityProviderSummary } from "./sending-identity-provider-auth-aggregation";
 
 @Injectable()
 export class SendingIdentitiesService {
@@ -113,6 +114,8 @@ export class SendingIdentitiesService {
         fromName: dto.fromName,
         fromEmail: dto.fromEmail,
         provider: dto.provider,
+        providerType: this.inferProviderType(dto.provider),
+        providerAuthStatus: "UNCONFIGURED",
         status: dto.status ?? SendingIdentityStatus.PROVISIONING,
         spfStatus: dto.spfStatus ?? false,
         dkimStatus: dto.dkimStatus ?? false,
@@ -366,6 +369,7 @@ export class SendingIdentitiesService {
 
     return {
       ...identity,
+      providerSummary: buildSendingIdentityProviderSummary(identity),
       launchReady
     };
   }
@@ -421,7 +425,7 @@ export class SendingIdentitiesService {
     records: Awaited<ReturnType<typeof prisma.sendingIdentityDnsRecord.findMany>>,
     checkRuns: Awaited<ReturnType<typeof prisma.sendingIdentityDnsCheckRun.findMany>>
   ): SendingIdentityDnsSummaryResponse {
-    return buildSendingIdentityDnsSummary({
+    const dnsSummary = buildSendingIdentityDnsSummary({
       identity: {
         status: identity.status,
         spfStatus: identity.spfStatus,
@@ -433,6 +437,11 @@ export class SendingIdentitiesService {
       records,
       checkRuns
     });
+
+    return {
+      ...dnsSummary,
+      provider: buildSendingIdentityProviderSummary(identity)
+    };
   }
 
   async seedDefaultDnsRecords(identityId: string) {
@@ -507,5 +516,11 @@ export class SendingIdentitiesService {
     if (value.includes("cloudflare")) return "CLOUDFLARE";
     if (value.includes("route53") || value.includes("aws")) return "ROUTE53";
     return "MANUAL";
+  }
+
+  private inferProviderType(providerRaw: string): "NONE" | "SENDGRID" {
+    const value = String(providerRaw || "").trim().toLowerCase();
+    if (value.includes("sendgrid")) return "SENDGRID";
+    return "NONE";
   }
 }
