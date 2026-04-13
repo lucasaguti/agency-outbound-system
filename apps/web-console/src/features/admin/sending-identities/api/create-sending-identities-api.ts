@@ -58,9 +58,10 @@ export function createSendingIdentitiesApi(request: ApiRequest) {
         method: "DELETE"
       });
     },
-    activate(identityId: string) {
+    activate(identityId: string, input?: { breakGlassReason?: string }) {
       return request<SendingIdentityRecord>(`/sending-identities/${identityId}/activate`, {
-        method: "POST"
+        method: "POST",
+        body: input ?? {}
       });
     },
     pause(identityId: string) {

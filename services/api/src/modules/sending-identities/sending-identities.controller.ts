@@ -187,8 +187,14 @@ export class SendingIdentitiesController {
   }
 
   @Post(":identityId/activate")
-  activateIdentity(@Param("identityId") identityId: string, @RequestContext() context: TenantRequestContext) {
-    return this.sendingIdentitiesService.transitionLifecycle(identityId, "ACTIVE", context);
+  activateIdentity(
+    @Param("identityId") identityId: string,
+    @Body() dto: { breakGlassReason?: string },
+    @RequestContext() context: TenantRequestContext
+  ) {
+    return this.sendingIdentitiesService.transitionLifecycle(identityId, "ACTIVE", context, {
+      breakGlassReason: dto?.breakGlassReason
+    });
   }
 
   @Post(":identityId/pause")

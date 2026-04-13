@@ -138,7 +138,7 @@ export function SendingIdentityDetailScreen({ identityId }: { identityId: string
           return;
         }
 
-        await identitiesApi.activate(identityId);
+        await identitiesApi.activate(identityId, { breakGlassReason: overrideReason.trim() });
         setNotice(`Activated with break-glass override. Reason captured: ${overrideReason.trim()}`);
       } else {
         await identitiesApi.activate(identityId);
@@ -244,6 +244,15 @@ export function SendingIdentityDetailScreen({ identityId }: { identityId: string
                   {mutating ? "Working…" : "Pause"}
                 </button>
               </div>
+
+              {identity && asBoolean(identity.providerType === "SENDGRID", false) && !asBoolean(identity.providerReady, false) ? (
+                <section style={{ marginTop: 8, border: "1px solid #fca5a5", background: "#fef2f2", borderRadius: 8, padding: 10 }}>
+                  <strong>Provider readiness warning</strong>
+                  <p style={{ margin: "6px 0" }}>
+                    This SendGrid identity is not provider-verified. Automated outbound and manual replies are blocked until provider status is VERIFIED.
+                  </p>
+                </section>
+              ) : null}
             </article>
           ) : null}
 

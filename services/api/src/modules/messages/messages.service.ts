@@ -78,10 +78,60 @@ export class MessagesService {
       orderBy: { updatedAt: "desc" }
     });
 
-    const chosenIdentity = enrollmentIdentity ?? campaignDefaultIdentity;
+    const eligibleManualIdentity = (identity: {
+      status?: string | null;
+      providerType?: string | null;
+      providerAuthStatus?: string | null;
+    } | null): boolean => {
+      if (!identity) return false;
+      if (identity.status !== SendingIdentityStatus.ACTIVE) return false;
+      if (identity.providerType !== "SENDGRID") return true;
+      return identity.providerAuthStatus === "VERIFIED";
+    };
+
+    const enrollmentEligible = eligibleManualIdentity(enrollmentIdentity);
+    const fallbackEligible = eligibleManualIdentity(campaignDefaultIdentity);
+
+    if (enrollmentIdentity && !enrollmentEligible) {
+      await this.eventLedgerService.writeNormalizedEvent({
+        entityType: "thread",
+        entityId: thread.id,
+        eventType: "messages.manual_reply_identity_blocked_provider_not_ready",
+        eventSource: EventSource.OPERATOR_ACTION,
+        normalizedPayload: {
+          reasonCode: "sendgrid_provider_not_ready_for_manual_reply",
+          blockedIdentityId: enrollmentIdentity.id,
+          source: "thread_enrollment",
+          providerType: enrollmentIdentity.providerType,
+          providerAuthStatus: enrollmentIdentity.providerAuthStatus,
+          providerFailureReasonCode: enrollmentIdentity.providerFailureReasonCode,
+          context
+        }
+      });
+    }
+
+    if (campaignDefaultIdentity && !fallbackEligible) {
+      await this.eventLedgerService.writeNormalizedEvent({
+        entityType: "thread",
+        entityId: thread.id,
+        eventType: "messages.manual_reply_identity_blocked_provider_not_ready",
+        eventSource: EventSource.OPERATOR_ACTION,
+        normalizedPayload: {
+          reasonCode: "sendgrid_provider_not_ready_for_manual_reply",
+          blockedIdentityId: campaignDefaultIdentity.id,
+          source: "campaign_default",
+          providerType: campaignDefaultIdentity.providerType,
+          providerAuthStatus: campaignDefaultIdentity.providerAuthStatus,
+          providerFailureReasonCode: campaignDefaultIdentity.providerFailureReasonCode,
+          context
+        }
+      });
+    }
+
+    const chosenIdentity = (enrollmentEligible ? enrollmentIdentity : null) ?? (fallbackEligible ? campaignDefaultIdentity : null);
     if (!chosenIdentity) {
       throw new BadRequestException(
-        "No eligible sending identity found for thread enrollment or campaign default"
+        "No provider-ready sending identity found for thread enrollment or campaign default"
       );
     }
 

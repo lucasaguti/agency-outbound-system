@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { loadAppEnv } from "@repo/config";
 import {
   Prisma,
@@ -306,7 +306,8 @@ export class SendingIdentitiesService {
   async transitionLifecycle(
     identityId: string,
     targetStatus: SendingIdentityStatus,
-    context: TenantRequestContext
+    context: TenantRequestContext,
+    options?: { breakGlassReason?: string }
   ) {
     const existing = await this.assertIdentityExists(identityId);
 
@@ -324,8 +325,24 @@ export class SendingIdentitiesService {
 
     const dnsSummary = this.buildDnsSummary(existing, records, checkRuns);
     const providerMode = this.resolveProviderMode(existing.provider);
+    const providerSummary = buildSendingIdentityProviderSummary(existing);
+    const providerGateBlocked =
+      targetStatus === SendingIdentityStatus.ACTIVE &&
+      providerSummary.providerType === "SENDGRID" &&
+      !providerSummary.providerReady;
+    const activationBlockedReasonCodes = Array.from(
+      new Set([
+        ...(targetStatus === SendingIdentityStatus.ACTIVE && !dnsSummary.aggregate.activationGateMet ? dnsSummary.reasonCodes : []),
+        ...(providerGateBlocked ? ["sendgrid_provider_not_ready_for_activation", ...providerSummary.providerReasonCodes] : [])
+      ])
+    );
+    const breakGlassReason = String(options?.breakGlassReason ?? "").trim();
 
-    if (targetStatus === SendingIdentityStatus.ACTIVE && !dnsSummary.aggregate.activationGateMet) {
+    if (
+      targetStatus === SendingIdentityStatus.ACTIVE &&
+      activationBlockedReasonCodes.length > 0 &&
+      breakGlassReason.length === 0
+    ) {
       await this.eventLedgerService.writeNormalizedEvent({
         entityType: "sending_identity",
         entityId: existing.id,
@@ -337,8 +354,47 @@ export class SendingIdentitiesService {
             sendingIdentityId: existing.id,
             clientId: existing.clientId,
             providerMode,
+            providerType: providerSummary.providerType,
+            providerAuthStatus: providerSummary.providerAuthStatus,
             status: existing.status,
-            reasonCodes: dnsSummary.reasonCodes,
+            reasonCodes: activationBlockedReasonCodes,
+            evidenceRefs: checkRuns.map((run) => run.id).slice(0, 3),
+            source: "lifecycle_activate",
+            actor: {
+              principalId: context.principalId ?? null,
+              principalType: context.principalType ?? null,
+              role: context.role ?? null,
+              requestedFromSurface: context.requestedFromSurface ?? "unknown"
+            },
+            affectedRecords: records.map((record) => ({
+              id: record.id,
+              purpose: record.purpose,
+              recordType: record.recordType,
+              host: record.host,
+              status: record.status
+            }))
+          }
+        }
+      });
+      throw new BadRequestException("activation_gate_blocked_provider_or_dns");
+    }
+
+    if (targetStatus === SendingIdentityStatus.ACTIVE && activationBlockedReasonCodes.length === 0) {
+      await this.eventLedgerService.writeNormalizedEvent({
+        entityType: "sending_identity",
+        entityId: existing.id,
+        eventType: "sending_identity.activation_ready",
+        eventSource: "OPERATOR_ACTION",
+        normalizedPayload: {
+          context,
+          payload: {
+            sendingIdentityId: existing.id,
+            clientId: existing.clientId,
+            providerMode,
+            providerType: providerSummary.providerType,
+            providerAuthStatus: providerSummary.providerAuthStatus,
+            status: existing.status,
+            reasonCodes: activationBlockedReasonCodes,
             evidenceRefs: checkRuns.map((run) => run.id).slice(0, 3),
             source: "lifecycle_activate",
             actor: {
@@ -359,11 +415,11 @@ export class SendingIdentitiesService {
       });
     }
 
-    if (targetStatus === SendingIdentityStatus.ACTIVE && dnsSummary.aggregate.activationGateMet) {
+    if (targetStatus === SendingIdentityStatus.ACTIVE && activationBlockedReasonCodes.length > 0 && breakGlassReason.length > 0) {
       await this.eventLedgerService.writeNormalizedEvent({
         entityType: "sending_identity",
         entityId: existing.id,
-        eventType: "sending_identity.activation_ready",
+        eventType: "sending_identity.activation_break_glass_used",
         eventSource: "OPERATOR_ACTION",
         normalizedPayload: {
           context,
@@ -371,8 +427,11 @@ export class SendingIdentitiesService {
             sendingIdentityId: existing.id,
             clientId: existing.clientId,
             providerMode,
+            providerType: providerSummary.providerType,
+            providerAuthStatus: providerSummary.providerAuthStatus,
             status: existing.status,
-            reasonCodes: dnsSummary.reasonCodes,
+            breakGlassReason,
+            reasonCodes: activationBlockedReasonCodes,
             evidenceRefs: checkRuns.map((run) => run.id).slice(0, 3),
             source: "lifecycle_activate",
             actor: {
@@ -380,14 +439,7 @@ export class SendingIdentitiesService {
               principalType: context.principalType ?? null,
               role: context.role ?? null,
               requestedFromSurface: context.requestedFromSurface ?? "unknown"
-            },
-            affectedRecords: records.map((record) => ({
-              id: record.id,
-              purpose: record.purpose,
-              recordType: record.recordType,
-              host: record.host,
-              status: record.status
-            }))
+            }
           }
         }
       });
@@ -437,21 +489,25 @@ export class SendingIdentitiesService {
   }
 
   private withComputed(identity: Awaited<ReturnType<typeof prisma.sendingIdentity.findUniqueOrThrow>>) {
-    const launchReady =
+    const providerSummary = buildSendingIdentityProviderSummary(identity);
+    const dnsReady = identity.spfStatus && identity.dkimStatus && identity.dmarcStatus;
+    const providerReady = providerSummary.providerType !== "SENDGRID" || providerSummary.providerReady;
+    const lifecycleReady =
       identity.status === SendingIdentityStatus.AUTHENTICATED ||
       identity.status === SendingIdentityStatus.WARMING ||
-      identity.status === SendingIdentityStatus.ACTIVE
-        ? identity.spfStatus &&
-          identity.dkimStatus &&
-          identity.dmarcStatus &&
-          (identity.warmupState === WarmupState.WARMING || identity.warmupState === WarmupState.WARMED) &&
-          identity.reputationStatus !== ReputationStatus.CRITICAL
-        : false;
+      identity.status === SendingIdentityStatus.ACTIVE;
+    const warmupReady = identity.warmupState === WarmupState.WARMING || identity.warmupState === WarmupState.WARMED;
+    const reputationReady = identity.reputationStatus !== ReputationStatus.CRITICAL;
+    const launchReady = lifecycleReady && dnsReady && providerReady && warmupReady && reputationReady;
+    const sendEligible = identity.status === SendingIdentityStatus.ACTIVE && dnsReady && providerReady && warmupReady && reputationReady;
 
     return {
       ...identity,
-      providerSummary: buildSendingIdentityProviderSummary(identity),
-      launchReady
+      providerSummary,
+      dnsReady,
+      providerReady,
+      launchReady,
+      sendEligible
     };
   }
 

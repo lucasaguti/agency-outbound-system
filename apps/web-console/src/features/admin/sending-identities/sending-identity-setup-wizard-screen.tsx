@@ -526,6 +526,8 @@ export function SendingIdentitySetupWizardScreen({ identityId }: { identityId: s
                     if (!confirmProceed) {
                       throw new Error("Break-glass activation cancelled.");
                     }
+                    await identitiesApi.activate(identityId, { breakGlassReason: breakGlassReason.trim() });
+                    return;
                   }
                   await identitiesApi.activate(identityId);
                 }, !summary?.aggregate.activationGateMet ? "Activated with break-glass override." : "Identity activated.")

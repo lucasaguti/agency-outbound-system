@@ -75,7 +75,7 @@ export function SendingIdentitiesScreen() {
           setError("Break-glass activation cancelled: reason is required.");
           return;
         }
-        await identitiesApi.activate(identityId);
+        await identitiesApi.activate(identityId, { breakGlassReason: reason.trim() });
         setNotice(`Identity ${identityId} activated with break-glass override. Reason captured: ${reason.trim()}`);
       } else {
         await identitiesApi.activate(identityId);

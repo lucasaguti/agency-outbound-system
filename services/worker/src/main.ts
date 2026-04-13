@@ -568,6 +568,26 @@ async function processSequenceStep(enrollmentId: string, correlationId?: string)
     return;
   }
 
+  const providerNotReadyForSendgrid =
+    enrollment.sendingIdentity.providerType === "SENDGRID" && enrollment.sendingIdentity.providerAuthStatus !== "VERIFIED";
+  if (providerNotReadyForSendgrid) {
+    const reasonCode = "sendgrid_provider_not_ready_for_send";
+    await writeEvent(
+      enrollment.id,
+      "step_skipped",
+      {
+        reason: "sending_identity_provider_not_ready",
+        reasonCode,
+        providerType: enrollment.sendingIdentity.providerType,
+        providerAuthStatus: enrollment.sendingIdentity.providerAuthStatus,
+        providerExternalId: enrollment.sendingIdentity.providerExternalId ?? null,
+        providerFailureReasonCode: enrollment.sendingIdentity.providerFailureReasonCode ?? null
+      },
+      correlationId
+    );
+    return;
+  }
+
   const replyDetected = await prisma.reply.count({
     where: {
       thread: {
