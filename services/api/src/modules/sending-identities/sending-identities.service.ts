@@ -1,5 +1,7 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
+import { loadAppEnv } from "@repo/config";
 import {
+  Prisma,
   ReputationStatus,
   SendingIdentityDnsCheckRunStatus,
   SendingIdentityDnsRecordPurpose,
@@ -20,14 +22,22 @@ import {
   type SendingIdentityDnsRecordsResponse,
   type SendingIdentityDnsSummaryResponse
 } from "./dto/sending-identity-dns-response.dto";
+import type {
+  ProviderAuthSyncResult,
+  ProviderExpectedDnsRecord
+} from "./provider-auth-providers/provider-auth-adapter";
+import { SendGridAuthenticatedDomainAdapter } from "./provider-auth-providers/sendgrid-authenticated-domain.adapter";
 import { buildSendingIdentityDnsSummary } from "./sending-identity-dns-aggregation";
 import { buildSendingIdentityProviderSummary } from "./sending-identity-provider-auth-aggregation";
 
 @Injectable()
 export class SendingIdentitiesService {
+  private readonly env = loadAppEnv();
+
   constructor(
     private readonly eventLedgerService: EventLedgerService,
-    private readonly notificationsService: NotificationsService
+    private readonly notificationsService: NotificationsService,
+    private readonly sendGridProviderAdapter: SendGridAuthenticatedDomainAdapter
   ) {}
 
   async listSendingIdentities() {
@@ -103,6 +113,55 @@ export class SendingIdentitiesService {
     ]);
 
     return this.buildDnsSummary(identity, records, checkRuns);
+  }
+
+  async getProviderSummary(identityId: string) {
+    const identity = await this.assertIdentityExists(identityId);
+    const latestSnapshot = await prisma.sendingIdentityProviderAuthSnapshot.findFirst({
+      where: { sendingIdentityId: identityId, isLatest: true },
+      orderBy: [{ observedAt: "desc" }]
+    });
+
+    return {
+      identityId,
+      provider: buildSendingIdentityProviderSummary(identity),
+      latestSnapshot: latestSnapshot
+        ? {
+            id: latestSnapshot.id,
+            providerType: latestSnapshot.providerType,
+            providerExternalId: latestSnapshot.providerExternalId,
+            providerStatus: latestSnapshot.providerStatus,
+            observedAt: latestSnapshot.observedAt.toISOString(),
+            reasonCodes: latestSnapshot.reasonCodes,
+            payloadEvidence: latestSnapshot.payloadEvidence,
+            isLatest: latestSnapshot.isLatest
+          }
+        : null
+    };
+  }
+
+  async provisionSendgridProvider(identityId: string, dto: { idempotencyKey?: string } | undefined, context: TenantRequestContext) {
+    const identity = await this.assertIdentityExists(identityId);
+    const idempotencyKey = this.resolveProviderIdempotencyKey("provision", identityId, dto?.idempotencyKey);
+    return this.runSendgridProviderOperation({
+      identity,
+      idempotencyKey,
+      context,
+      action: "provision",
+      invoke: (input) => this.sendGridProviderAdapter.provisionAuthenticatedDomain(input)
+    });
+  }
+
+  async syncSendgridProvider(identityId: string, dto: { idempotencyKey?: string } | undefined, context: TenantRequestContext) {
+    const identity = await this.assertIdentityExists(identityId);
+    const idempotencyKey = this.resolveProviderIdempotencyKey("sync", identityId, dto?.idempotencyKey);
+    return this.runSendgridProviderOperation({
+      identity,
+      idempotencyKey,
+      context,
+      action: "sync",
+      invoke: (input) => this.sendGridProviderAdapter.syncAuthenticatedDomain(input)
+    });
   }
 
   async createSendingIdentity(dto: CreateSendingIdentityDto, context: TenantRequestContext) {
@@ -522,5 +581,233 @@ export class SendingIdentitiesService {
     const value = String(providerRaw || "").trim().toLowerCase();
     if (value.includes("sendgrid")) return "SENDGRID";
     return "NONE";
+  }
+
+  private resolveProviderIdempotencyKey(action: "provision" | "sync", identityId: string, input: string | undefined): string {
+    const value = String(input ?? "").trim();
+    if (value.length > 0) return value;
+    return `provider-${action}-${identityId}-${Date.now()}`;
+  }
+
+  private async runSendgridProviderOperation(input: {
+    identity: Awaited<ReturnType<typeof prisma.sendingIdentity.findUniqueOrThrow>>;
+    idempotencyKey: string;
+    context: TenantRequestContext;
+    action: "provision" | "sync";
+    invoke: (payload: {
+      sendingIdentityId: string;
+      domainName: string;
+      fromEmail: string;
+      providerExternalId: string | null;
+      idempotencyKey: string;
+    }) => Promise<ProviderAuthSyncResult>;
+  }) {
+    const providerType = input.identity.providerType === "SENDGRID" ? "SENDGRID" : this.inferProviderType(input.identity.provider);
+    if (providerType !== "SENDGRID") {
+      const disabled = this.makeDisabledResult("sendgrid_provider_type_unsupported", {
+        providerType,
+        providerLabel: input.identity.provider,
+        action: input.action
+      });
+      const updated = await this.persistProviderState(input.identity, disabled);
+      await this.writeProviderEvent(input.identity.id, `sending_identity.provider_sendgrid_${input.action}_failed`, input.context, disabled);
+      return {
+        identityId: input.identity.id,
+        provider: buildSendingIdentityProviderSummary(updated),
+        disabled: true,
+        reasonCodes: disabled.reasonCodes
+      };
+    }
+
+    const availability = this.evaluateSendgridAvailability();
+    if (!availability.enabled) {
+      const disabled = this.makeDisabledResult(availability.reasonCodes[0] ?? "sendgrid_provider_unconfigured", {
+        reasonCodes: availability.reasonCodes,
+        action: input.action
+      });
+      const updated = await this.persistProviderState(input.identity, disabled);
+      await this.writeProviderEvent(input.identity.id, `sending_identity.provider_sendgrid_${input.action}_failed`, input.context, disabled);
+      return {
+        identityId: input.identity.id,
+        provider: buildSendingIdentityProviderSummary(updated),
+        disabled: true,
+        reasonCodes: disabled.reasonCodes
+      };
+    }
+
+    let result = await input.invoke({
+      sendingIdentityId: input.identity.id,
+      domainName: input.identity.domainName,
+      fromEmail: input.identity.fromEmail,
+      providerExternalId: input.identity.providerExternalId,
+      idempotencyKey: input.idempotencyKey
+    });
+
+    const driftEvidence = await this.buildProviderDnsDriftEvidence(input.identity.id, result.expectedDnsRecords);
+    const reasonCodes = Array.from(
+      new Set([
+        ...(result.reasonCodes ?? []),
+        ...(driftEvidence.driftDetected ? ["sendgrid_provider_dns_drift_detected"] : [])
+      ])
+    );
+    result = {
+      ...result,
+      reasonCodes,
+      payloadEvidence: {
+        ...(result.payloadEvidence ?? {}),
+        dnsDrift: driftEvidence,
+        action: input.action,
+        idempotencyKey: input.idempotencyKey
+      }
+    };
+
+    const updated = await this.persistProviderState(input.identity, result);
+    const eventType =
+      input.action === "provision"
+        ? "sending_identity.provider_sendgrid_provision_completed"
+        : result.providerAuthStatus === "FAILED"
+          ? "sending_identity.provider_sendgrid_sync_failed"
+          : "sending_identity.provider_sendgrid_sync_completed";
+
+    await this.writeProviderEvent(input.identity.id, eventType, input.context, result);
+
+    return {
+      identityId: input.identity.id,
+      provider: buildSendingIdentityProviderSummary(updated),
+      disabled: false,
+      reasonCodes: result.reasonCodes,
+      driftEvidence
+    };
+  }
+
+  private evaluateSendgridAvailability(): { enabled: boolean; reasonCodes: string[] } {
+    const enabled = (this.env as Record<string, unknown>).SENDGRID_AUTH_DOMAIN_SYNC_ENABLED === true;
+    if (!enabled) {
+      return { enabled: false, reasonCodes: ["sendgrid_provider_feature_disabled"] };
+    }
+
+    const apiKey = String(this.env.SENDGRID_API_KEY ?? "").trim();
+    if (!apiKey) {
+      return { enabled: false, reasonCodes: ["sendgrid_provider_unconfigured"] };
+    }
+    if (!apiKey.startsWith("SG.")) {
+      return { enabled: false, reasonCodes: ["sendgrid_provider_config_incomplete"] };
+    }
+    return { enabled: true, reasonCodes: [] };
+  }
+
+  private makeDisabledResult(reasonCode: string, payloadEvidence: Record<string, unknown>): ProviderAuthSyncResult {
+    return {
+      providerExternalId: null,
+      providerAuthStatus: "UNCONFIGURED",
+      reasonCodes: [reasonCode],
+      checkedAt: new Date(),
+      verifiedAt: null,
+      expectedDnsRecords: [],
+      payloadEvidence
+    };
+  }
+
+  private async persistProviderState(
+    identity: Awaited<ReturnType<typeof prisma.sendingIdentity.findUniqueOrThrow>>,
+    result: ProviderAuthSyncResult
+  ) {
+    const reasonCodes = Array.from(new Set(result.reasonCodes ?? []));
+    const providerFailureReasonCode =
+      result.providerAuthStatus === "FAILED" || result.providerAuthStatus === "UNCONFIGURED"
+        ? (reasonCodes[0] ?? null)
+        : null;
+
+    return prisma.$transaction(async (tx) => {
+      await tx.sendingIdentityProviderAuthSnapshot.updateMany({
+        where: { sendingIdentityId: identity.id, isLatest: true },
+        data: { isLatest: false }
+      });
+
+      const updated = await tx.sendingIdentity.update({
+        where: { id: identity.id },
+        data: {
+          providerType: "SENDGRID",
+          providerAuthStatus: result.providerAuthStatus,
+          providerExternalId: result.providerExternalId,
+          providerLastCheckedAt: result.checkedAt,
+          providerVerifiedAt: result.verifiedAt,
+          providerFailureReasonCode,
+          providerMetadata: result.payloadEvidence as Prisma.InputJsonValue
+        }
+      });
+
+      await tx.sendingIdentityProviderAuthSnapshot.create({
+        data: {
+          sendingIdentityId: identity.id,
+          providerType: "SENDGRID",
+          providerExternalId: result.providerExternalId,
+          providerStatus: result.providerAuthStatus,
+          observedAt: result.checkedAt,
+          reasonCodes,
+          payloadEvidence: result.payloadEvidence as Prisma.InputJsonValue,
+          isLatest: true
+        }
+      });
+
+      return updated;
+    });
+  }
+
+  private async buildProviderDnsDriftEvidence(identityId: string, expected: ProviderExpectedDnsRecord[]) {
+    const existing = await prisma.sendingIdentityDnsRecord.findMany({
+      where: { sendingIdentityId: identityId },
+      orderBy: [{ purpose: "asc" }, { host: "asc" }]
+    });
+
+    const actualByHostType = new Map<string, string>();
+    for (const row of existing) {
+      actualByHostType.set(`${row.host.toLowerCase()}::${row.recordType.toUpperCase()}`, row.expectedValue);
+    }
+
+    const missingOrMismatch = expected
+      .map((entry) => {
+        const key = `${entry.host.toLowerCase()}::${entry.recordType.toUpperCase()}`;
+        const current = actualByHostType.get(key);
+        return {
+          host: entry.host,
+          recordType: entry.recordType,
+          expectedValue: entry.expectedValue,
+          actualValue: current ?? null,
+          matched: current === entry.expectedValue
+        };
+      })
+      .filter((entry) => !entry.matched);
+
+    return {
+      driftDetected: missingOrMismatch.length > 0,
+      missingOrMismatch,
+      comparedCount: expected.length
+    };
+  }
+
+  private async writeProviderEvent(
+    identityId: string,
+    eventType: string,
+    context: TenantRequestContext,
+    result: ProviderAuthSyncResult
+  ) {
+    await this.eventLedgerService.writeNormalizedEvent({
+      entityType: "sending_identity",
+      entityId: identityId,
+      eventType,
+      eventSource: "OPERATOR_ACTION",
+      normalizedPayload: {
+        context,
+        payload: {
+          sendingIdentityId: identityId,
+          providerExternalId: result.providerExternalId,
+          providerStatus: result.providerAuthStatus,
+          reasonCodes: result.reasonCodes,
+          expectedDnsRecords: result.expectedDnsRecords,
+          evidence: result.payloadEvidence
+        }
+      }
+    });
   }
 }
