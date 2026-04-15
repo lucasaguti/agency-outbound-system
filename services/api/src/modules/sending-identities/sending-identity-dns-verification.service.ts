@@ -128,6 +128,10 @@ export class SendingIdentityDnsVerificationService {
       }
 
       const result = await this.resolveAndCompare(record.recordType, record.host, record.expectedValue);
+      const recordReasonCodes = Array.from(new Set(result.reasonCodes));
+      if (record.purpose === SendingIdentityDnsRecordPurpose.DMARC && recordReasonCodes.includes("value_mismatch")) {
+        recordReasonCodes.push("dmarc_template_mismatch_configured_policy");
+      }
       const status =
         result.status === "verified"
           ? SendingIdentityDnsRecordStatus.VERIFIED
@@ -141,7 +145,7 @@ export class SendingIdentityDnsVerificationService {
       if (status === SendingIdentityDnsRecordStatus.FAILED) failedCount += 1;
       if (status === SendingIdentityDnsRecordStatus.UNAVAILABLE) unavailableCount += 1;
 
-      for (const code of result.reasonCodes) reasonCodes.add(code);
+      for (const code of recordReasonCodes) reasonCodes.add(code);
 
       const staleReason =
         record.lastCheckedAt && now.getTime() - record.lastCheckedAt.getTime() > 24 * 60 * 60 * 1000
@@ -160,7 +164,7 @@ export class SendingIdentityDnsVerificationService {
           evidence: {
             verification: {
               checkedAt: now.toISOString(),
-              reasonCodes: staleReason ? [...result.reasonCodes, staleReason] : result.reasonCodes,
+              reasonCodes: staleReason ? [...recordReasonCodes, staleReason] : recordReasonCodes,
               observedValues: result.observedValues,
               expectedValue: record.expectedValue,
               correlationId,
@@ -174,7 +178,7 @@ export class SendingIdentityDnsVerificationService {
         recordId: record.id,
         host: record.host,
         status,
-        reasonCodes: staleReason ? [...result.reasonCodes, staleReason] : result.reasonCodes,
+        reasonCodes: staleReason ? [...recordReasonCodes, staleReason] : recordReasonCodes,
         observedValues: result.observedValues,
         ttlSeconds: result.ttlSeconds ?? record.ttlSeconds
       });

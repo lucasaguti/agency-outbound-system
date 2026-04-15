@@ -642,6 +642,7 @@ export class SendingIdentitiesService {
 
   async seedDefaultDnsRecords(identityId: string) {
     const identity = await this.assertIdentityExists(identityId);
+    const dmarcRuaMailbox = this.resolveDmarcRuaMailbox(identity.domainName);
 
     await prisma.sendingIdentityDnsRecord.createMany({
       data: [
@@ -668,7 +669,7 @@ export class SendingIdentitiesService {
           recordType: "TXT",
           purpose: SendingIdentityDnsRecordPurpose.DMARC,
           host: `_dmarc.${identity.domainName}`,
-          expectedValue: `v=DMARC1; p=none; rua=mailto:postmaster@${identity.domainName}`,
+          expectedValue: `v=DMARC1; p=none; rua=mailto:${dmarcRuaMailbox}`,
           status: identity.dmarcStatus ? SendingIdentityDnsRecordStatus.VERIFIED : SendingIdentityDnsRecordStatus.PENDING,
           evidence: { seededFromLegacy: true, legacyField: "dmarcStatus" }
         }
@@ -687,6 +688,23 @@ export class SendingIdentitiesService {
         }
       }
     });
+  }
+
+  private resolveDmarcRuaMailbox(domainName: string): string {
+    const configured = String((this.env as Record<string, unknown>).DEFAULT_DMARC_RUA_MAILBOX ?? "")
+      .trim()
+      .toLowerCase();
+    if (configured.includes("@")) {
+      return configured;
+    }
+    return `dmarc@${this.normalizeDomainHost(domainName)}`;
+  }
+
+  private normalizeDomainHost(input: string): string {
+    return String(input ?? "")
+      .trim()
+      .toLowerCase()
+      .replace(/\.+$/, "");
   }
 
   private async writeIdentityEvent(

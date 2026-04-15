@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
+import { loadAppEnv } from "@repo/config";
 import {
   Prisma,
   SendingIdentityDnsProviderMode,
@@ -27,6 +28,8 @@ import { Route53DnsProviderAdapter } from "./dns-providers/route53-dns-provider.
 
 @Injectable()
 export class SendingIdentityDnsService {
+  private readonly env = loadAppEnv();
+
   constructor(
     private readonly eventLedgerService: EventLedgerService,
     private readonly manualAdapter: ManualDnsProviderAdapter,
@@ -387,6 +390,7 @@ export class SendingIdentityDnsService {
   private buildExpectedRecords(
     identity: Awaited<ReturnType<typeof prisma.sendingIdentity.findUniqueOrThrow>>
   ): DnsProvisioningRecordInput[] {
+    const dmarcRuaMailbox = this.resolveDmarcRuaMailbox(identity.domainName);
     return [
       {
         id: `${identity.id}:spf`,
@@ -407,7 +411,7 @@ export class SendingIdentityDnsService {
         purpose: SendingIdentityDnsRecordPurpose.DMARC,
         recordType: SendingIdentityDnsRecordType.TXT,
         host: `_dmarc.${identity.domainName}`,
-        expectedValue: `v=DMARC1; p=none; rua=mailto:postmaster@${identity.domainName}`
+        expectedValue: `v=DMARC1; p=none; rua=mailto:${dmarcRuaMailbox}`
       },
       {
         id: `${identity.id}:return-path`,
@@ -417,6 +421,16 @@ export class SendingIdentityDnsService {
         expectedValue: "u123.wl.sendgrid.net"
       }
     ];
+  }
+
+  private resolveDmarcRuaMailbox(domainName: string): string {
+    const configured = String((this.env as Record<string, unknown>).DEFAULT_DMARC_RUA_MAILBOX ?? "")
+      .trim()
+      .toLowerCase();
+    if (configured.includes("@")) {
+      return configured;
+    }
+    return `dmarc@${this.normalizeHost(domainName)}`;
   }
 
   private normalizeProviderExpectedRecord(
