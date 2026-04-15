@@ -28,6 +28,8 @@ import type {
 } from "./provider-auth-providers/provider-auth-adapter";
 import { SendGridAuthenticatedDomainAdapter } from "./provider-auth-providers/sendgrid-authenticated-domain.adapter";
 import { buildSendingIdentityDnsSummary } from "./sending-identity-dns-aggregation";
+import { SendingIdentityDnsService } from "./sending-identity-dns.service";
+import { SendingIdentityDnsVerificationService } from "./sending-identity-dns-verification.service";
 import { buildSendingIdentityProviderSummary } from "./sending-identity-provider-auth-aggregation";
 
 @Injectable()
@@ -37,7 +39,9 @@ export class SendingIdentitiesService {
   constructor(
     private readonly eventLedgerService: EventLedgerService,
     private readonly notificationsService: NotificationsService,
-    private readonly sendGridProviderAdapter: SendGridAuthenticatedDomainAdapter
+    private readonly sendGridProviderAdapter: SendGridAuthenticatedDomainAdapter,
+    private readonly sendingIdentityDnsService: SendingIdentityDnsService,
+    private readonly sendingIdentityDnsVerificationService: SendingIdentityDnsVerificationService
   ) {}
 
   async listSendingIdentities() {
@@ -803,10 +807,138 @@ export class SendingIdentitiesService {
     });
 
     const driftEvidence = await this.buildProviderDnsDriftEvidence(input.identity.id, result.expectedDnsRecords);
+    const reconcileSummary = await this.sendingIdentityDnsService.reconcileProviderExpectedDnsRecords({
+      sendingIdentityId: input.identity.id,
+      providerType: "SENDGRID",
+      expectedDnsRecords: result.expectedDnsRecords,
+      sourceMetadata: {
+        source: "step100_provider_expected_dns_reconcile",
+        providerAction: input.action,
+        idempotencyKey: input.idempotencyKey,
+        providerExternalId: result.providerExternalId
+      }
+    });
+
+    await this.eventLedgerService.writeNormalizedEvent({
+      entityType: "sending_identity",
+      entityId: input.identity.id,
+      eventType: "sending_identity.provider_dns_reconciled",
+      eventSource: "OPERATOR_ACTION",
+      normalizedPayload: {
+        context: input.context,
+        payload: {
+          sendingIdentityId: input.identity.id,
+          providerType: "SENDGRID",
+          providerAction: input.action,
+          idempotencyKey: input.idempotencyKey,
+          counts: {
+            created: reconcileSummary.createdCount,
+            updated: reconcileSummary.updatedCount,
+            unchanged: reconcileSummary.unchangedCount,
+            replaced: reconcileSummary.replacedCount
+          },
+          affectedRecordIds: reconcileSummary.affectedRecordIds,
+          expectedRecordCount: result.expectedDnsRecords.length,
+          source: "provider_sync_cycle"
+        }
+      }
+    });
+
+    let verificationOutcome:
+      | {
+          status: SendingIdentityDnsCheckRunStatus;
+          checkRunId: string;
+          reasonCodes: string[];
+        }
+      | {
+          status: "FAILED";
+          checkRunId: null;
+          reasonCodes: string[];
+          error: string;
+        };
+
+    try {
+      const verification = await this.sendingIdentityDnsVerificationService.verifyRecords(
+        input.identity.id,
+        {
+          idempotencyKey: `provider-reconcile-verify-${input.identity.id}-${Date.now()}`,
+          correlationId: `provider-reconcile-${input.identity.id}`,
+          source: "worker",
+          force: true
+        },
+        input.context
+      );
+
+      verificationOutcome = {
+        status: verification.status,
+        checkRunId: verification.checkRunId,
+        reasonCodes: verification.reasonCodes
+      };
+
+      if (verification.status !== SendingIdentityDnsCheckRunStatus.SUCCEEDED) {
+        await this.eventLedgerService.writeNormalizedEvent({
+          entityType: "sending_identity",
+          entityId: input.identity.id,
+          eventType: "sending_identity.provider_dns_reconcile_failed",
+          eventSource: "SYSTEM_RULE",
+          normalizedPayload: {
+            context: input.context,
+            payload: {
+              sendingIdentityId: input.identity.id,
+              providerType: "SENDGRID",
+              failureReason: "verification_not_succeeded",
+              verificationStatus: verification.status,
+              verificationCheckRunId: verification.checkRunId,
+              verificationReasonCodes: verification.reasonCodes,
+              counts: {
+                created: reconcileSummary.createdCount,
+                updated: reconcileSummary.updatedCount,
+                unchanged: reconcileSummary.unchangedCount,
+                replaced: reconcileSummary.replacedCount
+              }
+            }
+          }
+        });
+      }
+    } catch (error) {
+      verificationOutcome = {
+        status: "FAILED",
+        checkRunId: null,
+        reasonCodes: ["sendgrid_provider_dns_reconcile_verify_failed"],
+        error: error instanceof Error ? error.message : String(error)
+      };
+
+      await this.eventLedgerService.writeNormalizedEvent({
+        entityType: "sending_identity",
+        entityId: input.identity.id,
+        eventType: "sending_identity.provider_dns_reconcile_failed",
+        eventSource: "SYSTEM_RULE",
+        normalizedPayload: {
+          context: input.context,
+          payload: {
+            sendingIdentityId: input.identity.id,
+            providerType: "SENDGRID",
+            failureReason: "verification_threw",
+            error: verificationOutcome.error,
+            counts: {
+              created: reconcileSummary.createdCount,
+              updated: reconcileSummary.updatedCount,
+              unchanged: reconcileSummary.unchangedCount,
+              replaced: reconcileSummary.replacedCount
+            }
+          }
+        }
+      });
+    }
     const reasonCodes = Array.from(
       new Set([
         ...(result.reasonCodes ?? []),
-        ...(driftEvidence.driftDetected ? ["sendgrid_provider_dns_drift_detected"] : [])
+        ...(driftEvidence.driftDetected ? ["sendgrid_provider_dns_drift_detected"] : []),
+        ...(verificationOutcome.status === "FAILED"
+          ? ["sendgrid_provider_dns_reconcile_verify_failed"]
+          : verificationOutcome.status !== SendingIdentityDnsCheckRunStatus.SUCCEEDED
+            ? ["sendgrid_provider_dns_reconcile_verify_partial", ...verificationOutcome.reasonCodes]
+            : [])
       ])
     );
     result = {
@@ -815,6 +947,15 @@ export class SendingIdentitiesService {
       payloadEvidence: {
         ...(result.payloadEvidence ?? {}),
         expectedDnsRecords: result.expectedDnsRecords,
+        dnsReconcile: {
+          created: reconcileSummary.createdCount,
+          updated: reconcileSummary.updatedCount,
+          unchanged: reconcileSummary.unchangedCount,
+          replaced: reconcileSummary.replacedCount,
+          affectedRecordIds: reconcileSummary.affectedRecordIds,
+          normalizedRecords: reconcileSummary.normalizedRecords
+        },
+        verification: verificationOutcome,
         dnsDrift: driftEvidence,
         action: input.action,
         idempotencyKey: input.idempotencyKey

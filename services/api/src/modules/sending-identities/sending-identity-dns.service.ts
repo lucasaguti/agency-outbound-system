@@ -15,6 +15,7 @@ import type {
   ProvisionSendingIdentityDnsResponse,
   SendingIdentityDnsProvisioningSessionResponse
 } from "./dto/sending-identity-dns-provisioning.dto";
+import type { ProviderExpectedDnsRecord } from "./provider-auth-providers/provider-auth-adapter";
 import {
   type DnsProviderAdapter,
   type DnsProviderProvisionInput,
@@ -252,6 +253,137 @@ export class SendingIdentityDnsService {
     return session ? this.toProvisioningSessionRow(session) : null;
   }
 
+  async reconcileProviderExpectedDnsRecords(input: {
+    sendingIdentityId: string;
+    providerType: "SENDGRID" | "NONE";
+    expectedDnsRecords: ProviderExpectedDnsRecord[];
+    sourceMetadata?: Record<string, unknown>;
+  }): Promise<{
+    createdCount: number;
+    updatedCount: number;
+    unchangedCount: number;
+    replacedCount: number;
+    affectedRecordIds: string[];
+    normalizedRecords: Array<{
+      purpose: SendingIdentityDnsRecordPurpose;
+      recordType: SendingIdentityDnsRecordType;
+      host: string;
+      expectedValue: string;
+      providerRecordId: string | null;
+    }>;
+  }> {
+    if (input.providerType !== "SENDGRID") {
+      return {
+        createdCount: 0,
+        updatedCount: 0,
+        unchangedCount: 0,
+        replacedCount: 0,
+        affectedRecordIds: [],
+        normalizedRecords: []
+      };
+    }
+
+    const identity = await this.assertIdentityExists(input.sendingIdentityId);
+    const normalizedRecords = input.expectedDnsRecords
+      .map((record) => this.normalizeProviderExpectedRecord(record, identity.domainName))
+      .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
+
+    const deduped = new Map<string, (typeof normalizedRecords)[number]>();
+    for (const row of normalizedRecords) {
+      deduped.set(`${row.purpose}::${row.recordType}::${row.host}`, row);
+    }
+    const canonicalRecords = [...deduped.values()];
+
+    const existing = await prisma.sendingIdentityDnsRecord.findMany({
+      where: { sendingIdentityId: input.sendingIdentityId },
+      orderBy: [{ purpose: "asc" }, { host: "asc" }, { createdAt: "asc" }]
+    });
+    const existingByPurposeHost = new Map<string, (typeof existing)[number]>();
+    const existingByHostType = new Map<string, (typeof existing)[number]>();
+    for (const row of existing) {
+      existingByPurposeHost.set(`${row.purpose}::${this.normalizeHost(row.host)}`, row);
+      existingByHostType.set(`${row.recordType}::${this.normalizeHost(row.host)}`, row);
+    }
+
+    let createdCount = 0;
+    let updatedCount = 0;
+    let unchangedCount = 0;
+    let replacedCount = 0;
+    const affectedRecordIds: string[] = [];
+
+    for (const row of canonicalRecords) {
+      const exact = existingByPurposeHost.get(`${row.purpose}::${row.host}`);
+      const fallback = existingByHostType.get(`${row.recordType}::${row.host}`);
+      const target = exact ?? fallback;
+
+      if (!target) {
+        const created = await prisma.sendingIdentityDnsRecord.create({
+          data: {
+            sendingIdentityId: input.sendingIdentityId,
+            purpose: row.purpose,
+            recordType: row.recordType,
+            host: row.host,
+            expectedValue: row.expectedValue,
+            providerRecordId: row.providerRecordId,
+            status: SendingIdentityDnsRecordStatus.PENDING,
+            evidence: {
+              source: "step100_provider_expected_dns_reconcile",
+              providerType: input.providerType,
+              ...(input.sourceMetadata ?? {})
+            }
+          }
+        });
+        createdCount += 1;
+        affectedRecordIds.push(created.id);
+        continue;
+      }
+
+      const placeholderPattern = /pending-provider-target\.example\.invalid|example\.invalid/i;
+      const replacedPlaceholder = placeholderPattern.test(String(target.expectedValue ?? "")) && target.expectedValue !== row.expectedValue;
+      const changed =
+        target.expectedValue !== row.expectedValue ||
+        target.recordType !== row.recordType ||
+        target.purpose !== row.purpose ||
+        (target.providerRecordId ?? null) !== row.providerRecordId;
+
+      if (!changed) {
+        unchangedCount += 1;
+        affectedRecordIds.push(target.id);
+        continue;
+      }
+
+      const updated = await prisma.sendingIdentityDnsRecord.update({
+        where: { id: target.id },
+        data: {
+          purpose: row.purpose,
+          recordType: row.recordType,
+          host: row.host,
+          expectedValue: row.expectedValue,
+          providerRecordId: row.providerRecordId,
+          status: SendingIdentityDnsRecordStatus.PENDING,
+          evidence: {
+            source: "step100_provider_expected_dns_reconcile",
+            providerType: input.providerType,
+            replacedPlaceholder,
+            ...(input.sourceMetadata ?? {})
+          }
+        }
+      });
+      updatedCount += 1;
+      if (replacedPlaceholder) replacedCount += 1;
+      affectedRecordIds.push(updated.id);
+    }
+
+    return {
+      createdCount,
+      updatedCount,
+      unchangedCount,
+      replacedCount,
+      affectedRecordIds,
+      normalizedRecords: canonicalRecords
+    };
+  }
+
   private buildExpectedRecords(
     identity: Awaited<ReturnType<typeof prisma.sendingIdentity.findUniqueOrThrow>>
   ): DnsProvisioningRecordInput[] {
@@ -285,6 +417,82 @@ export class SendingIdentityDnsService {
         expectedValue: "u123.wl.sendgrid.net"
       }
     ];
+  }
+
+  private normalizeProviderExpectedRecord(
+    record: ProviderExpectedDnsRecord,
+    domainName: string
+  ):
+    | {
+        purpose: SendingIdentityDnsRecordPurpose;
+        recordType: SendingIdentityDnsRecordType;
+        host: string;
+        expectedValue: string;
+        providerRecordId: string | null;
+      }
+    | null {
+    const host = this.normalizeHost(record.host);
+    if (!host) return null;
+
+    const recordType = this.normalizeRecordType(record.recordType);
+    const expectedValue = this.normalizeExpectedValue(record.expectedValue, recordType);
+    const purpose = this.mapPurpose({ host, recordType, domainName: this.normalizeHost(domainName) });
+
+    return {
+      purpose,
+      recordType,
+      host,
+      expectedValue,
+      providerRecordId: null
+    };
+  }
+
+  private normalizeHost(input: string): string {
+    return String(input ?? "")
+      .trim()
+      .toLowerCase()
+      .replace(/\.+$/, "");
+  }
+
+  private normalizeRecordType(input: string): SendingIdentityDnsRecordType {
+    const value = String(input ?? "").trim().toUpperCase();
+    if (value === "CNAME") return SendingIdentityDnsRecordType.CNAME;
+    if (value === "MX") return SendingIdentityDnsRecordType.MX;
+    if (value === "A") return SendingIdentityDnsRecordType.A;
+    if (value === "AAAA") return SendingIdentityDnsRecordType.AAAA;
+    return SendingIdentityDnsRecordType.TXT;
+  }
+
+  private normalizeExpectedValue(value: string, type: SendingIdentityDnsRecordType): string {
+    const trimmed = String(value ?? "").trim();
+    if (type === SendingIdentityDnsRecordType.CNAME || type === SendingIdentityDnsRecordType.MX) {
+      return trimmed.toLowerCase().replace(/\.+$/, "");
+    }
+    if (type === SendingIdentityDnsRecordType.TXT) {
+      const withoutOuterQuotes = trimmed.replace(/^"(.*)"$/s, "$1");
+      return withoutOuterQuotes.replace(/\s+/g, " ").trim();
+    }
+    return trimmed;
+  }
+
+  private mapPurpose(input: {
+    host: string;
+    recordType: SendingIdentityDnsRecordType;
+    domainName: string;
+  }): SendingIdentityDnsRecordPurpose {
+    if (input.recordType === SendingIdentityDnsRecordType.TXT && input.host === input.domainName) {
+      return SendingIdentityDnsRecordPurpose.SPF;
+    }
+    if (input.recordType === SendingIdentityDnsRecordType.TXT && input.host.startsWith("_dmarc.")) {
+      return SendingIdentityDnsRecordPurpose.DMARC;
+    }
+    if (input.recordType === SendingIdentityDnsRecordType.CNAME && input.host.includes("._domainkey.")) {
+      return SendingIdentityDnsRecordPurpose.DKIM;
+    }
+    if (input.recordType === SendingIdentityDnsRecordType.CNAME && input.host.startsWith("bounces.")) {
+      return SendingIdentityDnsRecordPurpose.RETURN_PATH;
+    }
+    return SendingIdentityDnsRecordPurpose.CUSTOM;
   }
 
   private resolveProviderMode(providerRaw: string): SendingIdentityDnsProviderMode {
