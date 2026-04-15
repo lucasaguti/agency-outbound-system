@@ -80,7 +80,16 @@ export class SendGridAuthenticatedDomainAdapter extends ProviderAuthAdapter {
 
   async syncAuthenticatedDomain(input: ProviderAuthProvisionInput): Promise<ProviderAuthSyncResult> {
     if (input.providerExternalId) {
-      return this.getAuthenticatedDomain(input.providerExternalId);
+      const firstRead = await this.getAuthenticatedDomain(input.providerExternalId);
+
+      if (firstRead.providerAuthStatus === "PENDING") {
+        const validateTriggered = await this.triggerAuthenticatedDomainValidate(input.providerExternalId);
+        if (validateTriggered) {
+          return this.getAuthenticatedDomain(input.providerExternalId);
+        }
+      }
+
+      return firstRead;
     }
     return this.provisionAuthenticatedDomain(input);
   }
@@ -156,6 +165,30 @@ export class SendGridAuthenticatedDomainAdapter extends ProviderAuthAdapter {
             : "";
     const recordType = typeof record.type === "string" ? record.type : fallbackType;
     return [{ host, expectedValue, recordType }];
+  }
+
+  private async triggerAuthenticatedDomainValidate(providerExternalId: string): Promise<boolean> {
+    const key = this.readApiKey();
+    if (!key) {
+      return false;
+    }
+
+    try {
+      const response = await fetch(
+        `${this.baseUrl()}/v3/whitelabel/domains/${encodeURIComponent(providerExternalId)}/validate`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${key}`,
+            "Content-Type": "application/json"
+          }
+        }
+      );
+
+      return response.ok;
+    } catch {
+      return false;
+    }
   }
 
   private unconfiguredResult(reasonCode: string, payloadEvidence: Record<string, unknown>): ProviderAuthSyncResult {
