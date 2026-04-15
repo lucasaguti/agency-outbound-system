@@ -73,3 +73,34 @@ When activation is blocked or sending-identity reason codes are degraded:
 - Setup wizard/detail expose timeline + health diagnostics links.
 - Runtime regression and verifier outputs are attached to rollout evidence.
 
+## Step 102 runtime drift-truth guidance
+
+Use this interpretation model after Steps 100–101 alignment:
+
+- Provider-backed expected DNS rows are canonical immediately after provision/sync reconcile.
+- Internal DNS expected rows should reflect provider `expectedDnsRecords` and replace stale placeholder expectations when provider targets are now known.
+- Verification runs immediately after reconcile; treat `sending_identity.provider_dns_reconcile_failed` as verify-path evidence, not silent drift.
+
+When diagnostics are degraded, classify into one of these concrete states:
+
+1. **provider not synced**
+   - Indicators: stale/missing provider check freshness, unverified provider auth state, missing recent provider lifecycle events.
+   - Action: run provider sync/provision or link-existing flow, then re-check provider summary and timeline.
+
+2. **internal reconcile failed**
+   - Indicators: reconcile failure event, reconcile verify failure/partial reason codes.
+   - Action: inspect reconcile event payload counts/evidence, resolve failing expected row updates, rerun provider operation.
+
+3. **live DNS mismatch**
+   - Indicators: provider/internal expected rows look current, but DNS verify outputs still show `record_missing` / `value_mismatch`.
+   - Action: apply DNS provider/manual instructions to match reconciled expected values, then rerun verification.
+
+4. **DMARC policy mismatch**
+   - Indicators: DMARC mismatch reason includes configured-policy diagnostic (`dmarc_template_mismatch_configured_policy`).
+   - Action: align live DMARC `rua` mailbox with configured policy (`DEFAULT_DMARC_RUA_MAILBOX`) or update policy intentionally.
+
+Drift truth rule:
+
+- Treat `sendgrid_provider_dns_drift_detected` as meaningful only when there is real divergence between provider-backed expected rows, internal reconciled rows, and/or live DNS verify output.
+- Do not treat stale template defaults or historical placeholder DKIM values as steady-state drift once reconcile has completed.
+
