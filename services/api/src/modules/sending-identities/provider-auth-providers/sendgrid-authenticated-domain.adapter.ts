@@ -97,6 +97,56 @@ export class SendGridAuthenticatedDomainAdapter extends ProviderAuthAdapter {
     return this.provisionAuthenticatedDomain(input);
   }
 
+  async discoverExistingAuthenticatedDomainMatch(input: {
+    domainName: string;
+    subdomain: string | null;
+  }): Promise<{
+    attempted: boolean;
+    matched: boolean;
+    ambiguous: boolean;
+    matchProviderExternalId: string | null;
+    matchCount: number;
+    matchedCandidates: Array<{ providerExternalId: string; domain: string; subdomain: string | null }>;
+    providerStatusCode: number | null;
+    providerMessage: string | null;
+    reasonCode: string | null;
+    payloadEvidence: Record<string, unknown>;
+  }> {
+    const listed = await this.listAuthenticatedDomains();
+    const normalizedDomain = this.normalizeDnsLabel(input.domainName);
+    const normalizedSubdomain = this.normalizeDnsLabel(input.subdomain ?? "") || null;
+
+    const matchedCandidates = this.findExactDomainSubdomainMatch({
+      rows: listed.rows,
+      domain: normalizedDomain,
+      subdomain: normalizedSubdomain
+    });
+    const matchedCandidate = matchedCandidates.length === 1 ? (matchedCandidates[0] ?? null) : null;
+
+    return {
+      attempted: true,
+      matched: matchedCandidate !== null,
+      ambiguous: matchedCandidates.length > 1,
+      matchProviderExternalId: matchedCandidate?.providerExternalId ?? null,
+      matchCount: matchedCandidates.length,
+      matchedCandidates,
+      providerStatusCode: listed.statusCode,
+      providerMessage: listed.providerMessage,
+      reasonCode: listed.reasonCode,
+      payloadEvidence: {
+        source: "sendgrid_existing_domain_discovery",
+        requestedDomain: normalizedDomain,
+        requestedSubdomain: normalizedSubdomain,
+        fetchedCount: listed.rows.length,
+        matchedCandidates,
+        reasonCode: listed.reasonCode,
+        providerStatusCode: listed.statusCode,
+        providerMessage: listed.providerMessage,
+        body: listed.body
+      }
+    };
+  }
+
   normalizeExpectedDnsRecords(payloadEvidence: Record<string, unknown>): ProviderExpectedDnsRecord[] {
     return this.extractDnsRecords(payloadEvidence);
   }
@@ -267,6 +317,103 @@ export class SendGridAuthenticatedDomainAdapter extends ProviderAuthAdapter {
         return typeof message === "string" ? message.trim() : "";
       })
       .filter((entry) => entry.length > 0);
+  }
+
+  private async listAuthenticatedDomains(): Promise<{
+    rows: Array<{ providerExternalId: string; domain: string; subdomain: string | null }>;
+    statusCode: number | null;
+    reasonCode: string | null;
+    providerMessage: string | null;
+    body: string | null;
+  }> {
+    const key = this.readApiKey();
+    if (!key) {
+      return {
+        rows: [],
+        statusCode: null,
+        reasonCode: "sendgrid_provider_unconfigured",
+        providerMessage: "Missing SendGrid API key.",
+        body: null
+      };
+    }
+
+    try {
+      const response = await fetch(`${this.baseUrl()}/v3/whitelabel/domains`, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${key}`,
+          "Content-Type": "application/json"
+        }
+      });
+
+      const body = await this.safeBody(response);
+      const payload = this.tryParseJson(body);
+
+      if (!response.ok) {
+        const messages = this.readProviderErrorMessages(payload);
+        return {
+          rows: [],
+          statusCode: response.status,
+          reasonCode: "sendgrid_provider_existing_domain_discovery_failed",
+          providerMessage: messages[0] ?? null,
+          body
+        };
+      }
+
+      return {
+        rows: this.parseAuthenticatedDomainRows(payload),
+        statusCode: response.status,
+        reasonCode: null,
+        providerMessage: null,
+        body
+      };
+    } catch (error) {
+      return {
+        rows: [],
+        statusCode: 0,
+        reasonCode: "sendgrid_provider_existing_domain_discovery_failed",
+        providerMessage: error instanceof Error ? error.message : String(error),
+        body: null
+      };
+    }
+  }
+
+  private parseAuthenticatedDomainRows(payload: unknown): Array<{ providerExternalId: string; domain: string; subdomain: string | null }> {
+    const root = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : null;
+    const candidates = Array.isArray(payload)
+      ? payload
+      : root && Array.isArray(root.result)
+        ? root.result
+        : root && Array.isArray(root.domains)
+          ? root.domains
+          : [];
+
+    return candidates
+      .map((entry) => {
+        if (!entry || typeof entry !== "object") return null;
+        const row = entry as Record<string, unknown>;
+        const providerExternalId = row.id !== undefined && row.id !== null ? String(row.id).trim() : "";
+        const domain = this.normalizeDnsLabel(typeof row.domain === "string" ? row.domain : "");
+        const subdomain = this.normalizeDnsLabel(typeof row.subdomain === "string" ? row.subdomain : "") || null;
+        if (!providerExternalId || !domain) return null;
+        return { providerExternalId, domain, subdomain };
+      })
+      .filter((entry): entry is { providerExternalId: string; domain: string; subdomain: string | null } => Boolean(entry));
+  }
+
+  private findExactDomainSubdomainMatch(input: {
+    rows: Array<{ providerExternalId: string; domain: string; subdomain: string | null }>;
+    domain: string;
+    subdomain: string | null;
+  }): Array<{ providerExternalId: string; domain: string; subdomain: string | null }> {
+    return input.rows.filter((row) => row.domain === input.domain && (row.subdomain ?? null) === (input.subdomain ?? null));
+  }
+
+  private normalizeDnsLabel(value: string): string {
+    return String(value ?? "")
+      .trim()
+      .toLowerCase()
+      .replace(/\.+$/, "");
   }
 
   private readApiKey(): string {

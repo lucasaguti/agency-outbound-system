@@ -827,6 +827,289 @@ export class SendingIdentitiesService {
     if (input.action === "provision" && (result.reasonCodes ?? []).includes("sendgrid_provider_domain_already_exists")) {
       const evidence = (result.payloadEvidence ?? {}) as Record<string, unknown>;
       const payload = (evidence.payload ?? {}) as Record<string, unknown>;
+      const autoLinkEnabled = (this.env as Record<string, unknown>).SENDGRID_AUTO_LINK_EXISTING_ON_DUPLICATE_DOMAIN === true;
+
+      let autoLinkAttempted = false;
+      let autoLinkMatched = false;
+      let autoLinkAmbiguous = false;
+      let autoLinkFallbackReason: string | null = null;
+      let matchedExternalId: string | null = null;
+      let discoveredCandidates: Array<{ providerExternalId: string; domain: string; subdomain: string | null }> = [];
+
+      if (autoLinkEnabled) {
+        autoLinkAttempted = true;
+        const discovery = await this.sendGridProviderAdapter.discoverExistingAuthenticatedDomainMatch({
+          domainName: input.identity.domainName,
+          subdomain: typeof payload.subdomain === "string" ? payload.subdomain : "em"
+        });
+
+        discoveredCandidates = discovery.matchedCandidates;
+
+        await this.eventLedgerService.writeNormalizedEvent({
+          entityType: "sending_identity",
+          entityId: input.identity.id,
+          eventType: "sending_identity.sendgrid_provider_existing_domain_discovered",
+          eventSource: "OPERATOR_ACTION",
+          normalizedPayload: {
+            context: input.context,
+            payload: {
+              sendingIdentityId: input.identity.id,
+              domain: input.identity.domainName,
+              subdomain: typeof payload.subdomain === "string" ? payload.subdomain : "em",
+              matchCount: discovery.matchCount,
+              matchedCandidates: discovery.matchedCandidates,
+              providerStatusCode: discovery.providerStatusCode,
+              providerMessage: discovery.providerMessage,
+              reasonCode: discovery.reasonCode
+            }
+          }
+        });
+
+        if (discovery.matched && discovery.matchProviderExternalId) {
+          autoLinkMatched = true;
+          matchedExternalId = discovery.matchProviderExternalId;
+
+          await this.eventLedgerService.writeNormalizedEvent({
+            entityType: "sending_identity",
+            entityId: input.identity.id,
+            eventType: "sending_identity.sendgrid_provider_existing_domain_auto_linked",
+            eventSource: "OPERATOR_ACTION",
+            normalizedPayload: {
+              context: input.context,
+              payload: {
+                sendingIdentityId: input.identity.id,
+                domain: input.identity.domainName,
+                subdomain: typeof payload.subdomain === "string" ? payload.subdomain : "em",
+                providerExternalId: discovery.matchProviderExternalId,
+                matchCount: discovery.matchCount
+              }
+            }
+          });
+
+          result = await this.sendGridProviderAdapter.getAuthenticatedDomain(discovery.matchProviderExternalId);
+          result = {
+            ...result,
+            reasonCodes: Array.from(new Set([...(result.reasonCodes ?? []), "sendgrid_provider_existing_domain_auto_linked"])),
+            payloadEvidence: {
+              ...(result.payloadEvidence ?? {}),
+              autoLink: {
+                enabled: true,
+                attempted: true,
+                matched: true,
+                ambiguous: false,
+                fallbackReason: null,
+                providerExternalId: discovery.matchProviderExternalId,
+                matchCount: discovery.matchCount,
+                matchedCandidates: discovery.matchedCandidates
+              }
+            }
+          };
+        } else {
+          autoLinkAmbiguous = discovery.ambiguous;
+          autoLinkFallbackReason = discovery.ambiguous ? "ambiguous_matches" : "no_matches";
+
+          await this.eventLedgerService.writeNormalizedEvent({
+            entityType: "sending_identity",
+            entityId: input.identity.id,
+            eventType: "sending_identity.sendgrid_provider_existing_domain_auto_link_skipped",
+            eventSource: "OPERATOR_ACTION",
+            normalizedPayload: {
+              context: input.context,
+              payload: {
+                sendingIdentityId: input.identity.id,
+                domain: input.identity.domainName,
+                subdomain: typeof payload.subdomain === "string" ? payload.subdomain : "em",
+                autoLinkAmbiguous,
+                fallbackReason: autoLinkFallbackReason,
+                matchCount: discovery.matchCount,
+                matchedCandidates: discovery.matchedCandidates
+              }
+            }
+          });
+        }
+      } else {
+        autoLinkFallbackReason = "feature_disabled";
+      }
+
+      if (autoLinkMatched) {
+        const driftEvidence = await this.buildProviderDnsDriftEvidence(input.identity.id, result.expectedDnsRecords);
+        const reconcileSummary = await this.sendingIdentityDnsService.reconcileProviderExpectedDnsRecords({
+          sendingIdentityId: input.identity.id,
+          providerType: "SENDGRID",
+          expectedDnsRecords: result.expectedDnsRecords,
+          sourceMetadata: {
+            source: "step104_existing_domain_auto_link_reconcile",
+            providerAction: input.action,
+            idempotencyKey: input.idempotencyKey,
+            providerExternalId: result.providerExternalId
+          }
+        });
+
+        await this.eventLedgerService.writeNormalizedEvent({
+          entityType: "sending_identity",
+          entityId: input.identity.id,
+          eventType: "sending_identity.provider_dns_reconciled",
+          eventSource: "OPERATOR_ACTION",
+          normalizedPayload: {
+            context: input.context,
+            payload: {
+              sendingIdentityId: input.identity.id,
+              providerType: "SENDGRID",
+              providerAction: "link_existing",
+              idempotencyKey: input.idempotencyKey,
+              counts: {
+                created: reconcileSummary.createdCount,
+                updated: reconcileSummary.updatedCount,
+                unchanged: reconcileSummary.unchangedCount,
+                replaced: reconcileSummary.replacedCount
+              },
+              affectedRecordIds: reconcileSummary.affectedRecordIds,
+              expectedRecordCount: result.expectedDnsRecords.length,
+              source: "provider_sync_cycle"
+            }
+          }
+        });
+
+        let verificationOutcome:
+          | {
+              status: SendingIdentityDnsCheckRunStatus;
+              checkRunId: string;
+              reasonCodes: string[];
+            }
+          | {
+              status: "FAILED";
+              checkRunId: null;
+              reasonCodes: string[];
+              error: string;
+            };
+
+        try {
+          const verification = await this.sendingIdentityDnsVerificationService.verifyRecords(
+            input.identity.id,
+            {
+              idempotencyKey: `provider-reconcile-verify-${input.identity.id}-${Date.now()}`,
+              correlationId: `provider-reconcile-${input.identity.id}`,
+              source: "worker",
+              force: true
+            },
+            input.context
+          );
+
+          verificationOutcome = {
+            status: verification.status,
+            checkRunId: verification.checkRunId,
+            reasonCodes: verification.reasonCodes
+          };
+
+          if (verification.status !== SendingIdentityDnsCheckRunStatus.SUCCEEDED) {
+            await this.eventLedgerService.writeNormalizedEvent({
+              entityType: "sending_identity",
+              entityId: input.identity.id,
+              eventType: "sending_identity.provider_dns_reconcile_failed",
+              eventSource: "SYSTEM_RULE",
+              normalizedPayload: {
+                context: input.context,
+                payload: {
+                  sendingIdentityId: input.identity.id,
+                  providerType: "SENDGRID",
+                  failureReason: "verification_not_succeeded",
+                  verificationStatus: verification.status,
+                  verificationCheckRunId: verification.checkRunId,
+                  verificationReasonCodes: verification.reasonCodes,
+                  counts: {
+                    created: reconcileSummary.createdCount,
+                    updated: reconcileSummary.updatedCount,
+                    unchanged: reconcileSummary.unchangedCount,
+                    replaced: reconcileSummary.replacedCount
+                  }
+                }
+              }
+            });
+          }
+        } catch (error) {
+          verificationOutcome = {
+            status: "FAILED",
+            checkRunId: null,
+            reasonCodes: ["sendgrid_provider_dns_reconcile_verify_failed"],
+            error: error instanceof Error ? error.message : String(error)
+          };
+
+          await this.eventLedgerService.writeNormalizedEvent({
+            entityType: "sending_identity",
+            entityId: input.identity.id,
+            eventType: "sending_identity.provider_dns_reconcile_failed",
+            eventSource: "SYSTEM_RULE",
+            normalizedPayload: {
+              context: input.context,
+              payload: {
+                sendingIdentityId: input.identity.id,
+                providerType: "SENDGRID",
+                failureReason: "verification_threw",
+                error: verificationOutcome.error,
+                counts: {
+                  created: reconcileSummary.createdCount,
+                  updated: reconcileSummary.updatedCount,
+                  unchanged: reconcileSummary.unchangedCount,
+                  replaced: reconcileSummary.replacedCount
+                }
+              }
+            }
+          });
+        }
+
+        const reasonCodes = Array.from(
+          new Set([
+            ...(result.reasonCodes ?? []),
+            ...(driftEvidence.driftDetected ? ["sendgrid_provider_dns_drift_detected"] : []),
+            ...(verificationOutcome.status === "FAILED"
+              ? ["sendgrid_provider_dns_reconcile_verify_failed"]
+              : verificationOutcome.status !== SendingIdentityDnsCheckRunStatus.SUCCEEDED
+                ? ["sendgrid_provider_dns_reconcile_verify_partial", ...verificationOutcome.reasonCodes]
+                : [])
+          ])
+        );
+
+        result = {
+          ...result,
+          reasonCodes,
+          payloadEvidence: {
+            ...(result.payloadEvidence ?? {}),
+            expectedDnsRecords: result.expectedDnsRecords,
+            dnsReconcile: {
+              created: reconcileSummary.createdCount,
+              updated: reconcileSummary.updatedCount,
+              unchanged: reconcileSummary.unchangedCount,
+              replaced: reconcileSummary.replacedCount,
+              affectedRecordIds: reconcileSummary.affectedRecordIds,
+              normalizedRecords: reconcileSummary.normalizedRecords
+            },
+            verification: verificationOutcome,
+            dnsDrift: driftEvidence,
+            action: "link_existing",
+            idempotencyKey: input.idempotencyKey,
+            autoLink: {
+              enabled: autoLinkEnabled,
+              attempted: autoLinkAttempted,
+              matched: autoLinkMatched,
+              ambiguous: autoLinkAmbiguous,
+              fallbackReason: autoLinkFallbackReason,
+              providerExternalId: matchedExternalId,
+              matchedCandidates: discoveredCandidates
+            }
+          }
+        };
+
+        const updated = await this.persistProviderState(input.identity, result);
+        await this.writeProviderEvent(input.identity.id, "sending_identity.provider_sendgrid_sync_completed", input.context, result);
+
+        return {
+          identityId: input.identity.id,
+          provider: buildSendingIdentityProviderSummary(updated),
+          disabled: false,
+          reasonCodes: result.reasonCodes,
+          driftEvidence
+        };
+      }
 
       await this.eventLedgerService.writeNormalizedEvent({
         entityType: "sending_identity",
@@ -848,10 +1131,35 @@ export class SendingIdentitiesService {
                 : "Use link-existing with the existing authenticated domain ID.",
             remediationAction:
               typeof evidence.remediationAction === "string" ? evidence.remediationAction : "LINK_EXISTING_AUTHENTICATED_DOMAIN",
-            providerErrors: Array.isArray(evidence.errors) ? evidence.errors : []
+            providerErrors: Array.isArray(evidence.errors) ? evidence.errors : [],
+            autoLink: {
+              enabled: autoLinkEnabled,
+              attempted: autoLinkAttempted,
+              matched: autoLinkMatched,
+              ambiguous: autoLinkAmbiguous,
+              fallbackReason: autoLinkFallbackReason,
+              providerExternalId: matchedExternalId,
+              matchedCandidates: discoveredCandidates
+            }
           }
         }
       });
+
+      result = {
+        ...result,
+        payloadEvidence: {
+          ...(result.payloadEvidence ?? {}),
+          autoLink: {
+            enabled: autoLinkEnabled,
+            attempted: autoLinkAttempted,
+            matched: autoLinkMatched,
+            ambiguous: autoLinkAmbiguous,
+            fallbackReason: autoLinkFallbackReason,
+            providerExternalId: matchedExternalId,
+            matchedCandidates: discoveredCandidates
+          }
+        }
+      };
 
       const updated = await this.persistProviderState(input.identity, result);
       await this.writeProviderEvent(input.identity.id, "sending_identity.provider_sendgrid_provision_failed", input.context, result);

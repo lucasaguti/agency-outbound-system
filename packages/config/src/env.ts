@@ -33,6 +33,7 @@ export const appEnvSchema = z.object({
     SENDGRID_EVENT_WEBHOOK_SIGNING_PUBLIC_KEY: z.string().optional(),
     SENDGRID_PARSE_WEBHOOK_TOKEN: z.string().optional(),
     SENDGRID_AUTH_DOMAIN_SYNC_ENABLED: booleanFromString.default(false),
+    SENDGRID_AUTO_LINK_EXISTING_ON_DUPLICATE_DOMAIN: booleanFromString.default(false),
     SENDGRID_AUTH_DOMAIN_API_BASE_URL: z.string().url().default("https://api.sendgrid.com"),
     DEFAULT_DMARC_RUA_MAILBOX: z.string().email().default("dmarc@bayesite.com"),
     ALLOW_MOCK_EMAIL_DELIVERY: booleanFromString.default(false),
