@@ -104,3 +104,43 @@ Drift truth rule:
 - Treat `sendgrid_provider_dns_drift_detected` as meaningful only when there is real divergence between provider-backed expected rows, internal reconciled rows, and/or live DNS verify output.
 - Do not treat stale template defaults or historical placeholder DKIM values as steady-state drift once reconcile has completed.
 
+## Step 105 existing-domain recovery diagnostics and rollout guidance
+
+This section operationalizes Steps 103–104 recovery behavior for existing verified SendGrid domains.
+
+### Diagnostic states and meaning
+
+1. **Duplicate-domain remediation required**
+   - Primary signal: `sendgrid_provider_domain_already_exists`
+   - Meaning: the requested authenticated domain already exists in SendGrid; this is a known recoverable provider condition, not an opaque platform outage.
+   - Expected guidance: use `link-existing` with the provider external ID when auto-link is not applicable.
+
+2. **Duplicate-domain with no match**
+   - Signals: duplicate-domain reason + auto-link evidence indicating no match (`autoLinkAttempted=true`, `autoLinkMatched=false`, `autoLinkAmbiguous=false`, fallback reason indicates no match).
+   - Meaning: discovery ran (or was expected to run) but no exact `{domain, subdomain}` match was found.
+   - Action: obtain provider external ID from SendGrid and run manual `link-existing`.
+
+3. **Duplicate-domain with ambiguous matches**
+   - Signals: duplicate-domain reason + auto-link evidence indicating ambiguity (`autoLinkAmbiguous=true`).
+   - Meaning: more than one exact-candidate path or equivalent ambiguity was detected; system intentionally does not auto-link.
+   - Action: operator/admin selects the correct external ID and runs manual `link-existing`.
+
+4. **Auto-link success**
+   - Signals: discovery + auto-link events present, matched=true evidence, provider sync/reconcile/verify continuation after auto-link.
+   - Meaning: system safely found a unique exact match and linked it.
+   - Action: confirm provider summary, DNS reconcile, and verification outputs are green/stable.
+
+### Rollout policy
+
+- Keep `SENDGRID_AUTO_LINK_EXISTING_ON_DUPLICATE_DOMAIN=false` by default during initial rollout.
+- Enable feature flag in controlled environments first; validate event/evidence quality before broader enablement.
+- Regardless of flag state, manual `link-existing` remains the mandatory fallback path when recovery is not auto-resolved.
+
+### Non-opaque failure expectation
+
+- Duplicate-domain provider failures must remain actionable:
+  - explicit reason code,
+  - explicit remediation guidance,
+  - explicit auto-link attempt outcome when enabled,
+  - preserved provider message and evidence payloads for auditability.
+
