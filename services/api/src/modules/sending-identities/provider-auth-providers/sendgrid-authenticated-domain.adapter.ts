@@ -41,10 +41,13 @@ export class SendGridAuthenticatedDomainAdapter extends ProviderAuthAdapter {
     });
 
     if (!response.ok) {
-      return this.failedResult("sendgrid_provider_api_unreachable", {
+      const bodyText = await this.safeBody(response);
+      const bodyJson = this.tryParseJson(bodyText);
+      return this.normalizeProvisionFailure({
         statusCode: response.status,
         payload,
-        body: await this.safeBody(response)
+        bodyText,
+        bodyJson
       });
     }
 
@@ -215,6 +218,57 @@ export class SendGridAuthenticatedDomainAdapter extends ProviderAuthAdapter {
     };
   }
 
+  private normalizeProvisionFailure(input: {
+    statusCode: number;
+    payload: Record<string, unknown>;
+    bodyText: string;
+    bodyJson: unknown;
+  }): ProviderAuthSyncResult {
+    const providerMessages = this.readProviderErrorMessages(input.bodyJson);
+    const duplicateMessage = providerMessages.find((entry) => {
+      const lowered = entry.toLowerCase();
+      return lowered.includes("already exists") && lowered.includes("domain");
+    });
+
+    if (input.statusCode === 400 && duplicateMessage) {
+      return this.failedResult("sendgrid_provider_domain_already_exists", {
+        providerOperationStatus: "FAILED_RECOVERABLE",
+        remediationAction: "LINK_EXISTING_AUTHENTICATED_DOMAIN",
+        remediationHint: "Use link-existing with the existing authenticated domain ID.",
+        reasonCode: "sendgrid_provider_domain_already_exists",
+        statusCode: input.statusCode,
+        providerMessage: duplicateMessage,
+        payload: input.payload,
+        body: input.bodyText,
+        errors: providerMessages
+      });
+    }
+
+    return this.failedResult("sendgrid_provider_api_unreachable", {
+      statusCode: input.statusCode,
+      payload: input.payload,
+      body: input.bodyText,
+      errors: providerMessages
+    });
+  }
+
+  private readProviderErrorMessages(bodyJson: unknown): string[] {
+    if (!bodyJson || typeof bodyJson !== "object") {
+      return [];
+    }
+    const record = bodyJson as Record<string, unknown>;
+    if (!Array.isArray(record.errors)) {
+      return [];
+    }
+    return record.errors
+      .map((entry) => {
+        if (!entry || typeof entry !== "object") return "";
+        const message = (entry as Record<string, unknown>).message;
+        return typeof message === "string" ? message.trim() : "";
+      })
+      .filter((entry) => entry.length > 0);
+  }
+
   private readApiKey(): string {
     return String(this.env.SENDGRID_API_KEY ?? "").trim();
   }
@@ -239,6 +293,14 @@ export class SendGridAuthenticatedDomainAdapter extends ProviderAuthAdapter {
       return await response.text();
     } catch {
       return "";
+    }
+  }
+
+  private tryParseJson(input: string): unknown {
+    try {
+      return input ? JSON.parse(input) : null;
+    } catch {
+      return null;
     }
   }
 }

@@ -824,6 +824,46 @@ export class SendingIdentitiesService {
       idempotencyKey: input.idempotencyKey
     });
 
+    if (input.action === "provision" && (result.reasonCodes ?? []).includes("sendgrid_provider_domain_already_exists")) {
+      const evidence = (result.payloadEvidence ?? {}) as Record<string, unknown>;
+      const payload = (evidence.payload ?? {}) as Record<string, unknown>;
+
+      await this.eventLedgerService.writeNormalizedEvent({
+        entityType: "sending_identity",
+        entityId: input.identity.id,
+        eventType: "sending_identity.sendgrid_provider_provision_failed_duplicate_domain",
+        eventSource: "OPERATOR_ACTION",
+        normalizedPayload: {
+          context: input.context,
+          payload: {
+            sendingIdentityId: input.identity.id,
+            domain: String(payload.domain ?? input.identity.domainName),
+            subdomain: typeof payload.subdomain === "string" ? payload.subdomain : null,
+            reasonCode: "sendgrid_provider_domain_already_exists",
+            providerStatusCode: evidence.statusCode ?? null,
+            providerMessage: typeof evidence.providerMessage === "string" ? evidence.providerMessage : null,
+            remediationHint:
+              typeof evidence.remediationHint === "string"
+                ? evidence.remediationHint
+                : "Use link-existing with the existing authenticated domain ID.",
+            remediationAction:
+              typeof evidence.remediationAction === "string" ? evidence.remediationAction : "LINK_EXISTING_AUTHENTICATED_DOMAIN",
+            providerErrors: Array.isArray(evidence.errors) ? evidence.errors : []
+          }
+        }
+      });
+
+      const updated = await this.persistProviderState(input.identity, result);
+      await this.writeProviderEvent(input.identity.id, "sending_identity.provider_sendgrid_provision_failed", input.context, result);
+
+      return {
+        identityId: input.identity.id,
+        provider: buildSendingIdentityProviderSummary(updated),
+        disabled: false,
+        reasonCodes: result.reasonCodes
+      };
+    }
+
     const driftEvidence = await this.buildProviderDnsDriftEvidence(input.identity.id, result.expectedDnsRecords);
     const reconcileSummary = await this.sendingIdentityDnsService.reconcileProviderExpectedDnsRecords({
       sendingIdentityId: input.identity.id,
