@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { MutationStatus } from "@/components/workflow/mutation-status";
 import { createAdminCatalogApi } from "@/features/admin/catalog/api/admin-catalog-api";
@@ -11,6 +12,9 @@ type CatalogRecord = Record<string, unknown>;
 
 export function PlaybooksCatalogScreen() {
   const api = useApi();
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const catalogApi = useMemo(() => createAdminCatalogApi(api), [api]);
 
   const [playbooks, setPlaybooks] = useState<CatalogRecord[]>([]);
@@ -18,7 +22,9 @@ export function PlaybooksCatalogScreen() {
   const [presets, setPresets] = useState<CatalogRecord[]>([]);
   const [benchmarks, setBenchmarks] = useState<CatalogRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [mutating, setMutating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -45,19 +51,48 @@ export function PlaybooksCatalogScreen() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    const rawNotice = searchParams.get("notice");
+    if (rawNotice !== "playbook-deleted") return;
+
+    setNotice("Playbook deleted.");
+    void load();
+    router.replace(pathname);
+  }, [load, pathname, router, searchParams]);
+
+  async function deletePlaybook(playbookId: string) {
+    if (mutating) return;
+    if (!window.confirm("Delete this playbook? This action cannot be undone.")) return;
+
+    setMutating(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await catalogApi.deletePlaybook(playbookId);
+      router.push("/admin/playbooks?notice=playbook-deleted");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete playbook");
+    } finally {
+      setMutating(false);
+    }
+  }
+
   return (
     <section style={{ display: "grid", gap: 12 }}>
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div>
           <h1 style={{ margin: 0 }}>Playbooks, templates, sequence presets</h1>
-          <p style={{ marginTop: 6, marginBottom: 0 }}>Read-focused catalog visibility from live admin endpoints.</p>
+          <p style={{ marginTop: 6, marginBottom: 0 }}>Catalog and playbook authoring controls from live admin endpoints.</p>
         </div>
-        <button type="button" onClick={() => void load()} disabled={loading}>
-          {loading ? "Refreshing…" : "Refresh"}
-        </button>
+        <div style={{ display: "flex", gap: 8 }}>
+          <Link href="/admin/playbooks/new">Create playbook</Link>
+          <button type="button" onClick={() => void load()} disabled={loading || mutating}>
+            {loading ? "Refreshing…" : "Refresh"}
+          </button>
+        </div>
       </header>
 
-      <MutationStatus error={error} notice={null} onRetry={() => void load()} />
+      <MutationStatus error={error} notice={notice} onRetry={() => void load()} />
       {loading ? <p>Loading catalog…</p> : null}
 
       {!loading ? (
@@ -69,7 +104,17 @@ export function PlaybooksCatalogScreen() {
               {playbooks.map((row, index) => (
                 <li key={asString(row.id, `playbook-${index}`)}>
                   <Link href={`/admin/playbooks/${asString(row.id, "")}`}>{asString(row.playbookName)}</Link>
-                  <small> · status:{asString(row.status)} · id:{asString(row.id)}</small>
+                  <small> · status:{asString(row.status)} · id:{asString(row.id)} · </small>
+                  <Link href={`/admin/playbooks/${encodeURIComponent(asString(row.id, ""))}/edit`}>Edit</Link>
+                  <small> · </small>
+                  <button
+                    type="button"
+                    onClick={() => void deletePlaybook(asString(row.id, ""))}
+                    disabled={mutating || loading}
+                    style={{ padding: 0, border: "none", background: "transparent", color: "#991b1b", cursor: "pointer" }}
+                  >
+                    Delete
+                  </button>
                 </li>
               ))}
             </ul>
