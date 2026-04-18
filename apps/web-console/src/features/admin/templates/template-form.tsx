@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useSearchParams } from "next/navigation";
 import { getMutationEvidence, type MutationEvidence } from "@/components/observability/evidence-utils";
 import { MutationStatus } from "@/components/workflow/mutation-status";
 import { createAdminCatalogApi } from "@/features/admin/catalog/api/admin-catalog-api";
@@ -55,6 +56,7 @@ export function TemplateForm({
   onSuccess?: (record: TemplateRecord) => void;
 }) {
   const api = useApi();
+  const searchParams = useSearchParams();
   const templatesApi = useMemo(() => createTemplatesApi(api), [api]);
   const catalogApi = useMemo(() => createAdminCatalogApi(api), [api]);
 
@@ -89,6 +91,13 @@ export function TemplateForm({
       cancelled = true;
     };
   }, [catalogApi, mode]);
+
+  useEffect(() => {
+    if (mode !== "create") return;
+    const fromQuery = asString(searchParams.get("playbookId"), "");
+    if (!fromQuery) return;
+    setValues((prev) => ({ ...prev, playbookId: prev.playbookId || fromQuery }));
+  }, [mode, searchParams]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -147,6 +156,12 @@ export function TemplateForm({
             </option>
           ))}
         </select>
+        <small style={{ display: "block", marginTop: 4 }}>
+          Need to inspect versions/dependencies first?{" "}
+          <a href={values.playbookId ? `/admin/playbooks/${encodeURIComponent(values.playbookId)}` : "/admin/playbooks"}>
+            Open playbook detail
+          </a>
+        </small>
       </label>
 
       <label>

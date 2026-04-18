@@ -5,7 +5,10 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { MutationStatus } from "@/components/workflow/mutation-status";
 import { createAdminCatalogApi } from "@/features/admin/catalog/api/admin-catalog-api";
+import { createOffersApi } from "@/features/admin/offers/api/offers-api";
+import { createAdminReferenceApi } from "@/features/admin/reference/api/admin-reference-api";
 import { asArray, asString } from "@/features/admin/shared/value-utils";
+import { createCampaignsApi } from "@/features/campaigns/api/campaigns-api";
 import { ApiError } from "@/lib/errors/api-error";
 import { useApi } from "@/providers/api-provider";
 
@@ -26,9 +29,18 @@ export function PlaybookDetailScreen({ playbookId }: { playbookId: string }) {
   const api = useApi();
   const router = useRouter();
   const catalogApi = useMemo(() => createAdminCatalogApi(api), [api]);
+  const offersApi = useMemo(() => createOffersApi(api), [api]);
+  const campaignsApi = useMemo(() => createCampaignsApi(api), [api]);
+  const referenceApi = useMemo(() => createAdminReferenceApi(api), [api]);
 
   const [playbook, setPlaybook] = useState<CatalogRecord | null>(null);
   const [versions, setVersions] = useState<CatalogRecord[]>([]);
+  const [templateCount, setTemplateCount] = useState(0);
+  const [presetCount, setPresetCount] = useState(0);
+  const [offerCount, setOfferCount] = useState(0);
+  const [campaignCount, setCampaignCount] = useState(0);
+  const [activeCampaignCount, setActiveCampaignCount] = useState(0);
+  const [clientCount, setClientCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [mutating, setMutating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -39,18 +51,33 @@ export function PlaybookDetailScreen({ playbookId }: { playbookId: string }) {
     setLoading(true);
     setError(null);
     try {
-      const [detail, versionRows] = await Promise.all([
+      const [detail, versionRows, templates, presets, offers, campaigns, clients] = await Promise.all([
         catalogApi.getPlaybook(playbookId),
-        catalogApi.listPlaybookVersions(playbookId)
+        catalogApi.listPlaybookVersions(playbookId),
+        catalogApi.listTemplates(),
+        catalogApi.listSequencePresets(),
+        offersApi.list(),
+        campaignsApi.list(),
+        referenceApi.listClients()
       ]);
+
+      const versionIds = new Set(versionRows.map((entry) => asString(entry.id, "")).filter(Boolean));
+      const campaignsForPlaybook = campaigns.filter((entry) => versionIds.has(asString(entry.playbookVersionId, "")));
+
       setPlaybook(detail);
       setVersions(versionRows);
+      setTemplateCount(templates.filter((entry) => asString(entry.playbookId, "") === playbookId).length);
+      setPresetCount(presets.filter((entry) => asString(entry.playbookId, "") === playbookId).length);
+      setOfferCount(offers.filter((entry) => asString(entry.playbookId, "") === playbookId).length);
+      setCampaignCount(campaignsForPlaybook.length);
+      setActiveCampaignCount(campaignsForPlaybook.filter((entry) => asString(entry.status, "") === "ACTIVE").length);
+      setClientCount(clients.filter((entry) => asString(entry.industryPlaybookId, "") === playbookId).length);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load playbook detail");
     } finally {
       setLoading(false);
     }
-  }, [catalogApi, playbookId]);
+  }, [campaignsApi, catalogApi, offersApi, playbookId, referenceApi]);
 
   useEffect(() => {
     void load();
@@ -138,12 +165,33 @@ export function PlaybookDetailScreen({ playbookId }: { playbookId: string }) {
 
           <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
             <h2 style={{ marginTop: 0, marginBottom: 6 }}>Related object usage</h2>
-            <p style={{ marginTop: 0, marginBottom: 0 }}>
-              This playbook is used by templates, offers, sequence presets, and campaign setup. Update carefully and coordinate major rule
-              changes with version operations.
-            </p>
-            <div style={{ marginTop: 8 }}>
-              <Link href={`/admin/playbooks/${encodeURIComponent(playbookId)}#step107-version-management`}>Version management (Step 107)</Link>
+            <div style={{ display: "grid", gap: 6 }}>
+              <div>
+                Templates: {templateCount} · <Link href="/admin/templates">Open templates</Link>
+              </div>
+              <div>
+                Sequence presets: {presetCount} · <Link href="/admin/sequence-presets">Open sequence presets</Link>
+              </div>
+              <div>
+                Offers: {offerCount} · <Link href="/admin/offers">Open offers</Link>
+              </div>
+              <div>
+                Campaigns linked by playbook versions: {campaignCount} (active: {activeCampaignCount}) · <Link href="/admin/campaigns">Open campaigns</Link>
+              </div>
+              <div>
+                Clients with industry playbook linkage: {clientCount} · <Link href="/admin/clients">Open clients</Link>
+              </div>
+            </div>
+
+            <div style={{ marginTop: 10, display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <Link href={`/admin/templates/new?playbookId=${encodeURIComponent(playbookId)}`}>Create template for this playbook</Link>
+              <Link href={`/admin/sequence-presets/new?playbookId=${encodeURIComponent(playbookId)}`}>Create sequence preset for this playbook</Link>
+              <Link href={`/admin/offers/new?playbookId=${encodeURIComponent(playbookId)}`}>Create offer for this playbook</Link>
+              <Link href={`/admin/campaigns/new?playbookId=${encodeURIComponent(playbookId)}`}>Create campaign from this playbook</Link>
+            </div>
+
+            <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <Link href={`/admin/playbooks/${encodeURIComponent(playbookId)}#step107-version-management`}>Version management</Link>
             </div>
           </article>
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useSearchParams } from "next/navigation";
 import { getMutationEvidence, type MutationEvidence } from "@/components/observability/evidence-utils";
 import { MutationStatus } from "@/components/workflow/mutation-status";
 import { createAdminCatalogApi } from "@/features/admin/catalog/api/admin-catalog-api";
@@ -96,6 +97,7 @@ export function SequencePresetForm({
   onSuccess?: (record: SequencePresetRecord) => void;
 }) {
   const api = useApi();
+  const searchParams = useSearchParams();
   const presetsApi = useMemo(() => createSequencePresetsApi(api), [api]);
   const catalogApi = useMemo(() => createAdminCatalogApi(api), [api]);
 
@@ -130,6 +132,13 @@ export function SequencePresetForm({
       cancelled = true;
     };
   }, [catalogApi, mode]);
+
+  useEffect(() => {
+    if (mode !== "create") return;
+    const fromQuery = asString(searchParams.get("playbookId"), "");
+    if (!fromQuery) return;
+    setValues((prev) => ({ ...prev, playbookId: prev.playbookId || fromQuery }));
+  }, [mode, searchParams]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -188,6 +197,12 @@ export function SequencePresetForm({
             </option>
           ))}
         </select>
+        <small style={{ display: "block", marginTop: 4 }}>
+          Need to verify playbook dependencies first?{" "}
+          <a href={values.playbookId ? `/admin/playbooks/${encodeURIComponent(values.playbookId)}` : "/admin/playbooks"}>
+            Open playbook detail
+          </a>
+        </small>
       </label>
 
       <label>

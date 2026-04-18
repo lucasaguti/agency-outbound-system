@@ -129,6 +129,14 @@ export function OfferCreateScreen() {
                 </option>
               ))}
             </select>
+            <small style={{ display: "block", marginTop: 4 }}>
+              <Link href={playbookId ? `/admin/playbooks/${encodeURIComponent(playbookId)}` : "/admin/playbooks"}>Open playbook detail</Link>
+            </small>
+            {playbooks.length === 0 ? (
+              <small style={{ display: "block", marginTop: 4, color: "#7f1d1d" }}>
+                No playbooks found. Create a playbook before creating offers. <Link href="/admin/playbooks/new">Create playbook</Link>
+              </small>
+            ) : null}
           </label>
           <label>
             Offer name
