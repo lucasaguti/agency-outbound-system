@@ -6,9 +6,21 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { MutationStatus } from "@/components/workflow/mutation-status";
 import { createAdminCatalogApi } from "@/features/admin/catalog/api/admin-catalog-api";
 import { asArray, asString } from "@/features/admin/shared/value-utils";
+import { ApiError } from "@/lib/errors/api-error";
 import { useApi } from "@/providers/api-provider";
 
 type CatalogRecord = Record<string, unknown>;
+
+function isImmutabilityGuardrailError(err: unknown): boolean {
+  const message =
+    err instanceof ApiError
+      ? `${err.message} ${JSON.stringify(err.details ?? {})}`
+      : err instanceof Error
+        ? err.message
+        : "";
+  const normalized = message.toLowerCase();
+  return normalized.includes("immutable") && normalized.includes("active campaign");
+}
 
 export function PlaybookDetailScreen({ playbookId }: { playbookId: string }) {
   const api = useApi();
@@ -21,6 +33,7 @@ export function PlaybookDetailScreen({ playbookId }: { playbookId: string }) {
   const [mutating, setMutating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [immutabilityWarning, setImmutabilityWarning] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -55,6 +68,33 @@ export function PlaybookDetailScreen({ playbookId }: { playbookId: string }) {
       router.push("/admin/playbooks?notice=playbook-deleted");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to delete playbook");
+    } finally {
+      setMutating(false);
+    }
+  }
+
+  async function runVersionLifecycleAction(input: {
+    versionId: string;
+    actionLabel: string;
+    confirmationText: string;
+    run: () => Promise<unknown>;
+  }) {
+    if (mutating) return;
+    if (!window.confirm(input.confirmationText)) return;
+
+    setMutating(true);
+    setError(null);
+    setNotice(null);
+    setImmutabilityWarning(null);
+    try {
+      await input.run();
+      setNotice(`${input.actionLabel} completed for version ${input.versionId}.`);
+      await load();
+    } catch (err) {
+      if (isImmutabilityGuardrailError(err)) {
+        setImmutabilityWarning("This playbook version is immutable while referenced by active campaigns.");
+      }
+      setError(err instanceof Error ? err.message : `Failed to ${input.actionLabel.toLowerCase()} playbook version`);
     } finally {
       setMutating(false);
     }
@@ -107,13 +147,61 @@ export function PlaybookDetailScreen({ playbookId }: { playbookId: string }) {
             </div>
           </article>
 
-          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
-            <h2 style={{ marginTop: 0 }}>Versions ({versions.length})</h2>
+          {immutabilityWarning ? (
+            <article style={{ border: "1px solid #fca5a5", background: "#fef2f2", borderRadius: 10, padding: 10 }}>
+              <strong>Immutability guardrail</strong>
+              <p style={{ marginBottom: 0 }}>{immutabilityWarning}</p>
+            </article>
+          ) : null}
+
+          <article id="step107-version-management" style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
+            <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <h2 style={{ marginTop: 0, marginBottom: 0 }}>Versions ({versions.length})</h2>
+              <Link href={`/admin/playbooks/${encodeURIComponent(playbookId)}/versions/new`}>Create version</Link>
+            </header>
             {versions.length === 0 ? <p>No versions.</p> : null}
             <ul style={{ margin: 0, paddingLeft: 18 }}>
               {asArray(versions).map((version, index) => (
                 <li key={asString(version.id, `version-${index}`)}>
-                  {asString(version.versionTag)} · status:{asString(version.status)} · id:{asString(version.id)}
+                  {asString(version.versionLabel, asString(version.versionTag, "(no label)"))} · status:{asString(version.status)} · id:
+                  {asString(version.id)} · created:{asString(version.createdAt, "n/a")} · updated:{asString(version.updatedAt, "n/a")}
+                  <div style={{ display: "inline-flex", gap: 8, marginLeft: 8 }}>
+                    <Link
+                      href={`/admin/playbooks/${encodeURIComponent(playbookId)}/versions/${encodeURIComponent(asString(version.id, ""))}/edit`}
+                    >
+                      Edit
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void runVersionLifecycleAction({
+                          versionId: asString(version.id, ""),
+                          actionLabel: "Approve",
+                          confirmationText: "Approve this playbook version?",
+                          run: () => catalogApi.approvePlaybookVersion(asString(version.id, ""))
+                        })
+                      }
+                      disabled={mutating || loading}
+                      style={{ padding: 0, border: "none", background: "transparent", color: "#0f172a", cursor: "pointer" }}
+                    >
+                      Approve
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void runVersionLifecycleAction({
+                          versionId: asString(version.id, ""),
+                          actionLabel: "Deprecate",
+                          confirmationText: "Deprecate this playbook version?",
+                          run: () => catalogApi.deprecatePlaybookVersion(asString(version.id, ""))
+                        })
+                      }
+                      disabled={mutating || loading}
+                      style={{ padding: 0, border: "none", background: "transparent", color: "#991b1b", cursor: "pointer" }}
+                    >
+                      Deprecate
+                    </button>
+                  </div>
                 </li>
               ))}
             </ul>

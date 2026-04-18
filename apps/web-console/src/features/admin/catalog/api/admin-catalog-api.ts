@@ -11,6 +11,22 @@ export type PlaybookMutationInput = {
   status?: "DRAFT" | "ACTIVE" | "ARCHIVED";
 };
 
+export type PlaybookVersionMutationInput = {
+  playbookId: string;
+  versionLabel: string;
+  handoffType: string;
+  qualificationRuleset?: Record<string, unknown>;
+  exclusionRuleset?: Record<string, unknown>;
+  sequenceRuleset?: Record<string, unknown>;
+  replyTaxonomy?: Record<string, unknown>;
+  reportingDefaults?: Record<string, unknown>;
+  copyQaRuleset?: Record<string, unknown>;
+  offerQaRuleset?: Record<string, unknown>;
+  icpQaRuleset?: Record<string, unknown>;
+  defaultSequencePresetId?: string;
+  benchmarkProfileId?: string;
+};
+
 export function createAdminCatalogApi(request: ApiRequest) {
   return {
     listPlaybooks() {
@@ -38,6 +54,28 @@ export function createAdminCatalogApi(request: ApiRequest) {
     },
     listPlaybookVersions(playbookId: string) {
       return request<CatalogRecord[]>(`/playbooks/${playbookId}/versions`);
+    },
+    createPlaybookVersion(input: PlaybookVersionMutationInput) {
+      return request<CatalogRecord>("/playbooks/versions", {
+        method: "POST",
+        body: input
+      });
+    },
+    updatePlaybookVersion(versionId: string, input: Partial<PlaybookVersionMutationInput>) {
+      return request<CatalogRecord>(`/playbooks/versions/${versionId}`, {
+        method: "PATCH",
+        body: input
+      });
+    },
+    approvePlaybookVersion(versionId: string) {
+      return request<CatalogRecord>(`/playbooks/versions/${versionId}/approve`, {
+        method: "POST"
+      });
+    },
+    deprecatePlaybookVersion(versionId: string) {
+      return request<CatalogRecord>(`/playbooks/versions/${versionId}/deprecate`, {
+        method: "POST"
+      });
     },
     listTemplates() {
       return request<CatalogRecord[]>("/templates");
