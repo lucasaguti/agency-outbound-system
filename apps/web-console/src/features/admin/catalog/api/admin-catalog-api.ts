@@ -35,8 +35,8 @@ export function createAdminCatalogApi(request: ApiRequest) {
   function normalizePlaybookRecord(record: CatalogRecord): CatalogRecord {
     return {
       ...record,
-      name: readOptionalText(record.name) ?? readOptionalText(record.playbookName),
-      description: readOptionalText(record.description) ?? readOptionalText(record.notes)
+      name: readOptionalText(record.name),
+      description: readOptionalText(record.description)
     };
   }
 
