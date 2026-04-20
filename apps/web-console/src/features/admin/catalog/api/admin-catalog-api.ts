@@ -28,12 +28,24 @@ export type PlaybookVersionMutationInput = {
 };
 
 export function createAdminCatalogApi(request: ApiRequest) {
+  function readOptionalText(value: unknown): string | undefined {
+    return typeof value === "string" ? value : undefined;
+  }
+
+  function normalizePlaybookRecord(record: CatalogRecord): CatalogRecord {
+    return {
+      ...record,
+      name: readOptionalText(record.name) ?? readOptionalText(record.playbookName),
+      description: readOptionalText(record.description) ?? readOptionalText(record.notes)
+    };
+  }
+
   return {
     listPlaybooks() {
-      return request<CatalogRecord[]>("/playbooks");
+      return request<CatalogRecord[]>("/playbooks").then((rows) => rows.map(normalizePlaybookRecord));
     },
     getPlaybook(playbookId: string) {
-      return request<CatalogRecord>(`/playbooks/${playbookId}`);
+      return request<CatalogRecord>(`/playbooks/${playbookId}`).then(normalizePlaybookRecord);
     },
     createPlaybook(input: PlaybookMutationInput) {
       return request<CatalogRecord>("/playbooks", {
