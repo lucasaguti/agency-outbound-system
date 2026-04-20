@@ -185,7 +185,7 @@ export function CampaignCreateScreen() {
             <select value={playbookId} onChange={(e) => void onPlaybookChange(e.target.value)} required>
               <option value="">Select playbook</option>
               {asArray(playbooks).map((row, index) => (
-                <option key={asString(row.id, `playbook-${index}`)} value={asString(row.id, "")}>{asString(row.playbookName)}</option>
+                <option key={asString(row.id, `playbook-${index}`)} value={asString(row.id, "")}>{asString(row.name)}</option>
               ))}
             </select>
             <small style={{ display: "block", marginTop: 4 }}>

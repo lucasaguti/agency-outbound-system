@@ -125,7 +125,7 @@ export function OfferCreateScreen() {
               <option value="">Select playbook</option>
               {asArray(playbooks).map((row, index) => (
                 <option key={asString(row.id, `playbook-${index}`)} value={asString(row.id, "")}>
-                  {asString(row.playbookName)} ({asString(row.status)})
+                  {asString(row.name)} ({asString(row.status)})
                 </option>
               ))}
             </select>

@@ -103,7 +103,7 @@ export function PlaybooksCatalogScreen() {
             <ul style={{ margin: 0, paddingLeft: 18 }}>
               {playbooks.map((row, index) => (
                 <li key={asString(row.id, `playbook-${index}`)}>
-                  <Link href={`/admin/playbooks/${asString(row.id, "")}`}>{asString(row.playbookName)}</Link>
+                  <Link href={`/admin/playbooks/${asString(row.id, "")}`}>{asString(row.name)}</Link>
                   <small> · status:{asString(row.status)} · id:{asString(row.id)} · </small>
                   <Link href={`/admin/playbooks/${encodeURIComponent(asString(row.id, ""))}/edit`}>Edit</Link>
                   <small> · </small>

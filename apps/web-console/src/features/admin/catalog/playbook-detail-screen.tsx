@@ -143,11 +143,11 @@ export function PlaybookDetailScreen({ playbookId }: { playbookId: string }) {
         <>
           <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
             <h2 style={{ marginTop: 0 }}>Playbook</h2>
-            <div>name: {asString(playbook.playbookName)}</div>
+            <div>name: {asString(playbook.name)}</div>
             <div>status: {asString(playbook.status)}</div>
             <div>industry: {asString(playbook.industryName, "(none)")}</div>
             <div>default handoff type: {asString(playbook.defaultHandoffType, "(none)")}</div>
-            <div>notes: {asString(playbook.notes, "(none)")}</div>
+            <div>description: {asString(playbook.description, "(none)")}</div>
             <div>createdAt: {asString(playbook.createdAt)}</div>
             <div>updatedAt: {asString(playbook.updatedAt)}</div>
             <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>

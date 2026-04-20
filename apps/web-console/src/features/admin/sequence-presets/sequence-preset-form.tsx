@@ -192,8 +192,8 @@ export function SequencePresetForm({
         >
           <option value="">Select playbook</option>
           {asArray(playbooks).map((playbook, index) => (
-            <option key={asString(playbook.id, `playbook-${index}`)} value={asString(playbook.id, "")}>
-              {asString(playbook.playbookName)} ({asString(playbook.status, "n/a")})
+            <option key={asString(playbook.id, `playbook-${index}`)} value={asString(playbook.id, "")}> 
+              {asString(playbook.name)} ({asString(playbook.status, "n/a")})
             </option>
           ))}
         </select>
