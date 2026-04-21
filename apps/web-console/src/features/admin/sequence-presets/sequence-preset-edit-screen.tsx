@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { MutationStatus } from "@/components/workflow/mutation-status";
 import { useApi } from "@/providers/api-provider";
-import { createSequencePresetsApi } from "./api/sequence-presets-api";
+import { createSequencePresetsApi, type SequencePresetRecord } from "./api/sequence-presets-api";
 import { SequencePresetForm } from "./sequence-preset-form";
 
 export function SequencePresetEditScreen({ sequencePresetId }: { sequencePresetId: string }) {
@@ -13,7 +13,7 @@ export function SequencePresetEditScreen({ sequencePresetId }: { sequencePresetI
   const router = useRouter();
   const presetsApi = useMemo(() => createSequencePresetsApi(api), [api]);
 
-  const [record, setRecord] = useState<Record<string, unknown> | null>(null);
+  const [record, setRecord] = useState<SequencePresetRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 

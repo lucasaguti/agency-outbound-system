@@ -1,8 +1,9 @@
 import type { ApiRequest } from "@/lib/api-client";
+import type { AdminAdapterRecord, ClientOnboardingAdapter, ClientProfileAdapter } from "@/features/admin/shared/api/admin-adapter-types";
 import { normalizeClientProfileRecord } from "@/features/admin/shared/api/client-profile-normalizer";
 
-export type ClientRecord = Record<string, unknown>;
-export type ClientOnboardingRecord = Record<string, unknown>;
+export type ClientRecord = AdminAdapterRecord;
+export type ClientOnboardingRecord = ClientOnboardingAdapter;
 
 export type ClientStatus = "ONBOARDING" | "ACTIVE" | "PAUSED" | "INACTIVE";
 export type CommercialModelType = "BASE_PLUS_HANDOFF" | "PILOT" | "FIXED_FEE";
@@ -18,40 +19,38 @@ export type ClientMutationInput = {
   estimatedMonthlyContractValue?: number;
 };
 
-function normalizeClientOnboardingRecord(record: ClientOnboardingRecord): ClientOnboardingRecord {
+function normalizeClientOnboardingRecord(record: AdminAdapterRecord): ClientOnboardingAdapter {
   const activeProfile = record.activeProfile;
   const dependencySummaries =
     record.dependencySummaries && typeof record.dependencySummaries === "object"
-      ? (record.dependencySummaries as Record<string, unknown>)
+      ? (record.dependencySummaries as AdminAdapterRecord)
       : null;
   const dependencyProfile =
     dependencySummaries?.profile && typeof dependencySummaries.profile === "object"
-      ? (dependencySummaries.profile as Record<string, unknown>)
+      ? (dependencySummaries.profile as AdminAdapterRecord)
       : null;
   const dependencyActiveProfile =
     dependencyProfile?.activeProfile && typeof dependencyProfile.activeProfile === "object"
-      ? (dependencyProfile.activeProfile as Record<string, unknown>)
+      ? (dependencyProfile.activeProfile as AdminAdapterRecord)
       : null;
+  const normalizedActiveProfile: ClientProfileAdapter | null =
+    activeProfile && typeof activeProfile === "object" ? normalizeClientProfileRecord(activeProfile as AdminAdapterRecord) : null;
+  const normalizedDependencySummaries: ClientOnboardingAdapter["dependencySummaries"] = dependencySummaries
+    ? {
+        ...dependencySummaries,
+        profile: dependencyProfile
+          ? {
+              ...dependencyProfile,
+              activeProfile: dependencyActiveProfile ? normalizeClientProfileRecord(dependencyActiveProfile) : null
+            }
+          : null
+      }
+    : null;
 
   return {
     ...record,
-    activeProfile:
-      activeProfile && typeof activeProfile === "object"
-        ? normalizeClientProfileRecord(activeProfile as Record<string, unknown>)
-        : activeProfile,
-    dependencySummaries: dependencySummaries
-      ? {
-          ...dependencySummaries,
-          profile: dependencyProfile
-            ? {
-                ...dependencyProfile,
-                activeProfile: dependencyActiveProfile
-                  ? normalizeClientProfileRecord(dependencyActiveProfile)
-                  : dependencyProfile.activeProfile
-              }
-            : dependencySummaries.profile
-        }
-      : record.dependencySummaries
+    activeProfile: normalizedActiveProfile,
+    dependencySummaries: normalizedDependencySummaries
   };
 }
 
@@ -77,10 +76,10 @@ export function createClientsApi(request: ApiRequest) {
       });
     },
     getOnboarding(clientId: string) {
-      return request<ClientOnboardingRecord>(`/clients/${clientId}/onboarding`).then(normalizeClientOnboardingRecord);
+      return request<AdminAdapterRecord>(`/clients/${clientId}/onboarding`).then(normalizeClientOnboardingRecord);
     },
     refreshOnboarding(clientId: string) {
-      return request<ClientOnboardingRecord>(`/clients/${clientId}/onboarding/refresh`, {
+      return request<AdminAdapterRecord>(`/clients/${clientId}/onboarding/refresh`, {
         method: "POST"
       }).then(normalizeClientOnboardingRecord);
     },
