@@ -228,8 +228,13 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
         objectLabel="Campaign"
         statuses={[status, `handoff:${asString(campaign?.handoffType, "n/a")}`]}
         parentContext={[{ label: "campaignId", value: campaignId, href: "/admin/campaigns" }]}
-        primaryAction={<Link href="#lifecycle-controls">Lifecycle controls</Link>}
-        secondaryActions={<Link href="/admin/campaigns">Back to campaigns</Link>}
+        primaryAction={<Link href={`/admin/campaigns/${encodeURIComponent(campaignId)}/launch`}>Launch workspace</Link>}
+        secondaryActions={
+          <>
+            <Link href="#lifecycle-controls">Lifecycle controls</Link>
+            <Link href="/admin/campaigns">Back to campaigns</Link>
+          </>
+        }
         metadata={[
           { label: "Freeze until", value: asString(campaign?.freezeUntilAt, "n/a") },
           { label: "Launch date", value: asString(campaign?.launchDate, "n/a") },
