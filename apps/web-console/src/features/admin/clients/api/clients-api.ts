@@ -1,4 +1,5 @@
 import type { ApiRequest } from "@/lib/api-client";
+import { normalizeClientProfileRecord } from "@/features/admin/shared/api/client-profile-normalizer";
 
 export type ClientRecord = Record<string, unknown>;
 export type ClientOnboardingRecord = Record<string, unknown>;
@@ -16,6 +17,43 @@ export type ClientMutationInput = {
   commercialModelType?: CommercialModelType;
   estimatedMonthlyContractValue?: number;
 };
+
+function normalizeClientOnboardingRecord(record: ClientOnboardingRecord): ClientOnboardingRecord {
+  const activeProfile = record.activeProfile;
+  const dependencySummaries =
+    record.dependencySummaries && typeof record.dependencySummaries === "object"
+      ? (record.dependencySummaries as Record<string, unknown>)
+      : null;
+  const dependencyProfile =
+    dependencySummaries?.profile && typeof dependencySummaries.profile === "object"
+      ? (dependencySummaries.profile as Record<string, unknown>)
+      : null;
+  const dependencyActiveProfile =
+    dependencyProfile?.activeProfile && typeof dependencyProfile.activeProfile === "object"
+      ? (dependencyProfile.activeProfile as Record<string, unknown>)
+      : null;
+
+  return {
+    ...record,
+    activeProfile:
+      activeProfile && typeof activeProfile === "object"
+        ? normalizeClientProfileRecord(activeProfile as Record<string, unknown>)
+        : activeProfile,
+    dependencySummaries: dependencySummaries
+      ? {
+          ...dependencySummaries,
+          profile: dependencyProfile
+            ? {
+                ...dependencyProfile,
+                activeProfile: dependencyActiveProfile
+                  ? normalizeClientProfileRecord(dependencyActiveProfile)
+                  : dependencyProfile.activeProfile
+              }
+            : dependencySummaries.profile
+        }
+      : record.dependencySummaries
+  };
+}
 
 export function createClientsApi(request: ApiRequest) {
   return {
@@ -39,12 +77,12 @@ export function createClientsApi(request: ApiRequest) {
       });
     },
     getOnboarding(clientId: string) {
-      return request<ClientOnboardingRecord>(`/clients/${clientId}/onboarding`);
+      return request<ClientOnboardingRecord>(`/clients/${clientId}/onboarding`).then(normalizeClientOnboardingRecord);
     },
     refreshOnboarding(clientId: string) {
       return request<ClientOnboardingRecord>(`/clients/${clientId}/onboarding/refresh`, {
         method: "POST"
-      });
+      }).then(normalizeClientOnboardingRecord);
     },
     archive(clientId: string) {
       return request<ClientRecord>(`/clients/${clientId}/archive`, {
