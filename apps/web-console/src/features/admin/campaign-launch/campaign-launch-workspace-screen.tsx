@@ -84,6 +84,7 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
 
   const [selectedStage, setSelectedStage] = useState(searchParams.get("stage") || "strategy");
   const [loading, setLoading] = useState(true);
+  const [mutating, setMutating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [restoredNotice, setRestoredNotice] = useState<string | null>(null);
@@ -219,17 +220,26 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
     void load();
   }, [load]);
 
-  async function onRunLaunchChecks() {
+  async function runLifecycleAction(action: () => Promise<unknown>, successMessage: string) {
+    setMutating(true);
     setError(null);
     setNotice(null);
     try {
-      const checks = await campaignsApi.runLaunchChecks(campaignId);
-      setLaunchChecks(checks);
-      setNotice("Launch checks completed. Review blockers and next actions below.");
+      await action();
+      setNotice(successMessage);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to run launch checks");
+      setError(err instanceof Error ? err.message : "Lifecycle action failed");
+    } finally {
+      setMutating(false);
     }
+  }
+
+  async function onRunLaunchChecks() {
+    await runLifecycleAction(async () => {
+      const checks = await campaignsApi.runLaunchChecks(campaignId);
+      setLaunchChecks(checks);
+    }, "Launch checks completed. Review blockers and next actions below.");
   }
 
   function setStage(next: string) {
@@ -276,23 +286,35 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
             : sequencePresetStatus.length > 0
               ? `Missing approved sequence preset. Current preset status is ${sequencePresetStatus}; approve or replace it for launch readiness.`
               : "Missing approved sequence preset. Select or create an approved sequence preset aligned to this playbook.";
-  const blockerSummary =
-    status === "DRAFT"
-      ? "Campaign is still draft. Run launch checks to evaluate launch readiness."
-      : status === "AWAITING_LAUNCH_CHECKS"
-        ? "Campaign requires approval before activation."
-        : status === "APPROVED"
-          ? "Campaign is approved and can be activated."
-          : "Campaign lifecycle is active; monitor runtime and evidence.";
+  const checks = asArray(launchChecks?.checks);
+  const failedChecks = checks.filter((check) => !Boolean((check as Record<string, unknown>).passed));
+  const launchChecksAvailable = Boolean(launchChecks);
+  const lifecycleBlockers: string[] = [];
+  if (status === "DRAFT") {
+    lifecycleBlockers.push("Campaign is still in DRAFT. Move to awaiting launch checks before approval flow.");
+  }
+  if (!launchChecksAvailable) {
+    lifecycleBlockers.push("No launch-check run captured in this workspace session.");
+  }
+  if (failedChecks.length > 0) {
+    lifecycleBlockers.push(`Launch checks report ${failedChecks.length} failing key(s). Resolve blockers, then rerun checks.`);
+  }
 
   const nextActionLabel =
     status === "DRAFT"
-      ? "Run launch checks"
-      : status === "AWAITING_LAUNCH_CHECKS"
-        ? "Approve campaign"
-        : status === "APPROVED"
-          ? "Activate campaign"
-          : "Review campaign detail timeline";
+      ? "Move to awaiting launch checks"
+      : !launchChecksAvailable
+        ? "Run launch checks"
+        : failedChecks.length > 0
+          ? "Resolve failed checks and rerun launch checks"
+          : status === "AWAITING_LAUNCH_CHECKS"
+            ? "Approve campaign"
+            : status === "APPROVED"
+              ? "Activate campaign"
+              : "Monitor lifecycle and evidence";
+
+  const evaluationContext = asString(campaign?.evaluationWindowStatus, "");
+  const freezeReason = asString(campaign?.freezeReason, "");
 
   const returnTo = `/admin/campaigns/${encodeURIComponent(campaignId)}/launch?stage=${encodeURIComponent(selectedStage)}&campaignId=${encodeURIComponent(campaignId)}`;
 
@@ -425,40 +447,85 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
         </div>
       </article>
 
-      <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
-        <h2 style={{ marginTop: 0 }}>Pinned blockers and next actions</h2>
-        <p style={{ marginTop: 0 }}>{blockerSummary}</p>
-        <ul style={{ margin: 0, paddingLeft: 18 }}>
-          <li>Next action: {nextActionLabel}</li>
-          <li>
-            Strategy links: <Link href="/admin/playbooks">Playbooks</Link> · <Link href="/admin/offers">Offers</Link>
-          </li>
-          <li>
-            Sequence & copy links: <Link href="/admin/sequence-presets">Sequence presets</Link> · <Link href="/admin/templates">Templates</Link>
-          </li>
-          <li>
-            Campaign controls: <Link href={`/admin/campaigns/${encodeURIComponent(campaignId)}`}>Lifecycle controls</Link>
-          </li>
-        </ul>
-        <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button type="button" onClick={() => void onRunLaunchChecks()} disabled={loading}>
-            Run launch checks
-          </button>
-          <Link href={`/admin/campaigns/${encodeURIComponent(campaignId)}?returnTo=${encodeURIComponent(returnTo)}`}>Approve / activate from campaign detail</Link>
-          <Link href={`/admin/campaigns/new?returnTo=${encodeURIComponent(returnTo)}&stage=${encodeURIComponent(selectedStage)}`}>Open campaign assembly form</Link>
-        </div>
-      </article>
+      <article id="readiness-command-center" style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
+        <h2 style={{ marginTop: 0 }}>Readiness command center</h2>
+        <p style={{ marginTop: 0 }}>Current status: {status}</p>
+        <p style={{ marginTop: 0 }}>
+          <strong>Next recommended action:</strong> {nextActionLabel}
+        </p>
 
-      <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
-        <h2 style={{ marginTop: 0 }}>Readiness evidence (current session)</h2>
-        {!launchChecks ? <p>No launch checks executed in this workspace session yet.</p> : null}
-        {launchChecks ? (
-          <ul style={{ margin: 0, paddingLeft: 18 }}>
-            <li>passed: {String(Boolean(launchChecks.passed))}</li>
-            <li>campaignId: {asString(launchChecks.campaignId, campaignId)}</li>
-            <li>check count: {Array.isArray(launchChecks.checks) ? launchChecks.checks.length : 0}</li>
-          </ul>
-        ) : null}
+        <section style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
+          <h3 style={{ marginTop: 0 }}>Launch blockers</h3>
+          {lifecycleBlockers.length === 0 ? <p style={{ margin: 0 }}>No blockers detected from current lifecycle and launch-check signals.</p> : null}
+          {lifecycleBlockers.length > 0 ? (
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {lifecycleBlockers.map((item, index) => (
+                <li key={`blocker-${index}`}>{item}</li>
+              ))}
+            </ul>
+          ) : null}
+          {evaluationContext || freezeReason ? (
+            <div style={{ marginTop: 8 }}>
+              <strong>Evaluation / freeze context</strong>
+              <ul style={{ margin: 0, paddingLeft: 18 }}>
+                {evaluationContext ? <li>evaluationWindowStatus: {evaluationContext}</li> : null}
+                {freezeReason ? <li>freezeReason: {freezeReason}</li> : null}
+              </ul>
+            </div>
+          ) : null}
+        </section>
+
+        <section style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10, marginTop: 10 }}>
+          <h3 style={{ marginTop: 0 }}>Lifecycle actions</h3>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              disabled={loading || mutating}
+              onClick={() => void runLifecycleAction(() => campaignsApi.moveToAwaitingLaunchChecks(campaignId), "Moved to awaiting launch checks.")}
+            >
+              Move to awaiting checks
+            </button>
+            <button type="button" disabled={loading || mutating} onClick={() => void onRunLaunchChecks()}>
+              Run launch checks
+            </button>
+            <button type="button" disabled={loading || mutating} onClick={() => void runLifecycleAction(() => campaignsApi.approve(campaignId), "Campaign approved.")}>
+              Approve campaign
+            </button>
+            <button type="button" disabled={loading || mutating} onClick={() => void runLifecycleAction(() => campaignsApi.activate(campaignId), "Campaign activated.")}>
+              Activate campaign
+            </button>
+          </div>
+          <small style={{ display: "block", marginTop: 6 }}>
+            Additional lifecycle controls (pause, complete) remain in <Link href={`/admin/campaigns/${encodeURIComponent(campaignId)}`}>campaign detail</Link> per Step 116 scope.
+          </small>
+        </section>
+
+        <section style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10, marginTop: 10 }}>
+          <h3 style={{ marginTop: 0 }}>Most recent launch-check results (current session)</h3>
+          {!launchChecks ? <p style={{ margin: 0 }}>No launch checks executed in this workspace session yet.</p> : null}
+          {launchChecks ? (
+            <>
+              <ul style={{ margin: 0, paddingLeft: 18 }}>
+                <li>passed: {String(Boolean(launchChecks.passed))}</li>
+                <li>campaignId: {asString(launchChecks.campaignId, campaignId)}</li>
+                <li>check count: {checks.length}</li>
+              </ul>
+              <ul style={{ marginTop: 8, marginBottom: 0, paddingLeft: 18 }}>
+                {checks.map((check, index) => (
+                  <li key={`${asString((check as Record<string, unknown>).key, "check")}-${index}`}>
+                    key:{asString((check as Record<string, unknown>).key, "unknown")} · passed:
+                    {String(Boolean((check as Record<string, unknown>).passed))} · {asString((check as Record<string, unknown>).details, "no details")}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+        </section>
+
+        <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <Link href={`/admin/campaigns/new?returnTo=${encodeURIComponent(returnTo)}&stage=${encodeURIComponent(selectedStage)}`}>Open campaign assembly form</Link>
+          <Link href={`/admin/campaigns/${encodeURIComponent(campaignId)}?returnTo=${encodeURIComponent(returnTo)}`}>Open campaign detail timeline</Link>
+        </div>
       </article>
     </section>
   );
