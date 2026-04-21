@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { MutationStatus } from "@/components/workflow/mutation-status";
 import { createAdminCatalogApi } from "@/features/admin/catalog/api/admin-catalog-api";
@@ -13,6 +14,7 @@ import { useApi } from "@/providers/api-provider";
 const PERSONALIZATION_MODES = ["MINIMAL", "LIGHT", "DEEP"] as const;
 
 export function CampaignCreateScreen() {
+  const searchParams = useSearchParams();
   const api = useApi();
   const campaignsApi = useMemo(() => createCampaignsApi(api), [api]);
   const offersApi = useMemo(() => createOffersApi(api), [api]);
@@ -45,6 +47,9 @@ export function CampaignCreateScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const returnTo = searchParams.get("returnTo");
+  const returnStage = searchParams.get("stage");
 
   const loadBase = useCallback(async () => {
     setLoading(true);
@@ -143,6 +148,12 @@ export function CampaignCreateScreen() {
         <h1 style={{ margin: 0 }}>Create campaign</h1>
         <small>
           <Link href="/admin/campaigns">Back to campaigns</Link>
+          {returnTo ? (
+            <>
+              {" · "}
+              <a href={returnTo}>Return to launch workspace{returnStage ? ` (${returnStage})` : ""}</a>
+            </>
+          ) : null}
         </small>
       </header>
 
