@@ -144,7 +144,7 @@ export function PlaybooksCatalogScreen() {
             <ul style={{ margin: 0, paddingLeft: 18 }}>
               {presets.map((row, index) => (
                 <li key={asString(row.id, `preset-${index}`)}>
-                  {asString(row.presetName)} · status:{asString(row.status)} · id:{asString(row.id)}
+                  {asString(row.name)} · status:{asString(row.status)} · id:{asString(row.id)}
                 </li>
               ))}
             </ul>

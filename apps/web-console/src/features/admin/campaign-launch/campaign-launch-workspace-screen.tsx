@@ -397,7 +397,7 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
             <h3 style={{ marginTop: 0 }}>Sequence & copy bundle</h3>
             <ul style={{ margin: 0, paddingLeft: 18 }}>
               <li>
-                Sequence preset: {asString(sequencePreset?.presetName, asString(sequencePreset?.name, "(missing)"))} · status:{asString(sequencePreset?.status, "n/a")}
+                Sequence preset: {asString(sequencePreset?.name, "(missing)")} · status:{asString(sequencePreset?.status, "n/a")}
                 {asString(sequencePreset?.status, "") !== "APPROVED" ? " (missing approved preset)" : ""}
               </li>
               <li>Playbook alignment: {sequencePresetPlaybookId ? (sequencePresetAligned ? "aligned" : "misaligned") : "unknown"}</li>

@@ -176,7 +176,7 @@ export function CampaignCreateScreen() {
             <select value={clientProfileId} onChange={(e) => setClientProfileId(e.target.value)} required>
               <option value="">Select profile</option>
               {asArray(profiles).map((row, index) => (
-                <option key={asString(row.id, `profile-${index}`)} value={asString(row.id, "")}>{asString(row.profileName)}</option>
+                <option key={asString(row.id, `profile-${index}`)} value={asString(row.id, "")}>{asString(row.displayLabel)}</option>
               ))}
             </select>
           </label>
@@ -233,7 +233,7 @@ export function CampaignCreateScreen() {
               <option value="">Select sequence preset</option>
               {asArray(presets).map((row, index) => (
                 <option key={asString(row.id, `preset-${index}`)} value={asString(row.id, "")}>
-                  {asString(row.presetName)} ({asString(row.status)})
+                  {asString(row.name)} ({asString(row.status)})
                 </option>
               ))}
             </select>

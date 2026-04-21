@@ -80,7 +80,7 @@ export function ClientDetailScreen({ clientId }: { clientId: string }) {
       };
 
   const relatedObjects = [
-    { type: "Client profile", label: asString(activeProfile.profileName, "Create profile"), href: "/admin/client-profiles", status: asString(activeProfile.readiness, "NOT_CONFIGURED") },
+    { type: "Client profile", label: asString(activeProfile.displayLabel, "Create profile"), href: "/admin/client-profiles", status: asString(activeProfile.readiness, "NOT_CONFIGURED") },
     { type: "Campaigns", label: `${asString(campaignSummary.totalCampaigns, "0")} linked campaign(s)`, href: "/admin/campaigns", status: asString(campaignSummary.activeCampaignCount, "0") + " active" },
     { type: "Reports", label: "Client reporting overview", href: "/client/reports" }
   ];
@@ -249,7 +249,7 @@ export function ClientDetailScreen({ clientId }: { clientId: string }) {
 
           <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 6 }}>
             <h2 style={{ marginTop: 0, marginBottom: 0 }}>Dependency summary</h2>
-            <div>Active profile: {activeProfile.id ? asString(activeProfile.profileName) : "none"}</div>
+            <div>Active profile: {activeProfile.id ? asString(activeProfile.displayLabel) : "none"}</div>
             <div>Sending identities: {sendingIdentities.length}</div>
             <div>Current offers: {offers.length}</div>
             <div>Total campaigns: {String(campaignSummary.totalCampaigns ?? latestCampaigns.length)}</div>

@@ -30,7 +30,7 @@ export function ClientOnboardingSummaryCard({ clientId, snapshot }: { clientId: 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 8 }}>
         <div style={{ border: "1px solid #f3f4f6", borderRadius: 8, padding: 8 }}>
           <strong>Profile</strong>
-          <div>{activeProfile.id ? asString(activeProfile.profileName) : "Not linked"}</div>
+          <div>{activeProfile.id ? asString(activeProfile.displayLabel) : "Not linked"}</div>
         </div>
         <div style={{ border: "1px solid #f3f4f6", borderRadius: 8, padding: 8 }}>
           <strong>Sending identities</strong>
