@@ -3,6 +3,10 @@
 ## Purpose
 Run deterministic launch checks before enabling sends.
 
+## Step 117 workspace governance
+- Primary orchestration guidance: [Campaign Launch Workspace Rollout and Governance (Step 117)](./campaign-launch-workspace-rollout-and-governance.md)
+- Use this checklist as concise launch preflight tracking; use the Step 117 guide for stage-model workflow, branch/return authoring rules, and command-center governance.
+
 ## Launch Preconditions
 - [ ] Client profile readiness is complete.
 - [ ] Offer profile/readiness is complete.
