@@ -35,12 +35,23 @@ const STAGES = [
   }
 ] as const;
 
+const TEMPLATE_TYPES = ["FIRST_TOUCH", "FOLLOW_UP_1", "FOLLOW_UP_2", "FOLLOW_UP_3", "BREAKUP", "MANUAL_REPLY_SUGGESTION"] as const;
+
 type WorkspaceDraft = {
   stage: string;
   playbookId: string;
   playbookVersionId: string;
   offerProfileId: string;
   sequencePresetId: string;
+};
+
+type TemplateCoverageSummary = {
+  approvedCount: number;
+  totalForPlaybook: number;
+  recommendedTypes: string[];
+  approvedTypes: string[];
+  missingRecommendedTypes: string[];
+  fallbackCoverageExists: boolean;
 };
 
 function draftStorageKey(campaignId: string) {
@@ -62,7 +73,14 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
   const [playbookVersion, setPlaybookVersion] = useState<Record<string, unknown> | null>(null);
   const [offer, setOffer] = useState<Record<string, unknown> | null>(null);
   const [sequencePreset, setSequencePreset] = useState<Record<string, unknown> | null>(null);
-  const [templateSummary, setTemplateSummary] = useState({ approvedCount: 0, totalForPlaybook: 0 });
+  const [templateSummary, setTemplateSummary] = useState<TemplateCoverageSummary>({
+    approvedCount: 0,
+    totalForPlaybook: 0,
+    recommendedTypes: [],
+    approvedTypes: [],
+    missingRecommendedTypes: [],
+    fallbackCoverageExists: false
+  });
 
   const [selectedStage, setSelectedStage] = useState(searchParams.get("stage") || "strategy");
   const [loading, setLoading] = useState(true);
@@ -129,17 +147,43 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
         setOffer(null);
       }
 
+      let sequencePresetRecord: Record<string, unknown> | null = null;
       if (sequencePresetId) {
-        setSequencePreset(await presetsApi.get(sequencePresetId).catch(() => null));
-      } else {
-        setSequencePreset(null);
+        sequencePresetRecord = await presetsApi.get(sequencePresetId).catch(() => null);
       }
+      setSequencePreset(sequencePresetRecord);
 
       const allTemplates = await templatesApi.list().catch(() => []);
       const currentPlaybookId = asString(playbookRecord?.id, "");
       const templatesForPlaybook = allTemplates.filter((row) => asString(row.playbookId, "") === currentPlaybookId);
       const approvedCount = templatesForPlaybook.filter((row) => asString(row.status, "") === "APPROVED").length;
-      setTemplateSummary({ approvedCount, totalForPlaybook: templatesForPlaybook.length });
+      const approvedTypes = Array.from(
+        new Set(
+          templatesForPlaybook
+            .filter((row) => asString(row.status, "") === "APPROVED")
+            .map((row) => asString(row.templateType, ""))
+            .filter((value) => value.length > 0)
+        )
+      );
+      const recommendedTypes = Array.from(
+        new Set(
+          asArray(sequencePresetRecord?.stepDefinitions)
+            .flatMap((step) => asArray((step as Record<string, unknown>).recommendedTemplateTypes))
+            .map((entry) => asString(entry, ""))
+            .filter((value) => TEMPLATE_TYPES.includes(value as (typeof TEMPLATE_TYPES)[number]))
+        )
+      );
+      const missingRecommendedTypes = recommendedTypes.filter((type) => !approvedTypes.includes(type));
+      const fallbackCoverageExists = approvedTypes.length > 0 && missingRecommendedTypes.length > 0;
+
+      setTemplateSummary({
+        approvedCount,
+        totalForPlaybook: templatesForPlaybook.length,
+        recommendedTypes,
+        approvedTypes,
+        missingRecommendedTypes,
+        fallbackCoverageExists
+      });
 
       saveDraft({
         stage: selectedStage,
@@ -194,6 +238,44 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
   }
 
   const status = asString(campaign?.status, "UNKNOWN");
+  const sequencePresetStatus = asString(sequencePreset?.status, "");
+  const selectedPlaybookId = asString(playbook?.id, asString(campaign?.playbookId, ""));
+  const sequencePresetPlaybookId = asString(sequencePreset?.playbookId, "");
+  const sequencePresetAligned = !!sequencePresetPlaybookId && !!selectedPlaybookId && sequencePresetPlaybookId === selectedPlaybookId;
+  const sequenceStepCount = asArray(sequencePreset?.stepDefinitions).length;
+  const hasApprovedPreset = sequencePresetStatus === "APPROVED";
+  const hasCompleteRecommendedTemplateCoverage =
+    templateSummary.recommendedTypes.length > 0 && templateSummary.missingRecommendedTypes.length === 0;
+  const launchChecksPassed = Boolean(launchChecks?.passed);
+
+  const sequenceCopyReadinessState = !hasApprovedPreset
+    ? "missing approved sequence preset"
+    : !sequencePresetAligned
+      ? "missing approved sequence preset"
+      : !hasCompleteRecommendedTemplateCoverage && templateSummary.fallbackCoverageExists
+        ? "fallback available but incomplete"
+        : !hasCompleteRecommendedTemplateCoverage
+          ? "missing recommended template coverage"
+          : !launchChecksPassed
+            ? "launch checks still required"
+            : "ready";
+
+  const sequenceCopyReadinessMessage =
+    sequenceCopyReadinessState === "ready"
+      ? "Ready. Approved sequence preset is aligned and recommended template coverage is complete."
+      : sequenceCopyReadinessState === "launch checks still required"
+        ? "Launch checks still required. Sequence and template dependencies look complete, but launch checks must run successfully before launch decisions."
+        : sequenceCopyReadinessState === "fallback available but incomplete"
+          ? `Fallback available but incomplete. Approved template fallback exists, but recommended coverage is missing for: ${templateSummary.missingRecommendedTypes.join(", ")}.`
+          : sequenceCopyReadinessState === "missing recommended template coverage"
+            ? `Missing recommended template coverage. Add approved templates for: ${
+                templateSummary.missingRecommendedTypes.length > 0
+                  ? templateSummary.missingRecommendedTypes.join(", ")
+                  : "sequence-recommended template types"
+              }.`
+            : sequencePresetStatus.length > 0
+              ? `Missing approved sequence preset. Current preset status is ${sequencePresetStatus}; approve or replace it for launch readiness.`
+              : "Missing approved sequence preset. Select or create an approved sequence preset aligned to this playbook.";
   const blockerSummary =
     status === "DRAFT"
       ? "Campaign is still draft. Run launch checks to evaluate launch readiness."
@@ -296,10 +378,21 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
                 Sequence preset: {asString(sequencePreset?.presetName, asString(sequencePreset?.name, "(missing)"))} · status:{asString(sequencePreset?.status, "n/a")}
                 {asString(sequencePreset?.status, "") !== "APPROVED" ? " (missing approved preset)" : ""}
               </li>
+              <li>Playbook alignment: {sequencePresetPlaybookId ? (sequencePresetAligned ? "aligned" : "misaligned") : "unknown"}</li>
+              <li>Step count: {sequenceStepCount}</li>
+              <li>Readiness state: {sequenceCopyReadinessState}</li>
               <li>
                 Template readiness: approved {templateSummary.approvedCount} / total {templateSummary.totalForPlaybook}
                 {templateSummary.approvedCount === 0 ? " (missing approved templates)" : ""}
               </li>
+              <li>
+                Recommended template types: {templateSummary.recommendedTypes.length > 0 ? templateSummary.recommendedTypes.join(", ") : "none detected"}
+              </li>
+              <li>Approved template types: {templateSummary.approvedTypes.length > 0 ? templateSummary.approvedTypes.join(", ") : "none"}</li>
+              <li>
+                Missing recommended types: {templateSummary.missingRecommendedTypes.length > 0 ? templateSummary.missingRecommendedTypes.join(", ") : "none"}
+              </li>
+              <li>Fallback coverage exists: {templateSummary.fallbackCoverageExists ? "yes" : "no"}</li>
             </ul>
             <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>
               <Link href={`/admin/sequence-presets/new?returnTo=${encodeURIComponent(returnTo)}&stage=sequence-copy&campaignId=${encodeURIComponent(campaignId)}`}>
@@ -308,13 +401,24 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
               <Link href={`/admin/sequence-presets?returnTo=${encodeURIComponent(returnTo)}&stage=sequence-copy&campaignId=${encodeURIComponent(campaignId)}`}>
                 Replace sequence preset
               </Link>
+              {asString(sequencePreset?.id, "") ? (
+                <Link href={`/admin/sequence-presets/${encodeURIComponent(asString(sequencePreset?.id, ""))}/edit?returnTo=${encodeURIComponent(returnTo)}&stage=sequence-copy&campaignId=${encodeURIComponent(campaignId)}`}>
+                  Edit selected sequence preset
+                </Link>
+              ) : null}
               <Link href={`/admin/templates/new?returnTo=${encodeURIComponent(returnTo)}&stage=sequence-copy&campaignId=${encodeURIComponent(campaignId)}`}>
                 Create missing template
               </Link>
             </div>
+            <small style={{ display: "block", marginTop: 6, color: "#1f2937" }}>{sequenceCopyReadinessMessage}</small>
             {templateSummary.approvedCount === 0 ? (
               <small style={{ display: "block", marginTop: 6, color: "#7f1d1d" }}>
                 No approved templates detected for this playbook. Create and approve template coverage, then return to this launch stage.
+              </small>
+            ) : null}
+            {templateSummary.missingRecommendedTypes.length > 0 ? (
+              <small style={{ display: "block", marginTop: 6, color: "#7f1d1d" }}>
+                Missing recommended template coverage for {templateSummary.missingRecommendedTypes.join(", ")}. Create and approve these template types before launch readiness review.
               </small>
             ) : null}
           </section>
