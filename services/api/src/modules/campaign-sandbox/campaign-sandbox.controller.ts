@@ -5,6 +5,7 @@ import { TenantScoped } from "../../common/decorators/tenant-scoped.decorator";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { CampaignSandboxService } from "./campaign-sandbox.service";
 import { CreateCampaignSandboxSessionDto } from "./dto/create-campaign-sandbox-session.dto";
+import { StartCampaignSandboxSessionDto } from "./dto/start-campaign-sandbox-session.dto";
 
 @TenantScoped()
 @PrincipalTypes("operator", "client")
@@ -35,5 +36,14 @@ export class CampaignSandboxController {
   @Post()
   createSession(@Body() dto: CreateCampaignSandboxSessionDto, @RequestContext() context: TenantRequestContext) {
     return this.campaignSandboxService.createSession(dto, context);
+  }
+
+  @Post(":sessionId/start")
+  startSession(
+    @Param("sessionId") sessionId: string,
+    @Body() dto: StartCampaignSandboxSessionDto,
+    @RequestContext() context: TenantRequestContext
+  ) {
+    return this.campaignSandboxService.startSession(sessionId, dto, context);
   }
 }

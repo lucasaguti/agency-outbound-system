@@ -3,17 +3,29 @@ import { prisma } from "@repo/db";
 import { createHash } from "node:crypto";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import type { CreateCampaignSandboxSessionDto } from "./dto/create-campaign-sandbox-session.dto";
+import type { StartCampaignSandboxSessionDto } from "./dto/start-campaign-sandbox-session.dto";
 
 type SandboxSessionView = Record<string, unknown>;
 type CampaignSandboxModeValue = "IMMEDIATE" | "ACCELERATED" | "STEP_THROUGH";
 type CampaignSandboxLeadSourceModeValue = "REAL_SAMPLE" | "SYNTHETIC" | "MANUAL_SELECTION" | "MIXED";
 type CampaignSandboxSessionStatusValue = "CREATED" | "RUNNING" | "COMPLETED" | "CANCELED" | "FAILED";
 type CampaignSandboxDispatchModeValue = "NO_DISPATCH";
+type PreparedSandboxLead = {
+  contactId: string | null;
+  accountId: string | null;
+  sourceType: "REAL_SAMPLE" | "MANUAL_SELECTION" | "SYNTHETIC";
+  leadJson: Record<string, unknown>;
+};
 
 const SANDBOX_SESSION_STATUS_CREATED: CampaignSandboxSessionStatusValue = "CREATED";
+const SANDBOX_SESSION_STATUS_RUNNING: CampaignSandboxSessionStatusValue = "RUNNING";
 const SANDBOX_DISPATCH_MODE_NO_DISPATCH: CampaignSandboxDispatchModeValue = "NO_DISPATCH";
 const SANDBOX_MODE_IMMEDIATE: CampaignSandboxModeValue = "IMMEDIATE";
 const SANDBOX_LEAD_SOURCE_REAL_SAMPLE: CampaignSandboxLeadSourceModeValue = "REAL_SAMPLE";
+const REAL_SAMPLE_LIMIT = 50;
+const MANUAL_SELECTION_LIMIT = 100;
+const SYNTHETIC_LIMIT = 100;
+const MIXED_TOTAL_LIMIT = 150;
 
 @Injectable()
 export class CampaignSandboxService {
@@ -135,6 +147,127 @@ export class CampaignSandboxService {
     return this.getSession(created.id, context);
   }
 
+  async startSession(
+    sessionId: string,
+    dto: StartCampaignSandboxSessionDto,
+    context: TenantRequestContext
+  ): Promise<SandboxSessionView> {
+    const session = await (prisma as any).campaignSandboxSession.findUnique({
+      where: { id: sessionId },
+      include: {
+        campaign: {
+          include: {
+            sequencePreset: true
+          }
+        }
+      }
+    });
+
+    if (!session) {
+      throw new NotFoundException("Campaign sandbox session not found");
+    }
+
+    this.assertClientReadable(session.campaign.clientId, context);
+
+    if (["COMPLETED", "CANCELED", "FAILED"].includes(String(session.status))) {
+      throw new BadRequestException("Sandbox session cannot be started from terminal status");
+    }
+
+    const prepared = await this.prepareRuntimeInputs(session, dto);
+    if (prepared.length === 0) {
+      throw new BadRequestException("Sandbox session start requires at least one prepared lead");
+    }
+
+    const now = new Date();
+    const clockEvidence = this.buildClockEvidence({
+      mode: session.mode as CampaignSandboxModeValue,
+      leadCount: prepared.length,
+      capturedAt: now,
+      sequenceStepCount: Number(session.campaign.sequencePreset?.stepCount ?? 0)
+    });
+    const liveEquivalentTimingEvidence = this.buildLiveEquivalentTimingEvidence(session.campaign.sequencePreset);
+
+    await (prisma as any).$transaction([
+      (prisma as any).campaignSandboxSession.update({
+        where: { id: sessionId },
+        data: {
+          status: SANDBOX_SESSION_STATUS_RUNNING,
+          updatedAt: now
+        }
+      }),
+      (prisma as any).campaignSandboxSessionLead.deleteMany({ where: { sessionId } }),
+      (prisma as any).campaignSandboxSessionLead.createMany({
+        data: prepared.map((lead) => ({
+          sessionId,
+          contactId: lead.contactId,
+          accountId: lead.accountId,
+          leadJson: lead.leadJson
+        }))
+      }),
+      (prisma as any).campaignSandboxArtifact.create({
+        data: {
+          sessionId,
+          artifactType: "sandbox.runtime-input-preparation",
+          payload: {
+            preparedLeadCount: prepared.length,
+            sourceBreakdown: this.computeSourceBreakdown(prepared),
+            requestedBy: context.principalId ?? context.principalEmail ?? null,
+            requestedAt: now.toISOString(),
+            startReason: dto.startReason ?? null,
+            policy: {
+              realSampleLimit: REAL_SAMPLE_LIMIT,
+              manualSelectionLimit: MANUAL_SELECTION_LIMIT,
+              syntheticLimit: SYNTHETIC_LIMIT,
+              mixedTotalLimit: MIXED_TOTAL_LIMIT
+            }
+          }
+        }
+      }),
+      (prisma as any).campaignSandboxArtifact.create({
+        data: {
+          sessionId,
+          artifactType: "sandbox.clock.evidence",
+          payload: clockEvidence
+        }
+      }),
+      (prisma as any).campaignSandboxArtifact.create({
+        data: {
+          sessionId,
+          artifactType: "sandbox.live-equivalent-timing.evidence",
+          payload: liveEquivalentTimingEvidence
+        }
+      }),
+      (prisma as any).campaignSandboxEvent.create({
+        data: {
+          sessionId,
+          eventType: "campaign_sandbox_session_started",
+          payload: {
+            mode: session.mode,
+            leadSourceMode: session.leadSourceMode,
+            preparedLeadCount: prepared.length,
+            sourceBreakdown: this.computeSourceBreakdown(prepared),
+            startReason: dto.startReason ?? null
+          }
+        }
+      }),
+      (prisma as any).campaignSandboxQueueState.create({
+        data: {
+          sessionId,
+          queueKey: "sandbox.execution-clock",
+          stateJson: {
+            status: "RUNNING",
+            mode: session.mode,
+            dispatchMode: SANDBOX_DISPATCH_MODE_NO_DISPATCH,
+            preparedLeadCount: prepared.length,
+            observedAt: now.toISOString()
+          }
+        }
+      })
+    ]);
+
+    return this.getSession(sessionId, context);
+  }
+
   private buildCampaignSnapshot(campaign: Record<string, unknown>) {
     return {
       capturedAt: new Date().toISOString(),
@@ -174,6 +307,246 @@ export class CampaignSandboxService {
   private computeSnapshotHash(snapshot: unknown): string {
     const stable = JSON.stringify(snapshot);
     return createHash("sha256").update(stable).digest("hex");
+  }
+
+  private async prepareRuntimeInputs(session: any, dto: StartCampaignSandboxSessionDto): Promise<PreparedSandboxLead[]> {
+    const mode = String(session.leadSourceMode) as CampaignSandboxLeadSourceModeValue;
+    const realSampleLimit = Math.max(1, Math.min(Number(dto.realSampleLimit ?? REAL_SAMPLE_LIMIT), REAL_SAMPLE_LIMIT));
+    const requestedManualIds = Array.isArray(dto.manualContactIds)
+      ? Array.from(new Set(dto.manualContactIds.map((id) => String(id).trim()).filter(Boolean)))
+      : [];
+    const requestedSynthetic = Array.isArray(dto.syntheticLeads)
+      ? dto.syntheticLeads.filter((entry) => !!entry && typeof entry === "object")
+      : [];
+
+    if (requestedManualIds.length > MANUAL_SELECTION_LIMIT) {
+      throw new BadRequestException(`manualContactIds exceeds limit ${MANUAL_SELECTION_LIMIT}`);
+    }
+    if (requestedSynthetic.length > SYNTHETIC_LIMIT) {
+      throw new BadRequestException(`syntheticLeads exceeds limit ${SYNTHETIC_LIMIT}`);
+    }
+
+    if (mode === "REAL_SAMPLE" && (requestedManualIds.length > 0 || requestedSynthetic.length > 0)) {
+      throw new BadRequestException("REAL_SAMPLE mode does not accept manualContactIds or syntheticLeads");
+    }
+    if (mode === "MANUAL_SELECTION" && requestedManualIds.length === 0) {
+      throw new BadRequestException("MANUAL_SELECTION mode requires manualContactIds");
+    }
+    if (mode === "SYNTHETIC" && requestedSynthetic.length === 0) {
+      throw new BadRequestException("SYNTHETIC mode requires syntheticLeads");
+    }
+
+    const prepared: PreparedSandboxLead[] = [];
+
+    if (mode === "REAL_SAMPLE" || mode === "MIXED") {
+      const sampled = await prisma.contact.findMany({
+        where: {
+          clientId: session.campaign.clientId
+        },
+        select: {
+          id: true,
+          accountId: true,
+          clientId: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          title: true,
+          location: true,
+          buyerRoleClassification: true,
+          sendableStatus: true
+        },
+        orderBy: [{ createdAt: "desc" }],
+        take: realSampleLimit
+      });
+
+      sampled.forEach((row) => {
+        prepared.push({
+          contactId: row.id,
+          accountId: row.accountId,
+          sourceType: "REAL_SAMPLE",
+          leadJson: {
+            sourceType: "REAL_SAMPLE",
+            contactId: row.id,
+            accountId: row.accountId,
+            clientId: row.clientId,
+            firstName: row.firstName,
+            lastName: row.lastName,
+            email: row.email,
+            title: row.title,
+            location: row.location,
+            buyerRoleClassification: row.buyerRoleClassification,
+            sendableStatus: row.sendableStatus,
+            sandboxProjectionOnly: true
+          }
+        });
+      });
+    }
+
+    if (mode === "MANUAL_SELECTION" || mode === "MIXED") {
+      const rows = requestedManualIds.length
+        ? await prisma.contact.findMany({
+            where: {
+              id: { in: requestedManualIds },
+              clientId: session.campaign.clientId
+            },
+            select: {
+              id: true,
+              accountId: true,
+              clientId: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              title: true,
+              location: true,
+              buyerRoleClassification: true,
+              sendableStatus: true
+            },
+            take: MANUAL_SELECTION_LIMIT
+          })
+        : [];
+
+      rows.forEach((row) => {
+        prepared.push({
+          contactId: row.id,
+          accountId: row.accountId,
+          sourceType: "MANUAL_SELECTION",
+          leadJson: {
+            sourceType: "MANUAL_SELECTION",
+            contactId: row.id,
+            accountId: row.accountId,
+            clientId: row.clientId,
+            firstName: row.firstName,
+            lastName: row.lastName,
+            email: row.email,
+            title: row.title,
+            location: row.location,
+            buyerRoleClassification: row.buyerRoleClassification,
+            sendableStatus: row.sendableStatus,
+            sandboxProjectionOnly: true
+          }
+        });
+      });
+    }
+
+    if (mode === "SYNTHETIC" || mode === "MIXED") {
+      const cappedSynthetic = requestedSynthetic.slice(0, SYNTHETIC_LIMIT);
+      cappedSynthetic.forEach((record, index) => {
+        prepared.push({
+          contactId: null,
+          accountId: null,
+          sourceType: "SYNTHETIC",
+          leadJson: {
+            sourceType: "SYNTHETIC",
+            syntheticLeadKey: `synthetic-${index + 1}`,
+            payload: record,
+            sandboxProjectionOnly: true
+          }
+        });
+      });
+    }
+
+    if (mode === "MIXED" && prepared.length > MIXED_TOTAL_LIMIT) {
+      throw new BadRequestException(`MIXED mode prepared lead total exceeds limit ${MIXED_TOTAL_LIMIT}`);
+    }
+
+    if (mode === "MANUAL_SELECTION" && prepared.length > MANUAL_SELECTION_LIMIT) {
+      throw new BadRequestException(`MANUAL_SELECTION mode exceeds limit ${MANUAL_SELECTION_LIMIT}`);
+    }
+
+    if (mode === "SYNTHETIC" && prepared.length > SYNTHETIC_LIMIT) {
+      throw new BadRequestException(`SYNTHETIC mode exceeds limit ${SYNTHETIC_LIMIT}`);
+    }
+
+    return prepared;
+  }
+
+  private computeSourceBreakdown(prepared: PreparedSandboxLead[]) {
+    return prepared.reduce(
+      (acc, row) => {
+        if (row.sourceType === "REAL_SAMPLE") {
+          acc.realSample += 1;
+        } else if (row.sourceType === "MANUAL_SELECTION") {
+          acc.manualSelection += 1;
+        } else if (row.sourceType === "SYNTHETIC") {
+          acc.synthetic += 1;
+        }
+        acc.total += 1;
+        return acc;
+      },
+      {
+        realSample: 0,
+        manualSelection: 0,
+        synthetic: 0,
+        total: 0
+      }
+    );
+  }
+
+  private buildClockEvidence(input: {
+    mode: CampaignSandboxModeValue;
+    leadCount: number;
+    capturedAt: Date;
+    sequenceStepCount: number;
+  }) {
+    const sequenceStepCount = Math.max(1, input.sequenceStepCount || 1);
+    const defaultAcceleratedIntervalSeconds = 300;
+    if (input.mode === "IMMEDIATE") {
+      return {
+        clockMode: "IMMEDIATE",
+        description: "All eligible sandbox flow runs immediately and bypasses normal scheduler delay semantics.",
+        runAt: input.capturedAt.toISOString(),
+        leadCount: input.leadCount,
+        sequenceStepCount
+      };
+    }
+
+    if (input.mode === "ACCELERATED") {
+      return {
+        clockMode: "ACCELERATED",
+        description: "Live delays are compressed into short intervals while preserving step order.",
+        leadCount: input.leadCount,
+        sequenceStepCount,
+        acceleratedIntervalSeconds: defaultAcceleratedIntervalSeconds,
+        estimatedWindowSeconds: sequenceStepCount * defaultAcceleratedIntervalSeconds
+      };
+    }
+
+    return {
+      clockMode: "STEP_THROUGH",
+      description: "Manual operator advance required for each send/review stage in sandbox.",
+      leadCount: input.leadCount,
+      sequenceStepCount,
+      manualAdvanceRequired: true
+    };
+  }
+
+  private buildLiveEquivalentTimingEvidence(sequencePreset: any) {
+    const rawStepDefinitions = Array.isArray(sequencePreset?.stepDefinitions) ? sequencePreset.stepDefinitions : [];
+    const timingMap = rawStepDefinitions.map((step: Record<string, unknown>, index: number) => {
+      const liveDelayDays =
+        typeof step.delayDays === "number"
+          ? step.delayDays
+          : typeof step.waitDays === "number"
+            ? step.waitDays
+            : typeof step.delayHours === "number"
+              ? Number((step.delayHours as number) / 24)
+              : 0;
+      return {
+        stepNumber: index + 1,
+        templateId: typeof step.templateId === "string" ? step.templateId : null,
+        liveEquivalentDelayDays: liveDelayDays,
+        sourceStep: step
+      };
+    });
+
+    return {
+      sequencePresetId: sequencePreset?.id ?? null,
+      sequencePresetName: sequencePreset?.name ?? null,
+      stepCount: timingMap.length,
+      timingMap,
+      derivedAt: new Date().toISOString(),
+      note: "Evidence only. Sandbox execution does not mutate live scheduling state."
+    };
   }
 
   private assertClientReadable(clientId: string, context: TenantRequestContext) {
