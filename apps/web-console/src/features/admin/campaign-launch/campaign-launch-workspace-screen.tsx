@@ -73,6 +73,7 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
   const [playbookVersion, setPlaybookVersion] = useState<Record<string, unknown> | null>(null);
   const [offer, setOffer] = useState<Record<string, unknown> | null>(null);
   const [sequencePreset, setSequencePreset] = useState<Record<string, unknown> | null>(null);
+  const [copyReviews, setCopyReviews] = useState<Record<string, unknown>[]>([]);
   const [templateSummary, setTemplateSummary] = useState<TemplateCoverageSummary>({
     approvedCount: 0,
     totalForPlaybook: 0,
@@ -153,6 +154,9 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
         sequencePresetRecord = await presetsApi.get(sequencePresetId).catch(() => null);
       }
       setSequencePreset(sequencePresetRecord);
+
+      const reviewRows = await campaignsApi.listCopyReviews(campaignId).catch(() => []);
+      setCopyReviews(asArray(reviewRows));
 
       const allTemplates = await templatesApi.list().catch(() => []);
       const currentPlaybookId = asString(playbookRecord?.id, "");
@@ -257,6 +261,17 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
   const hasCompleteRecommendedTemplateCoverage =
     templateSummary.recommendedTypes.length > 0 && templateSummary.missingRecommendedTypes.length === 0;
   const launchChecksPassed = Boolean(launchChecks?.passed);
+  const latestCopyReview = (copyReviews[0] ?? null) as Record<string, unknown> | null;
+  const latestCopyReviewStatus = asString(latestCopyReview?.reviewStatus, "");
+  const copyReviewLaunchReady = latestCopyReviewStatus === "PASS" || latestCopyReviewStatus === "WARNING";
+  const copyReviewState = !latestCopyReview ? "missing" : copyReviewLaunchReady ? "ready" : "blocking";
+
+  const copyReviewGuidance =
+    copyReviewState === "ready"
+      ? `Latest copy review is ${latestCopyReviewStatus}.`
+      : copyReviewState === "blocking"
+        ? `Latest copy review status is ${latestCopyReviewStatus || "unknown"}. Set latest status to PASS or WARNING, then rerun launch checks.`
+        : "No copy review record exists yet. Create one with PASS or WARNING status, then rerun launch checks.";
 
   const sequenceCopyReadinessState = !hasApprovedPreset
     ? "missing approved sequence preset"
@@ -298,6 +313,9 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
   }
   if (failedChecks.length > 0) {
     lifecycleBlockers.push(`Launch checks report ${failedChecks.length} failing key(s). Resolve blockers, then rerun checks.`);
+  }
+  if (!copyReviewLaunchReady) {
+    lifecycleBlockers.push("Copy review gate is unresolved. Latest review must be PASS or WARNING.");
   }
 
   const nextActionLabel =
@@ -472,6 +490,29 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
                 {freezeReason ? <li>freezeReason: {freezeReason}</li> : null}
               </ul>
             </div>
+          ) : null}
+        </section>
+
+        <section style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10, marginTop: 10 }}>
+          <h3 style={{ marginTop: 0 }}>Copy-review gate</h3>
+          <p style={{ marginTop: 0, marginBottom: 8 }}>
+            State: <strong>{copyReviewState}</strong> · latest status:{" "}
+            <strong>{latestCopyReviewStatus || "none"}</strong>
+          </p>
+          <p style={{ marginTop: 0, marginBottom: 8 }}>{copyReviewGuidance}</p>
+          <ul style={{ margin: 0, paddingLeft: 18 }}>
+            <li>latest review id: {asString(latestCopyReview?.id, "n/a")}</li>
+            <li>reviewedBy: {asString(latestCopyReview?.reviewedBy, "n/a")}</li>
+            <li>reviewedAt: {asString(latestCopyReview?.reviewedAt, "n/a")}</li>
+          </ul>
+          <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <Link href={`/admin/campaigns/${encodeURIComponent(campaignId)}#copy-review-editor`}>Resolve now in copy-review editor</Link>
+            <Link href={`/admin/campaigns/${encodeURIComponent(campaignId)}?returnTo=${encodeURIComponent(returnTo)}#copy-reviews`}>Open campaign detail copy reviews</Link>
+          </div>
+          {!copyReviewLaunchReady ? (
+            <small style={{ display: "block", marginTop: 6, color: "#7f1d1d" }}>
+              Launch checks will continue failing on copy_review_status until latest review is PASS or WARNING.
+            </small>
           ) : null}
         </section>
 

@@ -19,9 +19,40 @@ import { useApi } from "@/providers/api-provider";
 type CampaignRecord = Record<string, unknown>;
 type LaunchCheckRecord = Record<string, unknown>;
 type CompositionRunRecord = Record<string, unknown>;
+type CopyReviewStatus = "PASS" | "WARNING" | "FAIL";
+
+type CopyReviewFormState = {
+  reviewStatus: CopyReviewStatus;
+  templateId: string;
+  notes: string;
+  reviewedBy: string;
+  wordCount: string;
+  subjectLowercaseFlag: boolean;
+  singleIdeaFlag: boolean;
+  questionCtaFlag: boolean;
+  genericOpeningFlag: boolean;
+  multiValuePropFlag: boolean;
+  lengthWarningFlag: boolean;
+};
 
 function asBoolean(value: unknown, fallback = false): boolean {
   return typeof value === "boolean" ? value : fallback;
+}
+
+function buildCopyReviewFormState(review?: CampaignRecord | null): CopyReviewFormState {
+  return {
+    reviewStatus: asString(review?.reviewStatus, "FAIL") as CopyReviewStatus,
+    templateId: asString(review?.templateId, ""),
+    notes: asString(review?.notes, asString(review?.reviewerNotes, "")),
+    reviewedBy: asString(review?.reviewedBy, "admin"),
+    wordCount: asString(review?.wordCount, ""),
+    subjectLowercaseFlag: asBoolean(review?.subjectLowercaseFlag, false),
+    singleIdeaFlag: asBoolean(review?.singleIdeaFlag, false),
+    questionCtaFlag: asBoolean(review?.questionCtaFlag, false),
+    genericOpeningFlag: asBoolean(review?.genericOpeningFlag, false),
+    multiValuePropFlag: asBoolean(review?.multiValuePropFlag, false),
+    lengthWarningFlag: asBoolean(review?.lengthWarningFlag, false)
+  };
 }
 
 export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
@@ -42,6 +73,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
   const [handoffType, setHandoffType] = useState("");
   const [launchHypothesis, setLaunchHypothesis] = useState("");
   const [successMetricDefinition, setSuccessMetricDefinition] = useState("");
+  const [copyReviewForm, setCopyReviewForm] = useState<CopyReviewFormState>(buildCopyReviewFormState(null));
 
   const [overrideReason, setOverrideReason] = useState("Manual override during active evaluation window");
   const [reviewedBy, setReviewedBy] = useState("admin-control-panel");
@@ -73,6 +105,8 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
       setCampaign(detail);
       setEvaluationWindow(window as CampaignRecord | null);
       setCopyReviews(reviews);
+      const latestReview = asArray(reviews)[0] as CampaignRecord | undefined;
+      setCopyReviewForm(buildCopyReviewFormState(latestReview ?? null));
       setCompositionRuns(asArray(runs));
       setEconomicsSnapshots(economics);
       setCampaignName(asString(detail.campaignName, ""));
@@ -97,6 +131,15 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
   }, [api, campaignId, campaignsApi, economicsApi, observabilityApi]);
 
   const latestEconomics = economicsSnapshots[0] ?? null;
+  const latestCopyReview = (copyReviews[0] ?? null) as CampaignRecord | null;
+  const latestCopyReviewStatus = asString(latestCopyReview?.reviewStatus, "");
+  const hasLaunchableCopyReview = latestCopyReviewStatus === "PASS" || latestCopyReviewStatus === "WARNING";
+  const copyReviewDependencyDetails =
+    !latestCopyReview
+      ? "No review record"
+      : hasLaunchableCopyReview
+        ? `Latest status ${latestCopyReviewStatus}`
+        : `Latest status ${latestCopyReviewStatus || "unknown"} blocks launch checks`;
 
   const status = asString(campaign?.status, "UNKNOWN");
   const nextAction =
@@ -166,8 +209,8 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
     {
       id: "copy-reviews",
       label: "Copy reviews",
-      status: copyReviews.length > 0 ? ("ok" as const) : ("warn" as const),
-      details: `${copyReviews.length} review record(s)`,
+      status: hasLaunchableCopyReview ? ("ok" as const) : ("warn" as const),
+      details: `${copyReviews.length} review record(s) · ${copyReviewDependencyDetails}`,
       href: "#copy-reviews"
     },
     {
@@ -218,6 +261,54 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
           icpDefinition: { summary: icpSummary }
         }),
       "Campaign updated."
+    );
+  }
+
+  async function createCopyReview() {
+    await runMutation(
+      () =>
+        campaignsApi.createCopyReview({
+          campaignId,
+          reviewStatus: copyReviewForm.reviewStatus,
+          templateId: copyReviewForm.templateId || undefined,
+          notes: copyReviewForm.notes || undefined,
+          reviewedBy: copyReviewForm.reviewedBy || undefined,
+          wordCount: copyReviewForm.wordCount ? Number(copyReviewForm.wordCount) : undefined,
+          subjectLowercaseFlag: copyReviewForm.subjectLowercaseFlag,
+          singleIdeaFlag: copyReviewForm.singleIdeaFlag,
+          questionCtaFlag: copyReviewForm.questionCtaFlag,
+          genericOpeningFlag: copyReviewForm.genericOpeningFlag,
+          multiValuePropFlag: copyReviewForm.multiValuePropFlag,
+          lengthWarningFlag: copyReviewForm.lengthWarningFlag
+        }),
+      "Copy review record created. Rerun launch checks to refresh the copy-review gate."
+    );
+  }
+
+  async function updateLatestCopyReview() {
+    const latestId = asString(latestCopyReview?.id, "");
+    if (!latestId) {
+      setError("No copy review exists yet. Create one first.");
+      setGuidance("Create a copy review with PASS or WARNING status, then rerun launch checks.");
+      return;
+    }
+
+    await runMutation(
+      () =>
+        campaignsApi.updateCopyReview(latestId, {
+          reviewStatus: copyReviewForm.reviewStatus,
+          templateId: copyReviewForm.templateId || undefined,
+          notes: copyReviewForm.notes || undefined,
+          reviewedBy: copyReviewForm.reviewedBy || undefined,
+          wordCount: copyReviewForm.wordCount ? Number(copyReviewForm.wordCount) : undefined,
+          subjectLowercaseFlag: copyReviewForm.subjectLowercaseFlag,
+          singleIdeaFlag: copyReviewForm.singleIdeaFlag,
+          questionCtaFlag: copyReviewForm.questionCtaFlag,
+          genericOpeningFlag: copyReviewForm.genericOpeningFlag,
+          multiValuePropFlag: copyReviewForm.multiValuePropFlag,
+          lengthWarningFlag: copyReviewForm.lengthWarningFlag
+        }),
+      "Latest copy review updated. Rerun launch checks to confirm gate status."
     );
   }
 
@@ -486,6 +577,21 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
 
           <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
             <h2 style={{ marginTop: 0 }}>Copy reviews ({copyReviews.length})</h2>
+            {!latestCopyReview ? (
+              <p style={{ marginTop: 0, color: "#7f1d1d" }}>
+                No copy review exists yet. Launch checks will fail on copy review until a record is created with status PASS or WARNING.
+              </p>
+            ) : null}
+            {latestCopyReview && !hasLaunchableCopyReview ? (
+              <p style={{ marginTop: 0, color: "#7f1d1d" }}>
+                Latest copy review status is {latestCopyReviewStatus || "unknown"}. Set latest status to PASS or WARNING, then rerun launch checks.
+              </p>
+            ) : null}
+            {latestCopyReview && hasLaunchableCopyReview ? (
+              <p style={{ marginTop: 0, color: "#166534" }}>
+                Latest copy review status is {latestCopyReviewStatus}. Copy-review launch gate is satisfiable; rerun launch checks to refresh session evidence.
+              </p>
+            ) : null}
             {copyReviews.length === 0 ? (
               <EmptyStatePanel
                 state="no_data_yet"
@@ -495,10 +601,142 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
                 whatChangesNext="When review actions occur, this list will include reviewer status and notes."
               />
             ) : null}
+            <section
+              id="copy-review-editor"
+              style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10, marginBottom: 10, display: "grid", gap: 8 }}
+            >
+              <h3 style={{ marginTop: 0, marginBottom: 0 }}>Copy review editor (admin)</h3>
+              <small>
+                Admin-only copy review actions. Set status to PASS or WARNING for launch eligibility, then rerun launch checks from this page or launch workspace.
+              </small>
+              <label>
+                Review status
+                <select
+                  value={copyReviewForm.reviewStatus}
+                  onChange={(e) => setCopyReviewForm((prev) => ({ ...prev, reviewStatus: e.target.value as CopyReviewStatus }))}
+                  disabled={mutating}
+                >
+                  <option value="PASS">PASS</option>
+                  <option value="WARNING">WARNING</option>
+                  <option value="FAIL">FAIL</option>
+                </select>
+              </label>
+              <label>
+                Template id (optional)
+                <input
+                  value={copyReviewForm.templateId}
+                  onChange={(e) => setCopyReviewForm((prev) => ({ ...prev, templateId: e.target.value }))}
+                  disabled={mutating}
+                />
+              </label>
+              <label>
+                Notes
+                <textarea
+                  value={copyReviewForm.notes}
+                  onChange={(e) => setCopyReviewForm((prev) => ({ ...prev, notes: e.target.value }))}
+                  rows={2}
+                  disabled={mutating}
+                />
+              </label>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                <label>
+                  Reviewed by
+                  <input
+                    value={copyReviewForm.reviewedBy}
+                    onChange={(e) => setCopyReviewForm((prev) => ({ ...prev, reviewedBy: e.target.value }))}
+                    disabled={mutating}
+                  />
+                </label>
+                <label>
+                  Word count
+                  <input
+                    type="number"
+                    min={0}
+                    value={copyReviewForm.wordCount}
+                    onChange={(e) => setCopyReviewForm((prev) => ({ ...prev, wordCount: e.target.value }))}
+                    disabled={mutating}
+                  />
+                </label>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={copyReviewForm.subjectLowercaseFlag}
+                    onChange={(e) => setCopyReviewForm((prev) => ({ ...prev, subjectLowercaseFlag: e.target.checked }))}
+                    disabled={mutating}
+                  />{" "}
+                  subjectLowercaseFlag
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={copyReviewForm.singleIdeaFlag}
+                    onChange={(e) => setCopyReviewForm((prev) => ({ ...prev, singleIdeaFlag: e.target.checked }))}
+                    disabled={mutating}
+                  />{" "}
+                  singleIdeaFlag
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={copyReviewForm.questionCtaFlag}
+                    onChange={(e) => setCopyReviewForm((prev) => ({ ...prev, questionCtaFlag: e.target.checked }))}
+                    disabled={mutating}
+                  />{" "}
+                  questionCtaFlag
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={copyReviewForm.genericOpeningFlag}
+                    onChange={(e) => setCopyReviewForm((prev) => ({ ...prev, genericOpeningFlag: e.target.checked }))}
+                    disabled={mutating}
+                  />{" "}
+                  genericOpeningFlag
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={copyReviewForm.multiValuePropFlag}
+                    onChange={(e) => setCopyReviewForm((prev) => ({ ...prev, multiValuePropFlag: e.target.checked }))}
+                    disabled={mutating}
+                  />{" "}
+                  multiValuePropFlag
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={copyReviewForm.lengthWarningFlag}
+                    onChange={(e) => setCopyReviewForm((prev) => ({ ...prev, lengthWarningFlag: e.target.checked }))}
+                    disabled={mutating}
+                  />{" "}
+                  lengthWarningFlag
+                </label>
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button type="button" disabled={mutating} onClick={() => void createCopyReview()}>
+                  Create copy review
+                </button>
+                <button type="button" disabled={mutating || !latestCopyReview} onClick={() => void updateLatestCopyReview()}>
+                  Update latest review
+                </button>
+                <Link href={`/admin/campaigns/${encodeURIComponent(campaignId)}/launch?stage=readiness-launch`}>Return to launch workspace</Link>
+              </div>
+              {latestCopyReview ? (
+                <small>
+                  Latest review metadata · id:{asString(latestCopyReview.id, "n/a")} · status:{asString(latestCopyReview.reviewStatus, "n/a")} · reviewedAt:
+                  {asString(latestCopyReview.reviewedAt, "n/a")} · reviewedBy:{asString(latestCopyReview.reviewedBy, "n/a")}
+                </small>
+              ) : (
+                <small>No prior review records. Create one to initialize copy-review history and launch gating evidence.</small>
+              )}
+            </section>
             <ul style={{ margin: 0, paddingLeft: 18 }}>
               {asArray(copyReviews).map((review, index) => (
                 <li key={asString(review.id, `copy-review-${index}`)}>
-                  {asString(review.reviewStatus)} · {asString(review.reviewerNotes, "no notes")} · id:{asString(review.id)}
+                  {asString(review.reviewStatus)} · {asString(review.notes, asString(review.reviewerNotes, "no notes"))} · reviewedBy:
+                  {asString(review.reviewedBy, "n/a")} · reviewedAt:{asString(review.reviewedAt, "n/a")} · id:{asString(review.id)}
                 </li>
               ))}
             </ul>

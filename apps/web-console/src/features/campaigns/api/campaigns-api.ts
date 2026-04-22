@@ -2,6 +2,24 @@ import type { ApiRequest } from "@/lib/api-client";
 
 export type CampaignRecord = Record<string, unknown>;
 export type CampaignCheckRecord = Record<string, unknown>;
+export type CopyReviewRecord = Record<string, unknown>;
+
+type CopyReviewStatus = "PASS" | "WARNING" | "FAIL";
+
+type CopyReviewMutationInput = {
+  campaignId: string;
+  templateId?: string;
+  reviewStatus: CopyReviewStatus;
+  wordCount?: number;
+  subjectLowercaseFlag?: boolean;
+  singleIdeaFlag?: boolean;
+  questionCtaFlag?: boolean;
+  genericOpeningFlag?: boolean;
+  multiValuePropFlag?: boolean;
+  lengthWarningFlag?: boolean;
+  notes?: string;
+  reviewedBy?: string;
+};
 
 export function createCampaignsApi(request: ApiRequest) {
   return {
@@ -78,7 +96,24 @@ export function createCampaignsApi(request: ApiRequest) {
     },
     listCopyReviews(campaignId?: string) {
       const query = campaignId ? `?campaignId=${encodeURIComponent(campaignId)}` : "";
-      return request<Record<string, unknown>[]>(`/campaign-copy-reviews${query}`);
+      return request<CopyReviewRecord[]>(`/campaign-copy-reviews${query}`);
+    },
+    createCopyReview(input: CopyReviewMutationInput) {
+      return request<CopyReviewRecord>("/campaign-copy-reviews", {
+        method: "POST",
+        body: input
+      });
+    },
+    updateCopyReview(reviewId: string, input: Partial<CopyReviewMutationInput>) {
+      return request<CopyReviewRecord>(`/campaign-copy-reviews/${reviewId}`, {
+        method: "PATCH",
+        body: input
+      });
+    },
+    deleteCopyReview(reviewId: string) {
+      return request<CopyReviewRecord>(`/campaign-copy-reviews/${reviewId}`, {
+        method: "DELETE"
+      });
     }
   };
 }
