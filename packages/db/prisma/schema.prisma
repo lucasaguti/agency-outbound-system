@@ -186,6 +186,37 @@ enum CampaignCompositionPolicy {
   LLM_PREMIUM
 }
 
+enum CampaignSandboxSessionStatus {
+  CREATED
+  RUNNING
+  COMPLETED
+  CANCELED
+  FAILED
+}
+
+enum CampaignSandboxMode {
+  IMMEDIATE
+  ACCELERATED
+  STEP_THROUGH
+}
+
+enum CampaignSandboxLeadSourceMode {
+  REAL_SAMPLE
+  SYNTHETIC
+  MANUAL_SELECTION
+  MIXED
+}
+
+enum CampaignSandboxDispatchMode {
+  NO_DISPATCH
+}
+
+enum CampaignSandboxReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 enum OutboundCompositionMode {
   DETERMINISTIC_TEMPLATE
   LLM_BOUNDED_PERSONALIZATION
@@ -1040,9 +1071,107 @@ model Campaign {
   researchEvidence           ResearchEvidence[]
   fieldProvenance            FieldProvenance[]
   candidateMergeDecisions    CandidateMergeDecision[]
+  sandboxSessions            CampaignSandboxSession[]
 
   @@index([clientId, status])
   @@index([status])
+}
+
+model CampaignSandboxSession {
+  id                          String                         @id @default(cuid())
+  campaignId                  String
+  campaignSnapshotHash        String
+  campaignSnapshotJson        Json
+  createdBy                   String?
+  status                      CampaignSandboxSessionStatus   @default(CREATED)
+  mode                        CampaignSandboxMode
+  leadSourceMode              CampaignSandboxLeadSourceMode
+  dispatchMode                CampaignSandboxDispatchMode    @default(NO_DISPATCH)
+  notes                       String?
+  comparisonBaselineSessionId String?
+  createdAt                   DateTime                       @default(now())
+  updatedAt                   DateTime                       @updatedAt
+
+  campaign                    Campaign                       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  leads                       CampaignSandboxSessionLead[]
+  artifacts                   CampaignSandboxArtifact[]
+  events                      CampaignSandboxEvent[]
+  reviews                     CampaignSandboxReview[]
+  queueStates                 CampaignSandboxQueueState[]
+
+  @@index([campaignId, createdAt])
+  @@index([campaignSnapshotHash])
+  @@index([status, mode])
+}
+
+model CampaignSandboxSessionLead {
+  id         String                 @id @default(cuid())
+  sessionId  String
+  contactId  String?
+  accountId  String?
+  leadJson   Json?
+  createdAt  DateTime               @default(now())
+  updatedAt  DateTime               @updatedAt
+
+  session    CampaignSandboxSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+}
+
+model CampaignSandboxArtifact {
+  id          String                 @id @default(cuid())
+  sessionId   String
+  artifactType String
+  payload     Json
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+
+  session     CampaignSandboxSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, artifactType])
+}
+
+model CampaignSandboxEvent {
+  id         String                 @id @default(cuid())
+  sessionId  String
+  eventType  String
+  payload    Json?
+  createdAt  DateTime               @default(now())
+
+  session    CampaignSandboxSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+  @@index([eventType])
+}
+
+model CampaignSandboxReview {
+  id          String                      @id @default(cuid())
+  sessionId   String
+  reviewStatus CampaignSandboxReviewStatus @default(PENDING)
+  reviewedBy  String?
+  notes       String?
+  reviewedAt  DateTime?
+  createdAt   DateTime                    @default(now())
+  updatedAt   DateTime                    @updatedAt
+
+  session     CampaignSandboxSession      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, reviewStatus])
+}
+
+model CampaignSandboxQueueState {
+  id         String                 @id @default(cuid())
+  sessionId  String
+  queueKey   String
+  stateJson  Json
+  observedAt DateTime               @default(now())
+  createdAt  DateTime               @default(now())
+  updatedAt  DateTime               @updatedAt
+
+  session    CampaignSandboxSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, observedAt])
+  @@index([queueKey])
 }
 
 model CampaignEvaluationWindow {

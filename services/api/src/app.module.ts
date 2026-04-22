@@ -9,6 +9,7 @@ import { AuthModule } from "./modules/auth/auth.module";
 import { CampaignCopyReviewsModule } from "./modules/campaign-copy-reviews/campaign-copy-reviews.module";
 import { CampaignEconomicsModule } from "./modules/campaign-economics/campaign-economics.module";
 import { CampaignEvaluationWindowsModule } from "./modules/campaign-evaluation-windows/campaign-evaluation-windows.module";
+import { CampaignSandboxModule } from "./modules/campaign-sandbox/campaign-sandbox.module";
 import { CampaignsModule } from "./modules/campaigns/campaigns.module";
 import { BenchmarksModule } from "./modules/benchmarks/benchmarks.module";
 import { ClientsModule } from "./modules/clients/clients.module";
@@ -65,6 +66,7 @@ import { ThreadsModule } from "./modules/threads/threads.module";
     CampaignEvaluationWindowsModule,
     CampaignCopyReviewsModule,
     CampaignEconomicsModule,
+    CampaignSandboxModule,
     OutboundCompositionModule,
     LeadPoolModule,
     LlmControlPlaneModule,
