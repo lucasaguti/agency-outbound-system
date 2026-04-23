@@ -104,6 +104,13 @@ export const appEnvSchema = z.object({
     LLM_CIRCUIT_BREAKER_OPEN_MS: z.coerce.number().int().min(1000).max(600000).default(60000),
     LLM_CIRCUIT_BREAKER_HALF_OPEN_PROBES: z.coerce.number().int().min(1).max(20).default(2),
 
+    AUTO_MATERIALIZATION_ENABLED: booleanFromString.default(true),
+    AUTO_MATERIALIZATION_ALLOWED_SURFACES: z.string().default("SANDBOX,LIVE_LAUNCH"),
+    MAX_MATERIALIZED_LEADS_PER_RUN: z.coerce.number().int().min(1).max(500).default(150),
+    MIN_SENDABILITY_SCORE: z.coerce.number().min(0).max(1).default(0.7),
+    MIN_CONFIDENCE_SCORE: z.coerce.number().min(0).max(1).default(0.65),
+    REQUIRE_HUMAN_REVIEW_ABOVE_RISK_THRESHOLD: booleanFromString.default(true),
+
     WEEKLY_REPORT_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(50).default(5),
     SCHEDULER_DUE_SEQUENCE_CRON: z.string().min(1).default("*/5 * * * *"),
     SCHEDULER_WEEKLY_REPORT_CRON: z.string().min(1).default("0 8 * * 1"),

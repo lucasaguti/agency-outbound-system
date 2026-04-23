@@ -3,6 +3,7 @@ import { prisma } from "@repo/db";
 import { createHash } from "node:crypto";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { CampaignsService } from "../campaigns/campaigns.service";
+import { LeadMaterializationService } from "../lead-materialization/lead-materialization.service";
 import type { CreateCampaignSandboxSessionDto } from "./dto/create-campaign-sandbox-session.dto";
 import type { StartCampaignSandboxSessionDto } from "./dto/start-campaign-sandbox-session.dto";
 
@@ -14,7 +15,7 @@ type CampaignSandboxDispatchModeValue = "NO_DISPATCH";
 type PreparedSandboxLead = {
   contactId: string | null;
   accountId: string | null;
-  sourceType: "REAL_SAMPLE" | "MANUAL_SELECTION" | "SYNTHETIC";
+  sourceType: "REAL_SAMPLE" | "MANUAL_SELECTION" | "SYNTHETIC" | "PROJECTED_MATERIALIZED";
   leadJson: Record<string, unknown>;
 };
 
@@ -30,7 +31,10 @@ const MIXED_TOTAL_LIMIT = 150;
 
 @Injectable()
 export class CampaignSandboxService {
-  constructor(private readonly campaignsService: CampaignsService) {}
+  constructor(
+    private readonly campaignsService: CampaignsService,
+    private readonly leadMaterializationService: LeadMaterializationService
+  ) {}
 
   async listSessions(input: { campaignId?: string; limit?: number }, context: TenantRequestContext): Promise<SandboxSessionView[]> {
     const parsedLimit = Math.max(1, Math.min(input.limit ?? 25, 100));
@@ -245,6 +249,86 @@ export class CampaignSandboxService {
     }
 
     const prepared = await this.prepareRuntimeInputs(session, dto);
+    const materialization =
+      prepared.length === 0
+        ? await this.leadMaterializationService.materializeForExecution({
+            campaignId: String(session.campaignId),
+            surface: "SANDBOX",
+            leadSourceMode: String(session.leadSourceMode ?? "REAL_SAMPLE"),
+            requestedLimits: {
+              maxLeads: Number(dto.realSampleLimit ?? REAL_SAMPLE_LIMIT)
+            },
+            sourcingPolicySnapshot: {
+              leadSourceMode: String(session.leadSourceMode ?? "REAL_SAMPLE"),
+              dispatchMode: SANDBOX_DISPATCH_MODE_NO_DISPATCH,
+              startReason: dto.startReason ?? null
+            },
+            requestedBy: context.principalId ?? context.principalEmail ?? null
+          })
+        : null;
+
+    if (materialization?.projectedLeads?.length) {
+      materialization.projectedLeads.forEach((row, index) => {
+        prepared.push({
+          contactId: null,
+          accountId: null,
+          sourceType: "PROJECTED_MATERIALIZED",
+          leadJson: {
+            sourceType: "PROJECTED_MATERIALIZED",
+            projectedLeadKey: `projected-${index + 1}`,
+            payload: row,
+            materializationRunId: materialization.materializationRunId,
+            sandboxProjectionOnly: true
+          }
+        });
+      });
+    }
+
+    if (materialization?.canonicalContactIds?.length) {
+      const canonicalRows = await prisma.contact.findMany({
+        where: {
+          id: { in: materialization.canonicalContactIds },
+          clientId: session.campaign.clientId
+        },
+        select: {
+          id: true,
+          accountId: true,
+          clientId: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          title: true,
+          location: true,
+          buyerRoleClassification: true,
+          sendableStatus: true
+        },
+        take: REAL_SAMPLE_LIMIT
+      });
+
+      canonicalRows.forEach((row) => {
+        prepared.push({
+          contactId: row.id,
+          accountId: row.accountId,
+          sourceType: "REAL_SAMPLE",
+          leadJson: {
+            sourceType: "MATERIALIZED_CANONICAL",
+            contactId: row.id,
+            accountId: row.accountId,
+            clientId: row.clientId,
+            firstName: row.firstName,
+            lastName: row.lastName,
+            email: row.email,
+            title: row.title,
+            location: row.location,
+            buyerRoleClassification: row.buyerRoleClassification,
+            sendableStatus: row.sendableStatus,
+            materializationRunId: materialization.materializationRunId,
+            sandboxProjectionOnly: true
+          }
+        });
+      });
+    }
+
     if (prepared.length === 0) {
       throw new BadRequestException("Sandbox session start requires at least one prepared lead");
     }
@@ -354,6 +438,16 @@ export class CampaignSandboxService {
             requestedBy: context.principalId ?? context.principalEmail ?? null,
             requestedAt: now.toISOString(),
             startReason: dto.startReason ?? null,
+            materialization: materialization
+              ? {
+                  materializationRunId: materialization.materializationRunId,
+                  materializationStatus: materialization.materializationStatus,
+                  projectedLeadCount: materialization.projectedLeadCount,
+                  canonicalContactCount: materialization.canonicalContactIds.length,
+                  reasonCodes: materialization.reasonCodes,
+                  policySnapshot: materialization.policySnapshot
+                }
+              : null,
             policy: {
               realSampleLimit: REAL_SAMPLE_LIMIT,
               manualSelectionLimit: MANUAL_SELECTION_LIMIT,
@@ -387,6 +481,8 @@ export class CampaignSandboxService {
             preparedLeadCount: prepared.length,
             sourceBreakdown: this.computeSourceBreakdown(prepared),
             startReason: dto.startReason ?? null,
+            materializationStatus: materialization?.materializationStatus ?? null,
+            materializationRunId: materialization?.materializationRunId ?? null,
             warningReasonCodes
           }
         }
@@ -624,6 +720,8 @@ export class CampaignSandboxService {
           acc.manualSelection += 1;
         } else if (row.sourceType === "SYNTHETIC") {
           acc.synthetic += 1;
+        } else if (row.sourceType === "PROJECTED_MATERIALIZED") {
+          acc.projectedMaterialized += 1;
         }
         acc.total += 1;
         return acc;
@@ -632,6 +730,7 @@ export class CampaignSandboxService {
         realSample: 0,
         manualSelection: 0,
         synthetic: 0,
+        projectedMaterialized: 0,
         total: 0
       }
     );

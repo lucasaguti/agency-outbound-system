@@ -217,6 +217,18 @@ enum CampaignSandboxReviewStatus {
   REJECTED
 }
 
+enum LeadMaterializationSurface {
+  SANDBOX
+  LIVE_LAUNCH
+}
+
+enum LeadMaterializationRunStatus {
+  COMPLETED_CANONICAL
+  COMPLETED_PROJECTED
+  BLOCKED
+  FAILED
+}
+
 enum OutboundCompositionMode {
   DETERMINISTIC_TEMPLATE
   LLM_BOUNDED_PERSONALIZATION
@@ -1072,9 +1084,48 @@ model Campaign {
   fieldProvenance            FieldProvenance[]
   candidateMergeDecisions    CandidateMergeDecision[]
   sandboxSessions            CampaignSandboxSession[]
+  leadMaterializationRuns    LeadMaterializationRun[]
 
   @@index([clientId, status])
   @@index([status])
+}
+
+model LeadMaterializationRun {
+  id                 String                       @id @default(cuid())
+  campaignId         String
+  surface            LeadMaterializationSurface
+  status             LeadMaterializationRunStatus
+  requestedBy        String?
+  reasonCodes        String[]
+  policySnapshot     Json
+  provenanceSummary  Json?
+  qualityGateSummary Json?
+  createdAt          DateTime                     @default(now())
+  updatedAt          DateTime                     @updatedAt
+
+  campaign           Campaign                     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  items              LeadMaterializationRunItem[]
+
+  @@index([campaignId, createdAt])
+  @@index([surface, status, createdAt])
+}
+
+model LeadMaterializationRunItem {
+  id               String                  @id @default(cuid())
+  runId            String
+  contactId        String?
+  sourcePath       String
+  confidence       Float?
+  sendabilityStatus String?
+  provenanceJson   Json?
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+
+  run              LeadMaterializationRun  @relation(fields: [runId], references: [id], onDelete: Cascade)
+  contact          Contact?                @relation(fields: [contactId], references: [id], onDelete: SetNull)
+
+  @@index([runId, createdAt])
+  @@index([contactId])
 }
 
 model CampaignSandboxSession {
@@ -1900,6 +1951,7 @@ model Contact {
   suppressions                 SuppressionRecord[]
   discoveredCandidates         ContactCandidate[]
   contactHypotheses            ContactHypothesis[]
+  leadMaterializationRunItems  LeadMaterializationRunItem[]
 
   @@unique([clientId, email])
   @@index([accountId, buyerRoleClassification])
