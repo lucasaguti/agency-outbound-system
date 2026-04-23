@@ -2,6 +2,9 @@ import type { ApiRequest } from "@/lib/api-client";
 
 export type CampaignSandboxSessionRecord = Record<string, unknown>;
 
+export type CampaignSandboxModeValue = "IMMEDIATE" | "ACCELERATED" | "STEP_THROUGH";
+export type CampaignSandboxLeadSourceModeValue = "REAL_SAMPLE" | "SYNTHETIC" | "MANUAL_SELECTION" | "MIXED";
+
 export type SandboxSignoffVerdict =
   | "READY_FOR_LIVE_CONSIDERATION"
   | "NEEDS_COPY_REVISION"
@@ -10,6 +13,18 @@ export type SandboxSignoffVerdict =
 
 export function createCampaignSandboxApi(request: ApiRequest) {
   return {
+    createSession(input: {
+      campaignId: string;
+      mode: CampaignSandboxModeValue;
+      leadSourceMode: CampaignSandboxLeadSourceModeValue;
+      notes?: string;
+      comparisonBaselineSessionId?: string;
+    }) {
+      return request<CampaignSandboxSessionRecord>("/campaign-sandbox-sessions", {
+        method: "POST",
+        body: input
+      });
+    },
     listSessions(input?: { campaignId?: string; limit?: number }) {
       const query = new URLSearchParams();
       if (input?.campaignId) query.set("campaignId", input.campaignId);

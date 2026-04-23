@@ -7,6 +7,12 @@ import { MutationStatus } from "@/components/workflow/mutation-status";
 import { createAdminCatalogApi } from "@/features/admin/catalog/api/admin-catalog-api";
 import { createOffersApi } from "@/features/admin/offers/api/offers-api";
 import { asArray, asString } from "@/features/admin/shared/value-utils";
+import {
+  createCampaignSandboxApi,
+  type CampaignSandboxLeadSourceModeValue,
+  type CampaignSandboxModeValue,
+  type CampaignSandboxSessionRecord
+} from "@/features/admin/sandbox/api/campaign-sandbox-api";
 import { createSequencePresetsApi } from "@/features/admin/sequence-presets/api/sequence-presets-api";
 import { createTemplatesApi } from "@/features/admin/templates/api/templates-api";
 import { createCampaignsApi } from "@/features/campaigns/api/campaigns-api";
@@ -43,6 +49,9 @@ type WorkspaceDraft = {
   playbookVersionId: string;
   offerProfileId: string;
   sequencePresetId: string;
+  sandboxSessionId: string;
+  sandboxMode: CampaignSandboxModeValue;
+  sandboxLeadSourceMode: CampaignSandboxLeadSourceModeValue;
 };
 
 type TemplateCoverageSummary = {
@@ -58,12 +67,50 @@ function draftStorageKey(campaignId: string) {
   return `campaign-launch-workspace:${campaignId}`;
 }
 
+function shouldShowRealSampleLimit(mode: CampaignSandboxLeadSourceModeValue) {
+  return mode === "REAL_SAMPLE" || mode === "MIXED";
+}
+
+function shouldShowManualSelection(mode: CampaignSandboxLeadSourceModeValue) {
+  return mode === "MANUAL_SELECTION" || mode === "MIXED";
+}
+
+function shouldShowSyntheticLeads(mode: CampaignSandboxLeadSourceModeValue) {
+  return mode === "SYNTHETIC" || mode === "MIXED";
+}
+
+function parseManualContactIds(raw: string): string[] {
+  return raw
+    .split(/[\n,]/)
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .slice(0, 100);
+}
+
+function parseSyntheticLeads(raw: string): Record<string, unknown>[] {
+  const trimmed = raw.trim();
+  if (!trimmed) return [];
+  const parsed = JSON.parse(trimmed) as unknown;
+  if (!Array.isArray(parsed)) {
+    throw new Error("Synthetic leads must be a JSON array.");
+  }
+  if (parsed.length > 100) {
+    throw new Error("Synthetic leads cannot exceed 100 entries.");
+  }
+  const normalized = parsed.filter((entry): entry is Record<string, unknown> => typeof entry === "object" && entry !== null);
+  if (normalized.length !== parsed.length) {
+    throw new Error("Each synthetic lead must be a JSON object.");
+  }
+  return normalized;
+}
+
 export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: string }) {
   const api = useApi();
   const searchParams = useSearchParams();
   const campaignsApi = useMemo(() => createCampaignsApi(api), [api]);
   const catalogApi = useMemo(() => createAdminCatalogApi(api), [api]);
   const offersApi = useMemo(() => createOffersApi(api), [api]);
+  const sandboxApi = useMemo(() => createCampaignSandboxApi(api), [api]);
   const presetsApi = useMemo(() => createSequencePresetsApi(api), [api]);
   const templatesApi = useMemo(() => createTemplatesApi(api), [api]);
 
@@ -84,8 +131,19 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
   });
 
   const [selectedStage, setSelectedStage] = useState(searchParams.get("stage") || "strategy");
+  const [sandboxSessions, setSandboxSessions] = useState<CampaignSandboxSessionRecord[]>([]);
+  const [selectedSandboxSessionId, setSelectedSandboxSessionId] = useState("");
+  const [sandboxMode, setSandboxMode] = useState<CampaignSandboxModeValue>("IMMEDIATE");
+  const [sandboxLeadSourceMode, setSandboxLeadSourceMode] = useState<CampaignSandboxLeadSourceModeValue>("REAL_SAMPLE");
+  const [sandboxNotes, setSandboxNotes] = useState("");
+  const [sandboxComparisonBaselineSessionId, setSandboxComparisonBaselineSessionId] = useState("");
+  const [sandboxRealSampleLimit, setSandboxRealSampleLimit] = useState("10");
+  const [sandboxManualContactIdsText, setSandboxManualContactIdsText] = useState("");
+  const [sandboxSyntheticLeadsText, setSandboxSyntheticLeadsText] = useState("");
+  const [sandboxStartReason, setSandboxStartReason] = useState("Pre-launch rehearsal run from launch workspace");
   const [loading, setLoading] = useState(true);
   const [mutating, setMutating] = useState(false);
+  const [sandboxMutating, setSandboxMutating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [restoredNotice, setRestoredNotice] = useState<string | null>(null);
@@ -102,7 +160,10 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
             playbookId: "",
             playbookVersionId: "",
             offerProfileId: "",
-            sequencePresetId: ""
+            sequencePresetId: "",
+            sandboxSessionId: "",
+            sandboxMode: "IMMEDIATE",
+            sandboxLeadSourceMode: "REAL_SAMPLE"
           };
       const next: WorkspaceDraft = { ...current, ...input };
       window.sessionStorage.setItem(key, JSON.stringify(next));
@@ -158,6 +219,11 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
       const reviewRows = await campaignsApi.listCopyReviews(campaignId).catch(() => []);
       setCopyReviews(asArray(reviewRows));
 
+      const sessions = await sandboxApi.listSessions({ campaignId, limit: 5 }).catch(() => []);
+      setSandboxSessions(asArray(sessions));
+      const latestSessionId = asString(sessions[0]?.id, "");
+      setSelectedSandboxSessionId((prev) => prev || latestSessionId);
+
       const allTemplates = await templatesApi.list().catch(() => []);
       const currentPlaybookId = asString(playbookRecord?.id, "");
       const templatesForPlaybook = allTemplates.filter((row) => asString(row.playbookId, "") === currentPlaybookId);
@@ -195,14 +261,30 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
         playbookId: currentPlaybookId,
         playbookVersionId,
         offerProfileId,
-        sequencePresetId
+        sequencePresetId,
+        sandboxSessionId: selectedSandboxSessionId || latestSessionId,
+        sandboxMode,
+        sandboxLeadSourceMode
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load campaign launch workspace");
     } finally {
       setLoading(false);
     }
-  }, [campaignId, campaignsApi, catalogApi, offersApi, presetsApi, templatesApi, saveDraft, selectedStage]);
+  }, [
+    campaignId,
+    campaignsApi,
+    catalogApi,
+    offersApi,
+    presetsApi,
+    sandboxApi,
+    sandboxLeadSourceMode,
+    sandboxMode,
+    selectedSandboxSessionId,
+    templatesApi,
+    saveDraft,
+    selectedStage
+  ]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -214,6 +296,15 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
       if (parsed.stage) {
         setSelectedStage(parsed.stage);
         setRestoredNotice("Restored launch workspace draft selections from previous session state.");
+      }
+      if (parsed.sandboxSessionId) {
+        setSelectedSandboxSessionId(parsed.sandboxSessionId);
+      }
+      if (parsed.sandboxMode) {
+        setSandboxMode(parsed.sandboxMode);
+      }
+      if (parsed.sandboxLeadSourceMode) {
+        setSandboxLeadSourceMode(parsed.sandboxLeadSourceMode);
       }
     } catch {
       // ignore invalid stored payload
@@ -244,6 +335,90 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
       const checks = await campaignsApi.runLaunchChecks(campaignId);
       setLaunchChecks(checks);
     }, "Launch checks completed. Review blockers and next actions below.");
+  }
+
+  async function onCreateSandboxSession() {
+    setSandboxMutating(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const created = await sandboxApi.createSession({
+        campaignId,
+        mode: sandboxMode,
+        leadSourceMode: sandboxLeadSourceMode,
+        notes: sandboxNotes || undefined,
+        comparisonBaselineSessionId: sandboxComparisonBaselineSessionId || undefined
+      });
+      const createdSessionId = asString(created.id, "");
+      if (!createdSessionId) {
+        throw new Error("Sandbox session created without session id");
+      }
+      setSelectedSandboxSessionId(createdSessionId);
+      saveDraft({
+        sandboxSessionId: createdSessionId,
+        sandboxMode,
+        sandboxLeadSourceMode
+      });
+      setNotice(`Sandbox session created: ${createdSessionId}`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create sandbox session");
+    } finally {
+      setSandboxMutating(false);
+    }
+  }
+
+  async function onStartSandboxSession() {
+    if (!selectedSandboxSessionId) {
+      setError("Select or create a sandbox session first.");
+      return;
+    }
+
+    setSandboxMutating(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const payload: {
+        realSampleLimit?: number;
+        manualContactIds?: string[];
+        syntheticLeads?: Record<string, unknown>[];
+        startReason?: string;
+      } = {
+        startReason: sandboxStartReason || undefined
+      };
+
+      if (shouldShowRealSampleLimit(sandboxLeadSourceMode)) {
+        const parsedLimit = Number(sandboxRealSampleLimit);
+        if (!Number.isFinite(parsedLimit) || parsedLimit < 1 || parsedLimit > 50) {
+          throw new Error("Real sample limit must be between 1 and 50.");
+        }
+        payload.realSampleLimit = Math.trunc(parsedLimit);
+      }
+
+      if (shouldShowManualSelection(sandboxLeadSourceMode)) {
+        const manualContactIds = parseManualContactIds(sandboxManualContactIdsText);
+        if (manualContactIds.length === 0) {
+          throw new Error("Manual selection mode requires at least one contact id.");
+        }
+        payload.manualContactIds = manualContactIds;
+      }
+
+      if (shouldShowSyntheticLeads(sandboxLeadSourceMode)) {
+        const syntheticLeads = parseSyntheticLeads(sandboxSyntheticLeadsText);
+        if (syntheticLeads.length === 0) {
+          throw new Error("Synthetic mode requires at least one synthetic lead object.");
+        }
+        payload.syntheticLeads = syntheticLeads;
+      }
+
+      const started = await sandboxApi.startSession(selectedSandboxSessionId, payload);
+      setNotice(`Sandbox session started: ${asString(started.id, selectedSandboxSessionId)}`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to start sandbox session");
+    } finally {
+      setSandboxMutating(false);
+    }
   }
 
   function setStage(next: string) {
@@ -335,6 +510,7 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
   const freezeReason = asString(campaign?.freezeReason, "");
 
   const returnTo = `/admin/campaigns/${encodeURIComponent(campaignId)}/launch?stage=${encodeURIComponent(selectedStage)}&campaignId=${encodeURIComponent(campaignId)}`;
+  const selectedSandboxSession = sandboxSessions.find((row) => asString(row.id, "") === selectedSandboxSessionId) ?? null;
 
   return (
     <section style={{ display: "grid", gap: 12 }}>
@@ -542,6 +718,163 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
         </section>
 
         <section style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10, marginTop: 10 }}>
+          <h3 style={{ marginTop: 0 }}>Sandbox rehearsal</h3>
+          <article style={{ border: "1px solid #f59e0b", background: "#fffbeb", borderRadius: 8, padding: 10, marginBottom: 10 }}>
+            <strong>Sandbox only — no live dispatch</strong>
+            <div style={{ marginTop: 4 }}>
+              Sandbox signoff does not activate campaign. Approve/Activate still require real launch checks.
+            </div>
+          </article>
+
+          <div style={{ display: "grid", gap: 8 }}>
+            <label>
+              Sandbox mode
+              <select
+                value={sandboxMode}
+                onChange={(event) => {
+                  const next = event.target.value as CampaignSandboxModeValue;
+                  setSandboxMode(next);
+                  saveDraft({ sandboxMode: next });
+                }}
+                disabled={loading || sandboxMutating}
+              >
+                <option value="IMMEDIATE">IMMEDIATE</option>
+                <option value="ACCELERATED">ACCELERATED</option>
+                <option value="STEP_THROUGH">STEP_THROUGH</option>
+              </select>
+            </label>
+
+            <label>
+              Lead source mode
+              <select
+                value={sandboxLeadSourceMode}
+                onChange={(event) => {
+                  const next = event.target.value as CampaignSandboxLeadSourceModeValue;
+                  setSandboxLeadSourceMode(next);
+                  saveDraft({ sandboxLeadSourceMode: next });
+                }}
+                disabled={loading || sandboxMutating}
+              >
+                <option value="REAL_SAMPLE">REAL_SAMPLE</option>
+                <option value="SYNTHETIC">SYNTHETIC</option>
+                <option value="MANUAL_SELECTION">MANUAL_SELECTION</option>
+                <option value="MIXED">MIXED</option>
+              </select>
+            </label>
+
+            <label>
+              Notes (optional)
+              <textarea value={sandboxNotes} onChange={(event) => setSandboxNotes(event.target.value)} rows={2} disabled={loading || sandboxMutating} />
+            </label>
+
+            <label>
+              Comparison baseline session id (optional)
+              <input
+                value={sandboxComparisonBaselineSessionId}
+                onChange={(event) => setSandboxComparisonBaselineSessionId(event.target.value)}
+                disabled={loading || sandboxMutating}
+              />
+            </label>
+
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button type="button" disabled={loading || sandboxMutating} onClick={() => void onCreateSandboxSession()}>
+                {sandboxMutating ? "Creating…" : "Create sandbox session"}
+              </button>
+            </div>
+
+            <label>
+              Session
+              <select
+                value={selectedSandboxSessionId}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setSelectedSandboxSessionId(next);
+                  saveDraft({ sandboxSessionId: next });
+                }}
+                disabled={loading || sandboxMutating}
+              >
+                <option value="">Select session</option>
+                {sandboxSessions.map((session, index) => (
+                  <option key={asString(session.id, `sandbox-session-${index}`)} value={asString(session.id, "")}>{`${asString(session.id, "n/a")} · status:${asString(session.status, "n/a")}`}</option>
+                ))}
+              </select>
+            </label>
+
+            {shouldShowRealSampleLimit(sandboxLeadSourceMode) ? (
+              <label>
+                Real sample limit (1-50)
+                <input
+                  type="number"
+                  min={1}
+                  max={50}
+                  value={sandboxRealSampleLimit}
+                  onChange={(event) => setSandboxRealSampleLimit(event.target.value)}
+                  disabled={loading || sandboxMutating}
+                />
+              </label>
+            ) : null}
+
+            {shouldShowManualSelection(sandboxLeadSourceMode) ? (
+              <label>
+                Manual contact ids (comma or newline separated)
+                <textarea
+                  value={sandboxManualContactIdsText}
+                  onChange={(event) => setSandboxManualContactIdsText(event.target.value)}
+                  rows={3}
+                  disabled={loading || sandboxMutating}
+                />
+              </label>
+            ) : null}
+
+            {shouldShowSyntheticLeads(sandboxLeadSourceMode) ? (
+              <label>
+                Synthetic leads (JSON array)
+                <textarea
+                  value={sandboxSyntheticLeadsText}
+                  onChange={(event) => setSandboxSyntheticLeadsText(event.target.value)}
+                  rows={6}
+                  disabled={loading || sandboxMutating}
+                />
+              </label>
+            ) : null}
+
+            <label>
+              Start reason (optional)
+              <input value={sandboxStartReason} onChange={(event) => setSandboxStartReason(event.target.value)} disabled={loading || sandboxMutating} />
+            </label>
+
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button type="button" disabled={loading || sandboxMutating || !selectedSandboxSessionId} onClick={() => void onStartSandboxSession()}>
+                {sandboxMutating ? "Starting…" : "Start sandbox run"}
+              </button>
+              {selectedSandboxSessionId ? (
+                <Link href={`/admin/campaigns/sandbox/${encodeURIComponent(selectedSandboxSessionId)}`}>Open sandbox review</Link>
+              ) : null}
+            </div>
+
+            <section style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
+              <h4 style={{ marginTop: 0 }}>Recent sandbox sessions</h4>
+              {sandboxSessions.length === 0 ? <p style={{ margin: 0 }}>No sandbox sessions yet for this campaign.</p> : null}
+              {sandboxSessions.length > 0 ? (
+                <ul style={{ margin: 0, paddingLeft: 18 }}>
+                  {sandboxSessions.map((session, index) => (
+                    <li key={asString(session.id, `session-row-${index}`)}>
+                      {asString(session.id, "n/a")} · status:{asString(session.status, "n/a")} · mode:{asString(session.mode, "n/a")} · leadSource:{asString(session.leadSourceMode, "n/a")}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {selectedSandboxSession ? (
+                <small style={{ display: "block", marginTop: 6 }}>
+                  Selected session status: {asString(selectedSandboxSession.status, "n/a")} · dispatchMode:{" "}
+                  {asString(selectedSandboxSession.dispatchMode, "NO_DISPATCH")}
+                </small>
+              ) : null}
+            </section>
+          </div>
+        </section>
+
+        <section style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10, marginTop: 10 }}>
           <h3 style={{ marginTop: 0 }}>Most recent launch-check results (current session)</h3>
           {!launchChecks ? <p style={{ margin: 0 }}>No launch checks executed in this workspace session yet.</p> : null}
           {launchChecks ? (
@@ -566,6 +899,7 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
         <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
           <Link href={`/admin/campaigns/new?returnTo=${encodeURIComponent(returnTo)}&stage=${encodeURIComponent(selectedStage)}`}>Open campaign assembly form</Link>
           <Link href={`/admin/campaigns/${encodeURIComponent(campaignId)}?returnTo=${encodeURIComponent(returnTo)}`}>Open campaign detail timeline</Link>
+          {selectedSandboxSessionId ? <Link href={`/admin/campaigns/sandbox/${encodeURIComponent(selectedSandboxSessionId)}`}>Open sandbox review workspace</Link> : null}
         </div>
       </article>
     </section>

@@ -323,6 +323,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
         secondaryActions={
           <>
             <Link href="#lifecycle-controls">Lifecycle controls</Link>
+            <Link href={`/admin/campaigns/${encodeURIComponent(campaignId)}/launch?stage=readiness-launch`}>Sandbox rehearsal</Link>
             <Link href="/admin/campaigns">Back to campaigns</Link>
           </>
         }
@@ -341,7 +342,8 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
           primary={nextAction}
           secondary={[
             { label: "Open enrollments", href: `/admin/sequence-enrollments?campaignId=${encodeURIComponent(campaignId)}` },
-            { label: "Open economics", href: `/admin/campaigns/${encodeURIComponent(campaignId)}/economics` }
+            { label: "Open economics", href: `/admin/campaigns/${encodeURIComponent(campaignId)}/economics` },
+            { label: "Sandbox rehearsal", href: `/admin/campaigns/${encodeURIComponent(campaignId)}/launch?stage=readiness-launch` }
           ]}
           emptyLabel="No immediate action available."
         />
@@ -365,6 +367,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
               <Link href="/admin/templates">Manage templates</Link>
               <Link href={`/admin/sequence-enrollments?campaignId=${encodeURIComponent(campaignId)}`}>View sequence enrollments</Link>
               <Link href={`/admin/campaigns/${encodeURIComponent(campaignId)}/economics`}>Open campaign economics</Link>
+              <Link href={`/admin/campaigns/${encodeURIComponent(campaignId)}/launch?stage=readiness-launch`}>Open sandbox rehearsal</Link>
             </div>
           </article>
 
