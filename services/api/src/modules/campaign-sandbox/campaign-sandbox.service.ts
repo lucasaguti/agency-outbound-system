@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { prisma } from "@repo/db";
 import { createHash } from "node:crypto";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
+import { CampaignsService } from "../campaigns/campaigns.service";
 import type { CreateCampaignSandboxSessionDto } from "./dto/create-campaign-sandbox-session.dto";
 import type { StartCampaignSandboxSessionDto } from "./dto/start-campaign-sandbox-session.dto";
 
@@ -29,6 +30,8 @@ const MIXED_TOTAL_LIMIT = 150;
 
 @Injectable()
 export class CampaignSandboxService {
+  constructor(private readonly campaignsService: CampaignsService) {}
+
   async listSessions(input: { campaignId?: string; limit?: number }, context: TenantRequestContext): Promise<SandboxSessionView[]> {
     const parsedLimit = Math.max(1, Math.min(input.limit ?? 25, 100));
     const campaignId = input.campaignId?.trim();
@@ -173,6 +176,74 @@ export class CampaignSandboxService {
       throw new BadRequestException("Sandbox session cannot be started from terminal status");
     }
 
+    const launchChecks = await this.campaignsService.runLaunchChecks(String(session.campaignId));
+
+    if (!launchChecks.passed) {
+      const blockedAt = new Date();
+      await (prisma as any).$transaction([
+        (prisma as any).campaignSandboxSession.update({
+          where: { id: sessionId },
+          data: {
+            status: "FAILED",
+            updatedAt: blockedAt
+          }
+        }),
+        (prisma as any).campaignSandboxArtifact.createMany({
+          data: [
+            {
+              sessionId,
+              artifactType: "sandbox.launch-checks",
+              payload: launchChecks
+            },
+            {
+              sessionId,
+              artifactType: "sandbox.launch-checks.failed-summary",
+              payload: this.buildFailedLaunchChecksSummary(launchChecks)
+            },
+            {
+              sessionId,
+              artifactType: "sandbox.runtime.queue-transition-timeline",
+              payload: {
+                transitions: [
+                  {
+                    state: "QUEUED",
+                    at: blockedAt.toISOString(),
+                    queueKey: "sandbox.execution-clock"
+                  },
+                  {
+                    state: "BLOCKED_BY_LAUNCH_CHECKS",
+                    at: blockedAt.toISOString(),
+                    queueKey: "sandbox.execution-clock"
+                  }
+                ]
+              }
+            }
+          ]
+        }),
+        (prisma as any).campaignSandboxEvent.create({
+          data: {
+            sessionId,
+            eventType: "campaign_sandbox_launch_checks_failed",
+            payload: this.buildFailedLaunchChecksSummary(launchChecks)
+          }
+        }),
+        (prisma as any).campaignSandboxQueueState.create({
+          data: {
+            sessionId,
+            queueKey: "sandbox.execution-clock",
+            stateJson: {
+              status: "BLOCKED_BY_LAUNCH_CHECKS",
+              dispatchMode: SANDBOX_DISPATCH_MODE_NO_DISPATCH,
+              reasonCodes: this.buildFailedLaunchChecksSummary(launchChecks).failedCheckKeys,
+              observedAt: blockedAt.toISOString()
+            }
+          }
+        })
+      ]);
+
+      return this.getSession(sessionId, context);
+    }
+
     const prepared = await this.prepareRuntimeInputs(session, dto);
     if (prepared.length === 0) {
       throw new BadRequestException("Sandbox session start requires at least one prepared lead");
@@ -186,12 +257,38 @@ export class CampaignSandboxService {
       sequenceStepCount: Number(session.campaign.sequencePreset?.stepCount ?? 0)
     });
     const liveEquivalentTimingEvidence = this.buildLiveEquivalentTimingEvidence(session.campaign.sequencePreset);
+    const dependencySnapshotContext = this.buildDependencySnapshotContext(session);
+    const compositionEligibilityTraces = this.buildCompositionEligibilityTraces(prepared);
+    const mockRenderedCopy = this.buildMockRenderedCopy({
+      prepared,
+      campaignName: String(session.campaign.campaignName ?? "Sandbox Campaign")
+    });
+    const warningReasonCodes = this.collectWarningReasonCodes(compositionEligibilityTraces);
+    const queueTransitionTimeline = {
+      transitions: [
+        {
+          state: "QUEUED",
+          at: now.toISOString(),
+          queueKey: "sandbox.execution-clock"
+        },
+        {
+          state: "RUNNING",
+          at: now.toISOString(),
+          queueKey: "sandbox.execution-clock"
+        },
+        {
+          state: "COMPLETED_NO_DISPATCH",
+          at: now.toISOString(),
+          queueKey: "sandbox.execution-clock"
+        }
+      ]
+    };
 
     await (prisma as any).$transaction([
       (prisma as any).campaignSandboxSession.update({
         where: { id: sessionId },
         data: {
-          status: SANDBOX_SESSION_STATUS_RUNNING,
+          status: "COMPLETED",
           updatedAt: now
         }
       }),
@@ -203,6 +300,49 @@ export class CampaignSandboxService {
           accountId: lead.accountId,
           leadJson: lead.leadJson
         }))
+      }),
+      (prisma as any).campaignSandboxArtifact.create({
+        data: {
+          sessionId,
+          artifactType: "sandbox.launch-checks",
+          payload: launchChecks
+        }
+      }),
+      (prisma as any).campaignSandboxArtifact.create({
+        data: {
+          sessionId,
+          artifactType: "sandbox.runtime.dependency-snapshot-context",
+          payload: dependencySnapshotContext
+        }
+      }),
+      (prisma as any).campaignSandboxArtifact.create({
+        data: {
+          sessionId,
+          artifactType: "sandbox.runtime.composition-eligibility-trace",
+          payload: {
+            leadCount: compositionEligibilityTraces.length,
+            traces: compositionEligibilityTraces,
+            warningReasonCodes
+          }
+        }
+      }),
+      (prisma as any).campaignSandboxArtifact.create({
+        data: {
+          sessionId,
+          artifactType: "sandbox.runtime.mock-rendered-copy",
+          payload: {
+            leadCount: mockRenderedCopy.length,
+            renders: mockRenderedCopy,
+            warningReasonCodes
+          }
+        }
+      }),
+      (prisma as any).campaignSandboxArtifact.create({
+        data: {
+          sessionId,
+          artifactType: "sandbox.runtime.queue-transition-timeline",
+          payload: queueTransitionTimeline
+        }
       }),
       (prisma as any).campaignSandboxArtifact.create({
         data: {
@@ -246,7 +386,8 @@ export class CampaignSandboxService {
             leadSourceMode: session.leadSourceMode,
             preparedLeadCount: prepared.length,
             sourceBreakdown: this.computeSourceBreakdown(prepared),
-            startReason: dto.startReason ?? null
+            startReason: dto.startReason ?? null,
+            warningReasonCodes
           }
         }
       }),
@@ -259,6 +400,20 @@ export class CampaignSandboxService {
             mode: session.mode,
             dispatchMode: SANDBOX_DISPATCH_MODE_NO_DISPATCH,
             preparedLeadCount: prepared.length,
+            observedAt: now.toISOString()
+          }
+        }
+      }),
+      (prisma as any).campaignSandboxQueueState.create({
+        data: {
+          sessionId,
+          queueKey: "sandbox.execution-clock",
+          stateJson: {
+            status: "COMPLETED_NO_DISPATCH",
+            mode: session.mode,
+            dispatchMode: SANDBOX_DISPATCH_MODE_NO_DISPATCH,
+            preparedLeadCount: prepared.length,
+            warningReasonCodes,
             observedAt: now.toISOString()
           }
         }
@@ -546,6 +701,88 @@ export class CampaignSandboxService {
       timingMap,
       derivedAt: new Date().toISOString(),
       note: "Evidence only. Sandbox execution does not mutate live scheduling state."
+    };
+  }
+
+  private buildDependencySnapshotContext(session: any) {
+    return {
+      campaignId: session.campaignId,
+      clientId: session.campaign?.clientId ?? null,
+      campaignName: session.campaign?.campaignName ?? null,
+      campaignStatus: session.campaign?.status ?? null,
+      sequencePreset: {
+        id: session.campaign?.sequencePreset?.id ?? null,
+        name: session.campaign?.sequencePreset?.name ?? null,
+        stepCount: session.campaign?.sequencePreset?.stepCount ?? 0
+      },
+      dispatchMode: SANDBOX_DISPATCH_MODE_NO_DISPATCH,
+      capturedAt: new Date().toISOString()
+    };
+  }
+
+  private buildCompositionEligibilityTraces(prepared: PreparedSandboxLead[]) {
+    return prepared.map((lead, index) => {
+      const email = typeof lead.leadJson.email === "string" ? lead.leadJson.email.trim() : "";
+      const warningReasonCodes: string[] = [];
+      const blockedReasonCodes: string[] = [];
+
+      if (lead.sourceType !== "SYNTHETIC" && !email) {
+        blockedReasonCodes.push("missing_email_for_mock_render");
+      }
+      if (lead.sourceType === "SYNTHETIC") {
+        warningReasonCodes.push("synthetic_input_used");
+      }
+
+      return {
+        leadKey: `lead-${index + 1}`,
+        sourceType: lead.sourceType,
+        contactId: lead.contactId,
+        accountId: lead.accountId,
+        eligible: blockedReasonCodes.length === 0,
+        blockedReasonCodes,
+        warningReasonCodes
+      };
+    });
+  }
+
+  private buildMockRenderedCopy(input: { prepared: PreparedSandboxLead[]; campaignName: string }) {
+    return input.prepared.map((lead, index) => {
+      const firstName = typeof lead.leadJson.firstName === "string" ? lead.leadJson.firstName : "there";
+      const email = typeof lead.leadJson.email === "string" ? lead.leadJson.email.trim() : "";
+      const blocked = lead.sourceType !== "SYNTHETIC" && !email;
+      return {
+        leadKey: `lead-${index + 1}`,
+        sourceType: lead.sourceType,
+        eligible: !blocked,
+        reasonCodes: blocked ? ["missing_email_for_mock_render"] : [],
+        rendered: blocked
+          ? null
+          : {
+              subject: `[SANDBOX][NO_DISPATCH] ${input.campaignName} quick intro`,
+              body: `Hi ${firstName}, this is a sandbox-rendered no-dispatch copy preview for ${input.campaignName}.`,
+              dispatchMode: SANDBOX_DISPATCH_MODE_NO_DISPATCH,
+              renderedAt: new Date().toISOString()
+            }
+      };
+    });
+  }
+
+  private collectWarningReasonCodes(traces: Array<{ blockedReasonCodes: string[]; warningReasonCodes: string[] }>): string[] {
+    return Array.from(
+      new Set(traces.flatMap((trace) => [...(trace.blockedReasonCodes ?? []), ...(trace.warningReasonCodes ?? [])]))
+    );
+  }
+
+  private buildFailedLaunchChecksSummary(launchChecks: any) {
+    const failedChecks = Array.isArray(launchChecks?.checks)
+      ? launchChecks.checks.filter((check: Record<string, unknown>) => !Boolean(check.passed))
+      : [];
+    return {
+      passed: false,
+      failedCheckCount: failedChecks.length,
+      failedCheckKeys: failedChecks.map((check: Record<string, unknown>) => String(check.key ?? "unknown_check")),
+      failedChecks,
+      capturedAt: new Date().toISOString()
     };
   }
 
