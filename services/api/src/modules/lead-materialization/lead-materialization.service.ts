@@ -47,6 +47,12 @@ export type LeadMaterializationOutput = {
   policySnapshot: LeadMaterializationPolicySnapshot;
 };
 
+export type LeadMaterializationSourcePath =
+  | "IMPORTED"
+  | "DISCOVERY"
+  | "RESEARCH_MATERIALIZED_AT_START"
+  | "SYNTHETIC_INPUT";
+
 type LeadMaterializationEnvShape = {
   AUTO_MATERIALIZATION_ENABLED: boolean;
   AUTO_MATERIALIZATION_ALLOWED_SURFACES: string;
@@ -147,7 +153,7 @@ export class LeadMaterializationService {
         projectedLeads: [],
         items: canonicalRows.map((row) => ({
           contactId: row.id,
-          sourcePath: "contact.canonical",
+          sourcePath: "IMPORTED",
           confidence: typeof row.confidenceScore === "number" ? row.confidenceScore : null,
           sendabilityStatus: String(row.sendableStatus ?? "SENDABLE"),
           provenanceJson: row.sourceProvenance ?? null
@@ -237,6 +243,8 @@ export class LeadMaterializationService {
 
     const projectedLeads = projectedFiltered.map((row) => ({
       sourceType: "PROJECTED_MATERIALIZED",
+      sourcePath: "RESEARCH_MATERIALIZED_AT_START",
+      lineage: "MATERIALIZED_AT_START",
       hypothesisId: row.id,
       firstName: row.firstName,
       lastName: row.lastName,
@@ -270,7 +278,7 @@ export class LeadMaterializationService {
       projectedLeads,
       items: projectedFiltered.map((row) => ({
         contactId: null,
-        sourcePath: "contact_hypothesis.projected",
+        sourcePath: "RESEARCH_MATERIALIZED_AT_START",
         confidence: typeof row.confidence === "number" ? row.confidence : null,
         sendabilityStatus: "PROJECTED_SANDBOX_ONLY",
         provenanceJson: row.evidenceBundle ?? null

@@ -16,6 +16,8 @@ type PreparedSandboxLead = {
   contactId: string | null;
   accountId: string | null;
   sourceType: "REAL_SAMPLE" | "MANUAL_SELECTION" | "SYNTHETIC" | "PROJECTED_MATERIALIZED";
+  lineage: "PREEXISTING_CANONICAL" | "MATERIALIZED_AT_START";
+  sourcePath: "IMPORTED" | "DISCOVERY" | "RESEARCH_MATERIALIZED_AT_START" | "SYNTHETIC_INPUT";
   leadJson: Record<string, unknown>;
 };
 
@@ -273,9 +275,13 @@ export class CampaignSandboxService {
           contactId: null,
           accountId: null,
           sourceType: "PROJECTED_MATERIALIZED",
+          lineage: "MATERIALIZED_AT_START",
+          sourcePath: "RESEARCH_MATERIALIZED_AT_START",
           leadJson: {
             sourceType: "PROJECTED_MATERIALIZED",
             projectedLeadKey: `projected-${index + 1}`,
+            lineage: "MATERIALIZED_AT_START",
+            sourcePath: "RESEARCH_MATERIALIZED_AT_START",
             payload: row,
             materializationRunId: materialization.materializationRunId,
             sandboxProjectionOnly: true
@@ -310,8 +316,12 @@ export class CampaignSandboxService {
           contactId: row.id,
           accountId: row.accountId,
           sourceType: "REAL_SAMPLE",
+          lineage: "MATERIALIZED_AT_START",
+          sourcePath: "IMPORTED",
           leadJson: {
             sourceType: "MATERIALIZED_CANONICAL",
+            lineage: "MATERIALIZED_AT_START",
+            sourcePath: "IMPORTED",
             contactId: row.id,
             accountId: row.accountId,
             clientId: row.clientId,
@@ -348,6 +358,17 @@ export class CampaignSandboxService {
       campaignName: String(session.campaign.campaignName ?? "Sandbox Campaign")
     });
     const warningReasonCodes = this.collectWarningReasonCodes(compositionEligibilityTraces);
+    const leadMaterializationSummary = this.buildLeadMaterializationSummary({
+      prepared,
+      materialization,
+      startedAt: now,
+      leadSourceMode: String(session.leadSourceMode ?? "REAL_SAMPLE")
+    });
+    const leadMaterializationTrace = this.buildLeadMaterializationTrace({
+      prepared,
+      materialization,
+      startedAt: now
+    });
     const queueTransitionTimeline = {
       transitions: [
         {
@@ -431,6 +452,20 @@ export class CampaignSandboxService {
       (prisma as any).campaignSandboxArtifact.create({
         data: {
           sessionId,
+          artifactType: "sandbox.runtime.lead-materialization-summary",
+          payload: leadMaterializationSummary
+        }
+      }),
+      (prisma as any).campaignSandboxArtifact.create({
+        data: {
+          sessionId,
+          artifactType: "sandbox.runtime.lead-materialization-trace",
+          payload: leadMaterializationTrace
+        }
+      }),
+      (prisma as any).campaignSandboxArtifact.create({
+        data: {
+          sessionId,
           artifactType: "sandbox.runtime-input-preparation",
           payload: {
             preparedLeadCount: prepared.length,
@@ -469,6 +504,20 @@ export class CampaignSandboxService {
           sessionId,
           artifactType: "sandbox.live-equivalent-timing.evidence",
           payload: liveEquivalentTimingEvidence
+        }
+      }),
+      (prisma as any).campaignSandboxEvent.create({
+        data: {
+          sessionId,
+          eventType: "campaign_sandbox_lead_materialization_evaluated",
+          payload: {
+            materializationStatus: materialization?.materializationStatus ?? "PREEXISTING_ONLY",
+            materializationRunId: materialization?.materializationRunId ?? null,
+            lineageCounts: leadMaterializationSummary.lineageCounts,
+            sourcePathCounts: leadMaterializationSummary.sourcePathCounts,
+            reasonCodes: leadMaterializationSummary.reasonCodes,
+            dispatchMode: SANDBOX_DISPATCH_MODE_NO_DISPATCH
+          }
         }
       }),
       (prisma as any).campaignSandboxEvent.create({
@@ -615,8 +664,12 @@ export class CampaignSandboxService {
           contactId: row.id,
           accountId: row.accountId,
           sourceType: "REAL_SAMPLE",
+          lineage: "PREEXISTING_CANONICAL",
+          sourcePath: "IMPORTED",
           leadJson: {
             sourceType: "REAL_SAMPLE",
+            lineage: "PREEXISTING_CANONICAL",
+            sourcePath: "IMPORTED",
             contactId: row.id,
             accountId: row.accountId,
             clientId: row.clientId,
@@ -661,8 +714,12 @@ export class CampaignSandboxService {
           contactId: row.id,
           accountId: row.accountId,
           sourceType: "MANUAL_SELECTION",
+          lineage: "PREEXISTING_CANONICAL",
+          sourcePath: "IMPORTED",
           leadJson: {
             sourceType: "MANUAL_SELECTION",
+            lineage: "PREEXISTING_CANONICAL",
+            sourcePath: "IMPORTED",
             contactId: row.id,
             accountId: row.accountId,
             clientId: row.clientId,
@@ -686,8 +743,12 @@ export class CampaignSandboxService {
           contactId: null,
           accountId: null,
           sourceType: "SYNTHETIC",
+          lineage: "MATERIALIZED_AT_START",
+          sourcePath: "SYNTHETIC_INPUT",
           leadJson: {
             sourceType: "SYNTHETIC",
+            lineage: "MATERIALIZED_AT_START",
+            sourcePath: "SYNTHETIC_INPUT",
             syntheticLeadKey: `synthetic-${index + 1}`,
             payload: record,
             sandboxProjectionOnly: true
@@ -723,6 +784,24 @@ export class CampaignSandboxService {
         } else if (row.sourceType === "PROJECTED_MATERIALIZED") {
           acc.projectedMaterialized += 1;
         }
+        if (row.lineage === "PREEXISTING_CANONICAL") {
+          acc.preexistingCanonical += 1;
+        }
+        if (row.lineage === "MATERIALIZED_AT_START") {
+          acc.materializedAtStart += 1;
+        }
+        if (row.sourcePath === "IMPORTED") {
+          acc.sourcePathImported += 1;
+        }
+        if (row.sourcePath === "DISCOVERY") {
+          acc.sourcePathDiscovery += 1;
+        }
+        if (row.sourcePath === "RESEARCH_MATERIALIZED_AT_START") {
+          acc.sourcePathResearchMaterializedAtStart += 1;
+        }
+        if (row.sourcePath === "SYNTHETIC_INPUT") {
+          acc.sourcePathSyntheticInput += 1;
+        }
         acc.total += 1;
         return acc;
       },
@@ -731,9 +810,74 @@ export class CampaignSandboxService {
         manualSelection: 0,
         synthetic: 0,
         projectedMaterialized: 0,
+        preexistingCanonical: 0,
+        materializedAtStart: 0,
+        sourcePathImported: 0,
+        sourcePathDiscovery: 0,
+        sourcePathResearchMaterializedAtStart: 0,
+        sourcePathSyntheticInput: 0,
         total: 0
       }
     );
+  }
+
+  private buildLeadMaterializationSummary(input: {
+    prepared: PreparedSandboxLead[];
+    materialization: any;
+    startedAt: Date;
+    leadSourceMode: string;
+  }) {
+    const lineageCounts = {
+      PREEXISTING_CANONICAL: input.prepared.filter((row) => row.lineage === "PREEXISTING_CANONICAL").length,
+      MATERIALIZED_AT_START: input.prepared.filter((row) => row.lineage === "MATERIALIZED_AT_START").length
+    };
+    const sourcePathCounts = {
+      IMPORTED: input.prepared.filter((row) => row.sourcePath === "IMPORTED").length,
+      DISCOVERY: input.prepared.filter((row) => row.sourcePath === "DISCOVERY").length,
+      RESEARCH_MATERIALIZED_AT_START: input.prepared.filter((row) => row.sourcePath === "RESEARCH_MATERIALIZED_AT_START").length,
+      SYNTHETIC_INPUT: input.prepared.filter((row) => row.sourcePath === "SYNTHETIC_INPUT").length
+    };
+
+    return {
+      dispatchMode: SANDBOX_DISPATCH_MODE_NO_DISPATCH,
+      advisoryOnly: true,
+      launchAuthority: "live_launch_checks_required",
+      leadSourceMode: input.leadSourceMode,
+      preparedLeadCount: input.prepared.length,
+      materializationInvoked: Boolean(input.materialization),
+      materializationStatus: input.materialization?.materializationStatus ?? "PREEXISTING_ONLY",
+      materializationRunId: input.materialization?.materializationRunId ?? null,
+      lineageCounts,
+      sourcePathCounts,
+      policyDecisionSummary: {
+        policySnapshot: input.materialization?.policySnapshot ?? null,
+        reasonCodes: input.materialization?.reasonCodes ?? []
+      },
+      provenanceSummary: input.materialization?.provenanceSummary ?? null,
+      sendabilityQualitySummary: input.materialization?.qualityGateSummary ?? null,
+      reasonCodes: input.materialization?.reasonCodes ?? [],
+      reservedSourcePaths: ["DISCOVERY"],
+      capturedAt: input.startedAt.toISOString()
+    };
+  }
+
+  private buildLeadMaterializationTrace(input: { prepared: PreparedSandboxLead[]; materialization: any; startedAt: Date }) {
+    return {
+      dispatchMode: SANDBOX_DISPATCH_MODE_NO_DISPATCH,
+      materializationRunId: input.materialization?.materializationRunId ?? null,
+      materializationStatus: input.materialization?.materializationStatus ?? "PREEXISTING_ONLY",
+      reasonCodes: input.materialization?.reasonCodes ?? [],
+      entries: input.prepared.map((row, index) => ({
+        leadKey: `lead-${index + 1}`,
+        contactId: row.contactId,
+        accountId: row.accountId,
+        sourceType: row.sourceType,
+        lineage: row.lineage,
+        sourcePath: row.sourcePath,
+        materializationRunId: row.leadJson.materializationRunId ?? null
+      })),
+      capturedAt: input.startedAt.toISOString()
+    };
   }
 
   private buildClockEvidence(input: {
