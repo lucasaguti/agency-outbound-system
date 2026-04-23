@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger, NotFoundException } from "@nes
 import {
   CampaignCompositionPolicy,
   CampaignStatus,
+  ContactSendableStatus,
   ClientStatus,
   CopyReviewStatus,
   EvaluationWindowStatus,
@@ -9,8 +10,10 @@ import {
   OfferStatus,
   PlaybookVersionStatus,
   Prisma,
+  QualificationResult,
   ReputationStatus,
   SendingIdentityStatus,
+  SuppressionScope,
   SequencePresetStatus,
   TemplateStatus,
   TemplateType,
@@ -21,6 +24,7 @@ import { loadAppEnv } from "@repo/config";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { moduleScope } from "../../common/utils/module-scope.util";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
+import { LeadMaterializationService } from "../lead-materialization/lead-materialization.service";
 import { evaluateLlmModePolicy } from "../llm-governance/llm-mode-policy";
 import { CreateCampaignDto } from "./dto/create-campaign.dto";
 import { OverrideCampaignProtectedFieldsDto } from "./dto/override-campaign-protected-fields.dto";
@@ -31,7 +35,10 @@ export class CampaignsService {
   private readonly env = loadAppEnv();
   private readonly logger = new Logger(CampaignsService.name);
 
-  constructor(private readonly eventLedgerService: EventLedgerService) {}
+  constructor(
+    private readonly eventLedgerService: EventLedgerService,
+    private readonly leadMaterializationService: LeadMaterializationService
+  ) {}
 
   async listCampaigns() {
     try {
@@ -250,7 +257,7 @@ export class CampaignsService {
       throw new NotFoundException("Campaign not found");
     }
 
-    const [offer, approvedReadiness, playbookVersion, sequencePreset, readySendingIdentity] = await Promise.all([
+    const [offer, approvedReadiness, playbookVersion, sequencePreset, readySendingIdentity, canonicalContacts] = await Promise.all([
       prisma.offerProfile.findUnique({ where: { id: campaign.offerProfileId } }),
       prisma.offerReadinessReview.findFirst({
         where: {
@@ -276,6 +283,19 @@ export class CampaignsService {
           warmupState: { in: [WarmupState.WARMING, WarmupState.WARMED] },
           reputationStatus: { not: ReputationStatus.CRITICAL }
         }
+      }),
+      prisma.contact.findMany({
+        where: {
+          clientId: campaign.clientId
+        },
+        select: {
+          id: true,
+          email: true,
+          sendableStatus: true,
+          confidenceScore: true,
+          sourceProvenance: true
+        },
+        orderBy: [{ updatedAt: "desc" }]
       })
     ]);
 
@@ -310,7 +330,230 @@ export class CampaignsService {
 
     const policyConfigured = this.evaluateComposerPolicyConfigured(campaign);
 
+    const materializationPolicySnapshot = {
+      maxMaterializedLeadsPerRun: Number((this.env as Record<string, unknown>).MAX_MATERIALIZED_LEADS_PER_RUN ?? 150),
+      minSendabilityScore: Number((this.env as Record<string, unknown>).MIN_SENDABILITY_SCORE ?? 0.7),
+      minConfidenceScore: Number((this.env as Record<string, unknown>).MIN_CONFIDENCE_SCORE ?? 0.65)
+    };
+
+    const cappedContacts = canonicalContacts.slice(0, Math.max(1, materializationPolicySnapshot.maxMaterializedLeadsPerRun));
+    const hadCanonicalContacts = cappedContacts.length > 0;
+
+    let latestLiveMaterializationRun = await (prisma as any).leadMaterializationRun.findFirst({
+      where: {
+        campaignId,
+        surface: "LIVE_LAUNCH"
+      },
+      include: {
+        items: {
+          select: {
+            contactId: true,
+            sourcePath: true,
+            confidence: true,
+            sendabilityStatus: true,
+            provenanceJson: true
+          }
+        }
+      },
+      orderBy: [{ createdAt: "desc" }]
+    });
+
+    const shouldAttemptLiveMaterialization = !hadCanonicalContacts && campaign.status === CampaignStatus.AWAITING_LAUNCH_CHECKS;
+    if (shouldAttemptLiveMaterialization) {
+      await this.leadMaterializationService.materializeForExecution({
+        campaignId,
+        surface: "LIVE_LAUNCH",
+        requestedBy: "campaigns.runLaunchChecks"
+      });
+
+      latestLiveMaterializationRun = await (prisma as any).leadMaterializationRun.findFirst({
+        where: {
+          campaignId,
+          surface: "LIVE_LAUNCH"
+        },
+        include: {
+          items: {
+            select: {
+              contactId: true,
+              sourcePath: true,
+              confidence: true,
+              sendabilityStatus: true,
+              provenanceJson: true
+            }
+          }
+        },
+        orderBy: [{ createdAt: "desc" }]
+      });
+    }
+
+    const materializedContactIds: string[] = Array.isArray(latestLiveMaterializationRun?.items)
+      ? latestLiveMaterializationRun.items
+          .map((item: { contactId?: string | null }) => (typeof item.contactId === "string" ? item.contactId : ""))
+          .filter(Boolean)
+      : [];
+
+    const selectedContacts = materializedContactIds.length > 0
+      ? cappedContacts.filter((contact) => materializedContactIds.includes(String(contact.id)))
+      : cappedContacts;
+
+    const selectedEmails = selectedContacts
+      .map((contact) => String(contact.email ?? "").trim().toLowerCase())
+      .filter(Boolean);
+    const duplicateEmailCount = selectedEmails.length - new Set(selectedEmails).size;
+
+    const suppressionMatches = selectedContacts.length > 0
+      ? await prisma.suppressionRecord.findMany({
+          where: {
+            activeFlag: true,
+            OR: [
+              { contactId: { in: selectedContacts.map((row) => row.id) } },
+              { email: { in: selectedEmails } }
+            ],
+            AND: [
+              {
+                OR: [
+                  { scope: SuppressionScope.GLOBAL },
+                  { scope: SuppressionScope.CLIENT, clientId: campaign.clientId },
+                  { scope: SuppressionScope.CAMPAIGN, campaignId }
+                ]
+              }
+            ]
+          },
+          select: {
+            id: true
+          }
+        })
+      : [];
+
+    const sendableCount = selectedContacts.filter(
+      (contact) => contact.sendableStatus === ContactSendableStatus.SENDABLE
+    ).length;
+    const sendabilityRatio = selectedContacts.length > 0 ? sendableCount / selectedContacts.length : 0;
+
+    const confidenceValues = selectedContacts
+      .map((contact) => (typeof contact.confidenceScore === "number" ? contact.confidenceScore : null))
+      .filter((value): value is number => typeof value === "number");
+    const confidenceAverage =
+      confidenceValues.length > 0
+        ? confidenceValues.reduce((acc, value) => acc + value, 0) / confidenceValues.length
+        : 0;
+    const confidenceThresholdMissCount = selectedContacts.filter(
+      (contact) => (typeof contact.confidenceScore === "number" ? contact.confidenceScore : 0) < materializationPolicySnapshot.minConfidenceScore
+    ).length;
+
+    const provenanceMissingCount = selectedContacts.filter(
+      (contact) => typeof contact.sourceProvenance !== "object" || contact.sourceProvenance === null
+    ).length;
+
+    const materializationReasonCodes = this.normalizeReasonCodes(
+      Array.isArray(latestLiveMaterializationRun?.reasonCodes)
+        ? latestLiveMaterializationRun.reasonCodes.map((code: unknown) => String(code))
+        : []
+    );
+    const materializationNeeded = !hadCanonicalContacts;
+    const materializationComplete =
+      !materializationNeeded || latestLiveMaterializationRun?.status === "COMPLETED_CANONICAL";
+
     const checks = [
+      {
+        key: "contacts_available_via_allowed_source",
+        passed: selectedContacts.length > 0,
+        details:
+          selectedContacts.length > 0
+            ? materializedContactIds.length > 0
+              ? `Contacts available via live materialization evidence (${selectedContacts.length})`
+              : `Contacts available via canonical import substrate (${selectedContacts.length})`
+            : "No contacts available via canonical import or approved live materialization",
+        reasonCodes:
+          selectedContacts.length > 0
+            ? []
+            : this.normalizeReasonCodes([
+                ...(materializationReasonCodes.length > 0
+                  ? materializationReasonCodes
+                  : ["contacts_unavailable_via_allowed_source"]),
+                ...(campaign.status !== CampaignStatus.AWAITING_LAUNCH_CHECKS && materializationNeeded
+                  ? ["materialization_evidence_missing_for_non_awaiting_status"]
+                  : [])
+              ])
+      },
+      {
+        key: "lead_provenance_complete",
+        passed: selectedContacts.length > 0 && provenanceMissingCount === 0,
+        details:
+          selectedContacts.length === 0
+            ? "Cannot evaluate provenance completeness without selected contacts"
+            : provenanceMissingCount === 0
+              ? "Selected contacts have provenance-complete canonical records"
+              : `${provenanceMissingCount} selected contacts are missing canonical provenance`,
+        reasonCodes:
+          selectedContacts.length > 0 && provenanceMissingCount === 0
+            ? []
+            : ["lead_provenance_incomplete"]
+      },
+      {
+        key: "lead_sendability_threshold_met",
+        passed: selectedContacts.length > 0 && sendabilityRatio >= materializationPolicySnapshot.minSendabilityScore,
+        details:
+          selectedContacts.length === 0
+            ? "Cannot evaluate sendability threshold without selected contacts"
+            : `sendabilityRatio=${sendabilityRatio.toFixed(2)} (required>=${materializationPolicySnapshot.minSendabilityScore.toFixed(2)})`,
+        reasonCodes:
+          selectedContacts.length > 0 && sendabilityRatio >= materializationPolicySnapshot.minSendabilityScore
+            ? []
+            : ["minimum_sendability_score_not_met"]
+      },
+      {
+        key: "lead_quality_threshold_met",
+        passed:
+          selectedContacts.length > 0 &&
+          confidenceThresholdMissCount === 0 &&
+          confidenceAverage >= materializationPolicySnapshot.minConfidenceScore,
+        details:
+          selectedContacts.length === 0
+            ? "Cannot evaluate confidence threshold without selected contacts"
+            : `confidenceAverage=${confidenceAverage.toFixed(2)} (required>=${materializationPolicySnapshot.minConfidenceScore.toFixed(2)}); belowThresholdCount=${confidenceThresholdMissCount}`,
+        reasonCodes:
+          selectedContacts.length > 0 &&
+          confidenceThresholdMissCount === 0 &&
+          confidenceAverage >= materializationPolicySnapshot.minConfidenceScore
+            ? []
+            : ["minimum_confidence_score_not_met"]
+      },
+      {
+        key: "lead_suppression_duplicate_checks_passed",
+        passed: selectedContacts.length > 0 && suppressionMatches.length === 0 && duplicateEmailCount === 0,
+        details:
+          selectedContacts.length === 0
+            ? "Cannot evaluate suppression and duplicate checks without selected contacts"
+            : `suppressionMatches=${suppressionMatches.length}; duplicateEmails=${duplicateEmailCount}`,
+        reasonCodes:
+          selectedContacts.length > 0 && suppressionMatches.length === 0 && duplicateEmailCount === 0
+            ? []
+            : this.normalizeReasonCodes([
+                ...(suppressionMatches.length > 0 ? ["suppression_checks_failed"] : []),
+                ...(duplicateEmailCount > 0 ? ["duplicate_checks_failed"] : [])
+              ])
+      },
+      {
+        key: "lead_materialization_complete",
+        passed: materializationComplete,
+        details:
+          materializationComplete
+            ? materializationNeeded
+              ? `Live materialization completed with status ${String(latestLiveMaterializationRun?.status ?? "unknown")}`
+              : "Materialization not required because canonical contacts already exist"
+            : "Live materialization is required but incomplete or blocked",
+        reasonCodes: materializationComplete
+          ? []
+          : this.normalizeReasonCodes([
+              ...(materializationReasonCodes.length > 0
+                ? materializationReasonCodes
+                : ["lead_materialization_incomplete"]),
+              ...(campaign.status !== CampaignStatus.AWAITING_LAUNCH_CHECKS && materializationNeeded
+                ? ["materialization_not_invoked_outside_awaiting_launch_checks"]
+                : [])
+            ])
+      },
       {
         key: "approved_offer_readiness",
         passed: offer?.status === OfferStatus.APPROVED && !!approvedReadiness,
@@ -409,6 +652,7 @@ export class CampaignsService {
     if (!launchChecks.passed) {
       throw new BadRequestException({
         message: "Campaign cannot reach APPROVED without passing launch checks",
+        blockingReasonCodes: this.extractBlockingReasonCodes(launchChecks.checks),
         failedChecks: launchChecks.checks.filter((check) => !check.passed)
       });
     }
@@ -442,6 +686,7 @@ export class CampaignsService {
     if (!launchChecks.passed) {
       throw new BadRequestException({
         message: "Campaign cannot be activated until launch checks pass",
+        blockingReasonCodes: this.extractBlockingReasonCodes(launchChecks.checks),
         failedChecks: launchChecks.checks.filter((check) => !check.passed)
       });
     }
@@ -667,6 +912,30 @@ export class CampaignsService {
     if (!sequencePreset) {
       throw new BadRequestException("Campaign sequence preset dependency is invalid");
     }
+  }
+
+  private normalizeReasonCodes(input: string[]): string[] {
+    return Array.from(
+      new Set(
+        input
+          .map((value) => String(value ?? "").trim())
+          .filter((value) => value.length > 0)
+      )
+    );
+  }
+
+  private extractBlockingReasonCodes(
+    checks: Array<{ key: string; passed: boolean; reasonCodes?: string[] }>
+  ): string[] {
+    return this.normalizeReasonCodes(
+      checks
+        .filter((check) => !check.passed)
+        .flatMap((check) =>
+          Array.isArray(check.reasonCodes) && check.reasonCodes.length > 0
+            ? check.reasonCodes
+            : [`launch_check_failed:${check.key}`]
+        )
+    );
   }
 
   private async assertApprovedReferences(payload?: Record<string, unknown>) {
