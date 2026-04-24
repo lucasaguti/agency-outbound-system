@@ -1,7 +1,7 @@
 import { Injectable, UnauthorizedException } from "@nestjs/common";
 import { compareSync } from "bcryptjs";
 import { loadAppEnv } from "@repo/config";
-import { prisma } from "@repo/db";
+import { prisma, TenantAccountType } from "@repo/db";
 import * as jwt from "jsonwebtoken";
 import type { LoginDto } from "./dto/login.dto";
 import type { AuthTokenPayload } from "./auth.types";
@@ -67,6 +67,13 @@ export class AuthService {
       principalType: "client",
       role: user.role,
       clientId: user.clientId,
+      rootTenantId: user.clientId,
+      scopedClientId: user.clientId,
+      ownershipAccountId: user.clientId,
+      ownershipAccountType: (await prisma.client.findUnique({
+        where: { id: user.clientId },
+        select: { tenantAccountType: true }
+      }))?.tenantAccountType ?? TenantAccountType.AGENCY,
       email: user.email
     };
   }

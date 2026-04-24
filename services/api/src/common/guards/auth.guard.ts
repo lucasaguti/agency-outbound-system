@@ -13,6 +13,10 @@ import { TENANT_SCOPED_KEY } from "../decorators/tenant-scoped.decorator";
 import { AuthService } from "../../modules/auth/auth.service";
 import type { PrincipalType } from "../types/request-context";
 import type { AuthTokenPayload } from "../../modules/auth/auth.types";
+import {
+  campaignTypeRequiresClientScope,
+  resolveEffectiveClientScopeFromAuth
+} from "./tenant-scope.util";
 
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -82,15 +86,27 @@ export class AuthGuard implements CanActivate {
 
     const request = context.switchToHttp().getRequest<{
       headers?: Record<string, string | undefined>;
-      body?: { payload?: { clientId?: string } };
+      body?: { payload?: { clientId?: string; campaignType?: "BUSINESS" | "AGENCY" } };
     }>();
 
     const headerTenantId = request.headers?.["x-tenant-id"];
+    const headerClientScopeId = request.headers?.["x-client-scope-id"];
+    const headerCampaignType = request.headers?.["x-campaign-type"];
     const payloadClientId = request.body?.payload?.clientId;
-    const requestedClientId = headerTenantId ?? payloadClientId;
+    const payloadCampaignType = request.body?.payload?.campaignType;
+    const requestedClientId = headerTenantId ?? headerClientScopeId ?? payloadClientId;
+    const requestedCampaignType =
+      headerCampaignType === "AGENCY" || headerCampaignType === "BUSINESS"
+        ? headerCampaignType
+        : payloadCampaignType;
+    const effectiveClientScope = resolveEffectiveClientScopeFromAuth(auth);
 
-    if (requestedClientId && auth.clientId && requestedClientId !== auth.clientId) {
+    if (requestedClientId && effectiveClientScope && requestedClientId !== effectiveClientScope) {
       throw new ForbiddenException("Cross-tenant access is forbidden");
+    }
+
+    if (requestedCampaignType && campaignTypeRequiresClientScope(requestedCampaignType) && !effectiveClientScope) {
+      throw new ForbiddenException("Client scope is required for agency campaign requests");
     }
   }
 }
