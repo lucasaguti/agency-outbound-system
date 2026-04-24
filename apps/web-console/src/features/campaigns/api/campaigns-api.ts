@@ -31,7 +31,8 @@ export function createCampaignsApi(request: ApiRequest) {
       return request<CampaignRecord>(`/campaigns/${campaignId}`);
     },
     create(input: {
-      clientId: string;
+      campaignType: "BUSINESS" | "AGENCY";
+      clientId?: string;
       clientProfileId: string;
       playbookVersionId: string;
       offerProfileId: string;
@@ -51,7 +52,13 @@ export function createCampaignsApi(request: ApiRequest) {
     }) {
       return request<CampaignRecord>("/campaigns", { method: "POST", body: input });
     },
-    update(campaignId: string, input: Record<string, unknown>) {
+    update(
+      campaignId: string,
+      input: {
+        campaignType?: "BUSINESS" | "AGENCY";
+        clientId?: string | null;
+      } & Record<string, unknown>
+    ) {
       return request<CampaignRecord>(`/campaigns/${campaignId}`, { method: "PATCH", body: input });
     },
     moveToAwaitingLaunchChecks(campaignId: string) {

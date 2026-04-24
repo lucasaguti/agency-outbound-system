@@ -6,11 +6,17 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  ValidateIf,
   Max,
   Min
 } from "class-validator";
 
 export class UpdateCampaignDto {
+  @IsOptional()
+  @ValidateIf((_obj, value) => value !== null)
+  @IsString()
+  clientId?: string | null;
+
   @IsOptional()
   @IsEnum(CampaignType)
   campaignType?: CampaignType;

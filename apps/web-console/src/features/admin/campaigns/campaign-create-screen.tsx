@@ -12,6 +12,7 @@ import { createCampaignsApi } from "@/features/campaigns/api/campaigns-api";
 import { useApi } from "@/providers/api-provider";
 
 const PERSONALIZATION_MODES = ["MINIMAL", "LIGHT", "DEEP"] as const;
+const CAMPAIGN_TYPES = ["BUSINESS", "AGENCY"] as const;
 
 export function CampaignCreateScreen() {
   const searchParams = useSearchParams();
@@ -37,6 +38,7 @@ export function CampaignCreateScreen() {
   const [sequencePresetId, setSequencePresetId] = useState("");
 
   const [campaignName, setCampaignName] = useState("New Campaign");
+  const [campaignType, setCampaignType] = useState<(typeof CAMPAIGN_TYPES)[number]>("AGENCY");
   const [icpSummary, setIcpSummary] = useState("");
   const [handoffType, setHandoffType] = useState("CALL");
   const [personalizationMode, setPersonalizationMode] = useState<(typeof PERSONALIZATION_MODES)[number]>("MINIMAL");
@@ -121,7 +123,8 @@ export function CampaignCreateScreen() {
     setNotice(null);
     try {
       const created = await campaignsApi.create({
-        clientId,
+        campaignType,
+        clientId: campaignType === "AGENCY" ? clientId : undefined,
         clientProfileId,
         playbookVersionId,
         offerProfileId,
@@ -163,8 +166,18 @@ export function CampaignCreateScreen() {
       {!loading ? (
         <form onSubmit={onSubmit} style={{ display: "grid", gap: 8, maxWidth: 760 }}>
           <label>
+            Campaign type
+            <select value={campaignType} onChange={(e) => setCampaignType(e.target.value as (typeof CAMPAIGN_TYPES)[number])} required>
+              {CAMPAIGN_TYPES.map((value) => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
             Client
-            <select value={clientId} onChange={(e) => void onClientChange(e.target.value)} required>
+            <select value={clientId} onChange={(e) => void onClientChange(e.target.value)} required={campaignType === "AGENCY"}>
               <option value="">Select client</option>
               {asArray(clients).map((row, index) => (
                 <option key={asString(row.id, `client-${index}`)} value={asString(row.id, "")}>{asString(row.displayName)}</option>

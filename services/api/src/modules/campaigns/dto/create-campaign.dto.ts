@@ -12,17 +12,16 @@ import {
 } from "class-validator";
 
 export class CreateCampaignDto {
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  clientId!: string;
+  clientId?: string;
 
   @IsString()
   @IsNotEmpty()
   clientProfileId!: string;
 
-  @IsOptional()
   @IsEnum(CampaignType)
-  campaignType?: CampaignType;
+  campaignType!: CampaignType;
 
   @IsString()
   @IsNotEmpty()

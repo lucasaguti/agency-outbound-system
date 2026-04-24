@@ -112,7 +112,18 @@ export class CampaignsService {
   }
 
   async createCampaign(dto: CreateCampaignDto, context: TenantRequestContext) {
+    const campaignType = resolveCampaignTypeForPolicy({
+      campaignType: dto.campaignType,
+      clientId: dto.clientId
+    });
+
+    assertCampaignClientBindingRules({
+      campaignType,
+      clientId: dto.clientId
+    });
+
     const dependency = await this.assertDependencyGraph({
+      campaignType,
       clientId: dto.clientId,
       clientProfileId: dto.clientProfileId,
       playbookVersionId: dto.playbookVersionId,
@@ -120,18 +131,9 @@ export class CampaignsService {
       sequencePresetId: dto.sequencePresetId
     });
 
-    const campaignType = resolveCampaignTypeForPolicy({
-      campaignType: dto.campaignType,
-      clientId: dto.clientId
-    });
-
     assertAllowedCampaignOwnership({
       ownerAccountType: dependency.ownerAccountType,
       campaignType
-    });
-    assertCampaignClientBindingRules({
-      campaignType,
-      clientId: dto.clientId
     });
     this.assertCampaignClientScopeRules({
       campaignType,
@@ -191,22 +193,32 @@ export class CampaignsService {
       throw new NotFoundException("Campaign not found");
     }
 
+    const nextClientId = dto.clientId !== undefined ? dto.clientId : existing.clientId;
     const campaignType = resolveCampaignTypeForPolicy({
       campaignType: dto.campaignType ?? existing.campaignType,
-      clientId: existing.clientId
+      clientId: nextClientId
+    });
+
+    const dependency = await this.assertDependencyGraph({
+      campaignType,
+      clientId: nextClientId ?? undefined,
+      clientProfileId: existing.clientProfileId,
+      playbookVersionId: existing.playbookVersionId,
+      offerProfileId: dto.offerProfileId ?? existing.offerProfileId,
+      sequencePresetId: dto.sequencePresetId ?? existing.sequencePresetId
     });
 
     assertAllowedCampaignOwnership({
-      ownerAccountType: existing.client?.tenantAccountType,
+      ownerAccountType: dependency.ownerAccountType,
       campaignType
     });
     assertCampaignClientBindingRules({
       campaignType,
-      clientId: existing.clientId
+      clientId: nextClientId
     });
     this.assertCampaignClientScopeRules({
       campaignType,
-      clientId: existing.clientId,
+      clientId: nextClientId,
       context
     });
 
@@ -243,6 +255,7 @@ export class CampaignsService {
       where: { id: campaignId },
       data: {
         campaignName: dto.campaignName,
+        clientId: dto.clientId,
         campaignType,
         status: dto.status,
         icpDefinition: this.toJsonInput(dto.icpDefinition),
@@ -1000,32 +1013,55 @@ export class CampaignsService {
   }
 
   private async assertDependencyGraph(input: {
-    clientId: string;
+    campaignType: CampaignType;
+    clientId?: string;
     clientProfileId: string;
     playbookVersionId: string;
     offerProfileId: string;
     sequencePresetId: string;
   }): Promise<{ ownerAccountType: TenantAccountType | null }> {
     const [client, clientProfile, offer, playbookVersion, sequencePreset] = await Promise.all([
-      prisma.client.findUnique({ where: { id: input.clientId } }),
+      input.clientId ? prisma.client.findUnique({ where: { id: input.clientId } }) : Promise.resolve(null),
       prisma.clientProfile.findUnique({ where: { id: input.clientProfileId } }),
       prisma.offerProfile.findUnique({ where: { id: input.offerProfileId } }),
       prisma.playbookVersion.findUnique({ where: { id: input.playbookVersionId } }),
       prisma.sequencePreset.findUnique({ where: { id: input.sequencePresetId } })
     ]);
 
-    if (!client) {
-      throw new BadRequestException("Campaign client dependency is invalid");
+    if (input.clientId) {
+      if (!client) {
+        throw new BadRequestException("Campaign client dependency is invalid");
+      }
+      if (client.status === ClientStatus.INACTIVE) {
+        throw new BadRequestException("Campaign client dependency is archived/inactive");
+      }
     }
-    if (client.status === ClientStatus.INACTIVE) {
-      throw new BadRequestException("Campaign client dependency is archived/inactive");
-    }
-    if (!clientProfile || clientProfile.clientId !== input.clientId) {
+
+    if (!clientProfile) {
       throw new BadRequestException("Campaign client profile dependency is invalid");
     }
-    if (!offer || offer.clientId !== input.clientId) {
+    if (!offer) {
       throw new BadRequestException("Campaign offer dependency is invalid");
     }
+
+    if (input.campaignType === CampaignType.AGENCY) {
+      if (!input.clientId) {
+        throw new BadRequestException("Agency campaign requires client dependency context");
+      }
+      if (clientProfile.clientId !== input.clientId) {
+        throw new BadRequestException("Campaign client profile dependency is invalid");
+      }
+      if (offer.clientId !== input.clientId) {
+        throw new BadRequestException("Campaign offer dependency is invalid");
+      }
+    }
+
+    if (input.campaignType === CampaignType.BUSINESS) {
+      if (clientProfile.clientId !== offer.clientId) {
+        throw new BadRequestException("Business campaign dependencies must share consistent client lineage");
+      }
+    }
+
     if (!playbookVersion) {
       throw new BadRequestException("Campaign playbook version dependency is invalid");
     }
@@ -1034,7 +1070,7 @@ export class CampaignsService {
     }
 
     return {
-      ownerAccountType: client.tenantAccountType
+      ownerAccountType: client?.tenantAccountType ?? null
     };
   }
 
