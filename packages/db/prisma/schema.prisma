@@ -173,6 +173,19 @@ enum CampaignStatus {
   ARCHIVED
 }
 
+// Step 132 groundwork: explicit tenant/ownership account typing.
+// Distinct naming prevents semantic collision with existing ICP/ingestion `accountType` strings.
+enum TenantAccountType {
+  BUSINESS
+  AGENCY
+}
+
+// Step 132 groundwork: first-class campaign tenancy type.
+enum CampaignType {
+  BUSINESS
+  AGENCY
+}
+
 enum PersonalizationMode {
   MINIMAL
   LIGHT
@@ -814,6 +827,9 @@ model OfferReadinessReview {
 
 model Client {
   id                           String             @id @default(cuid())
+  // Step 132 Phase A: transitional owner typing while tenancy split is backfilled.
+  // Nullable for compatibility until Phase B classification is complete.
+  tenantAccountType            TenantAccountType?
   legalName                    String
   displayName                  String
   status                       ClientStatus
@@ -1021,7 +1037,11 @@ model SendingIdentityDnsProvisioningSession {
 
 model Campaign {
   id                         String                    @id @default(cuid())
-  clientId                   String
+  // Step 132 Phase A: client linkage becomes nullable to support BUSINESS campaigns.
+  // Phase B backfill/classification will populate `campaignType` and normalize linkage.
+  clientId                   String?
+  // Step 132 Phase A: nullable for additive rollout; Phase B fills legacy rows.
+  campaignType               CampaignType?
   clientProfileId            String
   playbookVersionId          String
   offerProfileId             String
@@ -1054,7 +1074,7 @@ model Campaign {
   createdAt                  DateTime                 @default(now())
   updatedAt                  DateTime                 @updatedAt
 
-  client                     Client                   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  client                     Client?                  @relation(fields: [clientId], references: [id], onDelete: Cascade)
   clientProfile              ClientProfile            @relation(fields: [clientProfileId], references: [id], onDelete: Restrict)
   playbookVersion            PlaybookVersion          @relation(fields: [playbookVersionId], references: [id], onDelete: Restrict)
   offerProfile               OfferProfile             @relation(fields: [offerProfileId], references: [id], onDelete: Restrict)
