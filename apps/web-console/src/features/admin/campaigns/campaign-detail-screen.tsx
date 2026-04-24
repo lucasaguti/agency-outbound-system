@@ -69,6 +69,8 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
   const [compositionRuns, setCompositionRuns] = useState<CompositionRunRecord[]>([]);
 
   const [campaignName, setCampaignName] = useState("");
+  const [campaignType, setCampaignType] = useState<"BUSINESS" | "AGENCY">("AGENCY");
+  const [clientBindingInput, setClientBindingInput] = useState("");
   const [icpSummary, setIcpSummary] = useState("");
   const [handoffType, setHandoffType] = useState("");
   const [launchHypothesis, setLaunchHypothesis] = useState("");
@@ -110,6 +112,8 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
       setCompositionRuns(asArray(runs));
       setEconomicsSnapshots(economics);
       setCampaignName(asString(detail.campaignName, ""));
+      setCampaignType((asString(detail.campaignType, "AGENCY") as "BUSINESS" | "AGENCY") ?? "AGENCY");
+      setClientBindingInput(asString(detail.clientId, ""));
       setIcpSummary(asString(detail.icpSummary, ""));
       setHandoffType(asString(detail.handoffType, ""));
       setLaunchHypothesis(asString(detail.launchHypothesis, ""));
@@ -254,6 +258,8 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
       () =>
         campaignsApi.update(campaignId, {
           campaignName,
+          campaignType,
+          clientId: campaignType === "AGENCY" ? clientBindingInput || null : null,
           icpSummary,
           handoffType,
           launchHypothesis: launchHypothesis || undefined,
@@ -356,6 +362,8 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
           <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 6 }}>
             <h2 style={{ marginTop: 0 }}>Status and evidence</h2>
             <div>Campaign status: {asString(campaign.status)}</div>
+            <div>Campaign type: {asString(campaign.campaignType, "n/a")}</div>
+            <div>Client scope: {asString(campaign.clientId, "none")}</div>
             <div>Freeze until: {asString(campaign.freezeUntilAt, "n/a")}</div>
             <div>Launch date: {asString(campaign.launchDate, "n/a")}</div>
             <div>Client profile id: {asString(campaign.clientProfileId)}</div>
@@ -438,6 +446,27 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
 
           <form onSubmit={onUpdateCampaign} style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
             <h2 style={{ marginTop: 0 }}>Edit campaign</h2>
+            <label>
+              Campaign type
+              <select value={campaignType} onChange={(e) => setCampaignType(e.target.value as "BUSINESS" | "AGENCY")}>
+                <option value="BUSINESS">BUSINESS</option>
+                <option value="AGENCY">AGENCY</option>
+              </select>
+            </label>
+            <label>
+              Client scope id (required for AGENCY)
+              <input
+                value={clientBindingInput}
+                onChange={(e) => setClientBindingInput(e.target.value)}
+                required={campaignType === "AGENCY"}
+                placeholder={campaignType === "BUSINESS" ? "Not required for BUSINESS campaign" : "Client id"}
+              />
+              {campaignType === "BUSINESS" ? (
+                <small style={{ display: "block", marginTop: 4 }}>
+                  BUSINESS campaign contracts are not client-bound.
+                </small>
+              ) : null}
+            </label>
             <label>
               Campaign name
               <input value={campaignName} onChange={(e) => setCampaignName(e.target.value)} required />

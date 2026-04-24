@@ -10,6 +10,9 @@ export type AuthSession = {
   role: OperatorRole | ClientRole;
   email: string;
   clientId?: string;
+  ownershipAccountType?: "BUSINESS" | "AGENCY";
+  rootTenantId?: string;
+  scopedClientId?: string;
   exp?: number;
 };
 
@@ -33,5 +36,8 @@ export type LoginResponse = {
     role: string;
     email: string;
     clientId?: string;
+    ownershipAccountType?: "BUSINESS" | "AGENCY";
+    rootTenantId?: string;
+    scopedClientId?: string;
   };
 };

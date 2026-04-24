@@ -10,6 +10,7 @@ import { createAdminReferenceApi } from "@/features/admin/reference/api/admin-re
 import { asArray, asString } from "@/features/admin/shared/value-utils";
 import { createCampaignsApi } from "@/features/campaigns/api/campaigns-api";
 import { useApi } from "@/providers/api-provider";
+import { useSession } from "@/providers/session-provider";
 
 const PERSONALIZATION_MODES = ["MINIMAL", "LIGHT", "DEEP"] as const;
 const CAMPAIGN_TYPES = ["BUSINESS", "AGENCY"] as const;
@@ -17,6 +18,7 @@ const CAMPAIGN_TYPES = ["BUSINESS", "AGENCY"] as const;
 export function CampaignCreateScreen() {
   const searchParams = useSearchParams();
   const api = useApi();
+  const { session } = useSession();
   const campaignsApi = useMemo(() => createCampaignsApi(api), [api]);
   const offersApi = useMemo(() => createOffersApi(api), [api]);
   const catalogApi = useMemo(() => createAdminCatalogApi(api), [api]);
@@ -52,6 +54,15 @@ export function CampaignCreateScreen() {
 
   const returnTo = searchParams.get("returnTo");
   const returnStage = searchParams.get("stage");
+  const ownershipAccountType = session?.ownershipAccountType;
+  const allowedCampaignTypes: Array<(typeof CAMPAIGN_TYPES)[number]> =
+    ownershipAccountType === "BUSINESS" ? ["BUSINESS"] : [...CAMPAIGN_TYPES];
+
+  useEffect(() => {
+    if (!allowedCampaignTypes.includes(campaignType)) {
+      setCampaignType(allowedCampaignTypes[0] ?? "BUSINESS");
+    }
+  }, [allowedCampaignTypes, campaignType]);
 
   const loadBase = useCallback(async () => {
     setLoading(true);
@@ -168,12 +179,17 @@ export function CampaignCreateScreen() {
           <label>
             Campaign type
             <select value={campaignType} onChange={(e) => setCampaignType(e.target.value as (typeof CAMPAIGN_TYPES)[number])} required>
-              {CAMPAIGN_TYPES.map((value) => (
+              {allowedCampaignTypes.map((value) => (
                 <option key={value} value={value}>
                   {value}
                 </option>
               ))}
             </select>
+            <small style={{ display: "block", marginTop: 4 }}>
+              {campaignType === "BUSINESS"
+                ? "Business campaign: self-prospecting workflow, client binding is optional in UI and omitted from create payload."
+                : "Agency campaign: client-facing workflow, client context is required."}
+            </small>
           </label>
           <label>
             Client
@@ -183,6 +199,11 @@ export function CampaignCreateScreen() {
                 <option key={asString(row.id, `client-${index}`)} value={asString(row.id, "")}>{asString(row.displayName)}</option>
               ))}
             </select>
+            {campaignType === "BUSINESS" ? (
+              <small style={{ display: "block", marginTop: 4 }}>
+                Business campaigns are not bound to a client in the campaign contract.
+              </small>
+            ) : null}
           </label>
           <label>
             Client profile

@@ -44,6 +44,12 @@ export function parseClaimsFromToken(token: string): AuthSession | null {
     sub,
     email,
     clientId: typeof payload.clientId === "string" ? payload.clientId : undefined,
+    ownershipAccountType:
+      payload.ownershipAccountType === "BUSINESS" || payload.ownershipAccountType === "AGENCY"
+        ? payload.ownershipAccountType
+        : undefined,
+    rootTenantId: typeof payload.rootTenantId === "string" ? payload.rootTenantId : undefined,
+    scopedClientId: typeof payload.scopedClientId === "string" ? payload.scopedClientId : undefined,
     exp: typeof payload.exp === "number" ? payload.exp : undefined
   };
 }
