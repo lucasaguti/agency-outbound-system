@@ -19,6 +19,13 @@ function ensureContains(file, needle, label) {
   }
 }
 
+function ensureContainsAny(file, needles, label) {
+  const text = read(file);
+  if (!needles.some((needle) => text.includes(needle))) {
+    throw new Error(`Expected ${label} in ${file}`);
+  }
+}
+
 function main() {
   const policyFile = "services/api/src/modules/campaigns/campaign-tenancy-policy.ts";
   const campaignsService = "services/api/src/modules/campaigns/campaigns.service.ts";
@@ -46,7 +53,11 @@ function main() {
   ensureContains(campaignsService, "agency_campaign_client_scope_mismatch", "agency scope mismatch code");
 
   // DTO readiness for explicit campaign type contract.
-  ensureContains(createDto, "campaignType?: CampaignType", "create DTO campaignType field");
+  ensureContainsAny(
+    createDto,
+    ["campaignType?: CampaignType", "campaignType!: CampaignType"],
+    "create DTO campaignType field"
+  );
   ensureContains(updateDto, "campaignType?: CampaignType", "update DTO campaignType field");
 
   // Script wiring.

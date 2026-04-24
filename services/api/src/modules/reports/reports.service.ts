@@ -772,8 +772,9 @@ export class ReportsService {
     return text;
   }
 
-  private assertClientReadable(clientId: string, context: TenantRequestContext) {
-    if (context.principalType === "client" && context.clientId && context.clientId !== clientId) {
+  private assertClientReadable(clientId: string | null, context: TenantRequestContext) {
+    const effectiveClientId = context.scopedClientId ?? context.clientId ?? context.tenantId;
+    if (context.principalType === "client" && effectiveClientId && clientId && effectiveClientId !== clientId) {
       throw new ForbiddenException("Cross-tenant access is forbidden");
     }
   }

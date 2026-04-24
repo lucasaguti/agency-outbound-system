@@ -43,7 +43,7 @@ export class CandidateOutboundHandoffService {
 
     const handoff = await prisma.handoff.create({
       data: {
-        clientId: campaign.clientId,
+        clientId: campaign.clientId ?? contact.clientId,
         campaignId: campaign.id,
         accountId: contact.accountId,
         contactId: contact.id,

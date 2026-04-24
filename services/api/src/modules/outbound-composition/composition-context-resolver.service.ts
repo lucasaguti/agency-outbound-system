@@ -38,7 +38,7 @@ export class CompositionContextResolverService {
     const [contactHypotheses, accountHypotheses, evidenceRefs, priorMessages, thread] = await Promise.all([
       prisma.contactHypothesis.findMany({
         where: {
-          clientId: enrollment.campaign.clientId,
+          ...(enrollment.campaign.clientId ? { clientId: enrollment.campaign.clientId } : {}),
           canonicalContactId: enrollment.contact.id
         },
         orderBy: [{ updatedAt: "desc" }],
@@ -52,7 +52,7 @@ export class CompositionContextResolverService {
       account
         ? prisma.accountHypothesis.findMany({
             where: {
-              clientId: enrollment.campaign.clientId,
+              ...(enrollment.campaign.clientId ? { clientId: enrollment.campaign.clientId } : {}),
               canonicalAccountId: account.id
             },
             orderBy: [{ updatedAt: "desc" }],
@@ -65,7 +65,7 @@ export class CompositionContextResolverService {
         : Promise.resolve([]),
       prisma.researchEvidence.findMany({
         where: {
-          clientId: enrollment.campaign.clientId,
+          ...(enrollment.campaign.clientId ? { clientId: enrollment.campaign.clientId } : {}),
           campaignId: enrollment.campaignId
         },
         orderBy: [{ createdAt: "desc" }],

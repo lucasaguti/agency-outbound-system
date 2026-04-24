@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
-import { LeadPoolWarningStatus, SequenceEnrollmentStatus, ThreadStatus, prisma } from "@repo/db";
+import { LeadPoolWarningStatus, SequenceEnrollmentStatus, SuppressionScope, ThreadStatus, prisma } from "@repo/db";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { moduleScope } from "../../common/utils/module-scope.util";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
@@ -105,7 +105,7 @@ export class LeadPoolService {
 
     const totalContactsInClient = await prisma.contact.count({
       where: {
-        clientId: campaign.clientId
+        ...(campaign.clientId ? { clientId: campaign.clientId } : {})
       }
     });
 
@@ -114,9 +114,9 @@ export class LeadPoolService {
         activeFlag: true,
         reason: "COOLDOWN",
         OR: [
-          { scope: "GLOBAL" },
-          { scope: "CLIENT", clientId: campaign.clientId },
-          { scope: "CAMPAIGN", campaignId: campaign.id }
+          { scope: SuppressionScope.GLOBAL },
+          ...(campaign.clientId ? [{ scope: SuppressionScope.CLIENT, clientId: campaign.clientId }] : []),
+          { scope: SuppressionScope.CAMPAIGN, campaignId: campaign.id }
         ]
       }
     });

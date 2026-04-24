@@ -294,7 +294,7 @@ export class CampaignSandboxService {
       const canonicalRows = await prisma.contact.findMany({
         where: {
           id: { in: materialization.canonicalContactIds },
-          clientId: session.campaign.clientId
+          ...(session.campaign.clientId ? { clientId: session.campaign.clientId } : {})
         },
         select: {
           id: true,
@@ -641,7 +641,7 @@ export class CampaignSandboxService {
     if (mode === "REAL_SAMPLE" || mode === "MIXED") {
       const sampled = await prisma.contact.findMany({
         where: {
-          clientId: session.campaign.clientId
+          ...(session.campaign.clientId ? { clientId: session.campaign.clientId } : {})
         },
         select: {
           id: true,
@@ -688,10 +688,10 @@ export class CampaignSandboxService {
 
     if (mode === "MANUAL_SELECTION" || mode === "MIXED") {
       const rows = requestedManualIds.length
-        ? await prisma.contact.findMany({
+          ? await prisma.contact.findMany({
             where: {
               id: { in: requestedManualIds },
-              clientId: session.campaign.clientId
+              ...(session.campaign.clientId ? { clientId: session.campaign.clientId } : {})
             },
             select: {
               id: true,
@@ -1029,10 +1029,13 @@ export class CampaignSandboxService {
     };
   }
 
-  private assertClientReadable(clientId: string, context: TenantRequestContext) {
+  private assertClientReadable(clientId: string | null, context: TenantRequestContext) {
     if (context.principalType === "client") {
-      const effectiveClientId = context.clientId ?? context.tenantId;
-      if (!effectiveClientId || effectiveClientId !== clientId) {
+      const effectiveClientId = context.scopedClientId ?? context.clientId ?? context.tenantId;
+      if (!effectiveClientId) {
+        throw new ForbiddenException("Cross-tenant access is forbidden");
+      }
+      if (clientId && effectiveClientId !== clientId) {
         throw new ForbiddenException("Cross-tenant access is forbidden");
       }
     }

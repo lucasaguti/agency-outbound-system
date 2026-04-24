@@ -499,10 +499,13 @@ export class OutboundCompositionService {
     this.assertClientReadable(campaign.clientId, context);
   }
 
-  private assertClientReadable(clientId: string, context: TenantRequestContext) {
+  private assertClientReadable(clientId: string | null, context: TenantRequestContext) {
     if (context.principalType === "client") {
-      const effectiveClientId = context.clientId ?? context.tenantId;
-      if (!effectiveClientId || effectiveClientId !== clientId) {
+      const effectiveClientId = context.scopedClientId ?? context.clientId ?? context.tenantId;
+      if (!effectiveClientId) {
+        throw new ForbiddenException("Cross-tenant access is forbidden");
+      }
+      if (clientId && effectiveClientId !== clientId) {
         throw new ForbiddenException("Cross-tenant access is forbidden");
       }
     }

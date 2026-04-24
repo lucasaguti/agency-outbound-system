@@ -258,7 +258,7 @@ export class SuppressionsService {
       if (!campaign) {
         throw new NotFoundException("Campaign not found");
       }
-      clientId = clientId ?? campaign.clientId;
+      clientId = clientId ?? campaign.clientId ?? undefined;
     }
 
     if (contactId) {

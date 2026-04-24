@@ -113,7 +113,7 @@ export class LeadMaterializationService {
 
     const canonicalRows = await prisma.contact.findMany({
       where: {
-        clientId: campaign.clientId,
+        ...(campaign.clientId ? { clientId: campaign.clientId } : {}),
         sendableStatus: "SENDABLE",
         confidenceScore: {
           gte: policySnapshot.minConfidenceScore
@@ -188,7 +188,7 @@ export class LeadMaterializationService {
     const hypothesisRows = await prisma.contactHypothesis.findMany({
       where: {
         campaignId: campaign.id,
-        clientId: campaign.clientId,
+        ...(campaign.clientId ? { clientId: campaign.clientId } : {}),
         canonicalContactId: null,
         email: { not: null }
       },

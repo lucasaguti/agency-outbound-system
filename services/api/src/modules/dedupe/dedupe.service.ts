@@ -30,7 +30,7 @@ export class DedupeService {
       };
     }
 
-    if (campaign.clientId !== contact.clientId) {
+    if (campaign.clientId && campaign.clientId !== contact.clientId) {
       reasons.add("cross_client_contact_campaign");
     }
 
@@ -41,7 +41,7 @@ export class DedupeService {
     const suppressions = await this.suppressionsService.findApplicableSuppressions({
       contactId,
       campaignId,
-      clientId: campaign.clientId,
+      clientId: campaign.clientId ?? contact.clientId,
       email: contact.email
     });
 
@@ -58,7 +58,7 @@ export class DedupeService {
 
     const hasActiveThread = await prisma.thread.count({
       where: {
-        clientId: campaign.clientId,
+        ...(campaign.clientId ? { clientId: campaign.clientId } : {}),
         contactId,
         threadStatus: {
           in: [
@@ -80,7 +80,7 @@ export class DedupeService {
       where: {
         contactId,
         campaign: {
-          clientId: campaign.clientId
+          ...(campaign.clientId ? { clientId: campaign.clientId } : {})
         },
         status: {
           in: [SequenceEnrollmentStatus.QUEUED, SequenceEnrollmentStatus.ACTIVE, SequenceEnrollmentStatus.PAUSED]
@@ -94,7 +94,7 @@ export class DedupeService {
 
     const openHandoff = await prisma.handoff.count({
       where: {
-        clientId: campaign.clientId,
+        ...(campaign.clientId ? { clientId: campaign.clientId } : {}),
         contactId,
         status: {
           in: [HandoffStatus.PROPOSED, HandoffStatus.SCHEDULED]
