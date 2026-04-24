@@ -15,7 +15,12 @@ import {
 } from "@/features/admin/sandbox/api/campaign-sandbox-api";
 import { createSequencePresetsApi } from "@/features/admin/sequence-presets/api/sequence-presets-api";
 import { createTemplatesApi } from "@/features/admin/templates/api/templates-api";
-import { createCampaignsApi } from "@/features/campaigns/api/campaigns-api";
+import {
+  createCampaignsApi,
+  type CampaignLaunchCheckEvaluation,
+  type CampaignLaunchCheckGroup,
+  type CampaignLaunchChecksRecord
+} from "@/features/campaigns/api/campaigns-api";
 import { useApi } from "@/providers/api-provider";
 
 const STAGES = [
@@ -115,7 +120,7 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
   const templatesApi = useMemo(() => createTemplatesApi(api), [api]);
 
   const [campaign, setCampaign] = useState<Record<string, unknown> | null>(null);
-  const [launchChecks, setLaunchChecks] = useState<Record<string, unknown> | null>(null);
+  const [launchChecks, setLaunchChecks] = useState<CampaignLaunchChecksRecord | null>(null);
   const [materializationSummary, setMaterializationSummary] = useState<Record<string, unknown> | null>(null);
   const [playbook, setPlaybook] = useState<Record<string, unknown> | null>(null);
   const [playbookVersion, setPlaybookVersion] = useState<Record<string, unknown> | null>(null);
@@ -497,19 +502,96 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
             : sequencePresetStatus.length > 0
               ? `Missing approved sequence preset. Current preset status is ${sequencePresetStatus}; approve or replace it for launch readiness.`
               : "Missing approved sequence preset. Select or create an approved sequence preset aligned to this playbook.";
-  const checks = asArray(launchChecks?.checks);
+  const checks = asArray(launchChecks?.checks) as CampaignLaunchCheckEvaluation[];
+  const requiredGroups = asArray(launchChecks?.requiredGroups) as CampaignLaunchCheckGroup[];
+  const optionalGroups = asArray(launchChecks?.optionalGroups) as CampaignLaunchCheckGroup[];
+
+  const fallbackRequiredChecks = checks.filter((check) => check.tier === "REQUIRED");
+  const fallbackOptionalChecks = checks.filter((check) => check.tier === "OPTIONAL");
+
+  const requiredGroupsPrimary =
+    requiredGroups.length > 0
+      ? requiredGroups
+      : fallbackRequiredChecks.length > 0
+        ? [
+            {
+              category: "launch_authority_readiness",
+              tier: "REQUIRED",
+              total: fallbackRequiredChecks.length,
+              passed: fallbackRequiredChecks.filter((check) => check.passed).length,
+              failed: fallbackRequiredChecks.filter((check) => !check.passed).length,
+              checks: fallbackRequiredChecks
+            }
+          ]
+        : [];
+
+  const optionalGroupsPrimary =
+    optionalGroups.length > 0
+      ? optionalGroups
+      : fallbackOptionalChecks.length > 0
+        ? [
+            {
+              category: "optimization_signals",
+              tier: "OPTIONAL",
+              total: fallbackOptionalChecks.length,
+              passed: fallbackOptionalChecks.filter((check) => check.passed).length,
+              failed: fallbackOptionalChecks.filter((check) => !check.passed).length,
+              checks: fallbackOptionalChecks
+            }
+          ]
+        : [];
+
+  const requiredCategoryOrder = ["lead_readiness", "message_readiness", "delivery_readiness", "launch_authority_readiness"];
+  const optionalCategoryOrder = [
+    "strategy_governance",
+    "copy_governance",
+    "playbook_governance",
+    "preset_governance",
+    "offer_governance",
+    "optimization_signals"
+  ];
+
+  const sortedRequiredGroups = [...requiredGroupsPrimary].sort(
+    (a, b) => requiredCategoryOrder.indexOf(a.category) - requiredCategoryOrder.indexOf(b.category)
+  );
+  const sortedOptionalGroups = [...optionalGroupsPrimary].sort(
+    (a, b) => optionalCategoryOrder.indexOf(a.category) - optionalCategoryOrder.indexOf(b.category)
+  );
+
+  const failedRequiredChecks = sortedRequiredGroups.flatMap((group) => group.checks.filter((check) => !check.passed));
+  const failedPromotedRequiredChecks = failedRequiredChecks.filter((check) => Boolean(check.promotedFromOptional));
+
   const checkByKey = new Map(
     checks.map((entry) => {
       const row = entry as Record<string, unknown>;
       return [asString(row.key, ""), row] as const;
     })
   );
-  const leadSourceCheck = checkByKey.get("contacts_available_via_allowed_source") ?? null;
-  const provenanceCheck = checkByKey.get("lead_provenance_complete") ?? null;
-  const sendabilityCheck = checkByKey.get("lead_sendability_threshold_met") ?? null;
-  const qualityCheck = checkByKey.get("lead_quality_threshold_met") ?? null;
-  const suppressionCheck = checkByKey.get("lead_suppression_duplicate_checks_passed") ?? null;
-  const materializationCompleteCheck = checkByKey.get("lead_materialization_complete") ?? null;
+  const leadReadinessGroup = sortedRequiredGroups.find((group) => group.category === "lead_readiness") ?? null;
+  const leadSourceCheck =
+    leadReadinessGroup?.checks.find((check) => check.key === "contacts_available_via_allowed_source") ??
+    (checkByKey.get("contacts_available_via_allowed_source") as CampaignLaunchCheckEvaluation | undefined) ??
+    null;
+  const provenanceCheck =
+    leadReadinessGroup?.checks.find((check) => check.key === "lead_provenance_complete") ??
+    (checkByKey.get("lead_provenance_complete") as CampaignLaunchCheckEvaluation | undefined) ??
+    null;
+  const sendabilityCheck =
+    leadReadinessGroup?.checks.find((check) => check.key === "lead_sendability_threshold_met") ??
+    (checkByKey.get("lead_sendability_threshold_met") as CampaignLaunchCheckEvaluation | undefined) ??
+    null;
+  const qualityCheck =
+    leadReadinessGroup?.checks.find((check) => check.key === "lead_quality_threshold_met") ??
+    (checkByKey.get("lead_quality_threshold_met") as CampaignLaunchCheckEvaluation | undefined) ??
+    null;
+  const suppressionCheck =
+    leadReadinessGroup?.checks.find((check) => check.key === "lead_suppression_duplicate_checks_passed") ??
+    (checkByKey.get("lead_suppression_duplicate_checks_passed") as CampaignLaunchCheckEvaluation | undefined) ??
+    null;
+  const materializationCompleteCheck =
+    leadReadinessGroup?.checks.find((check) => check.key === "lead_materialization_complete") ??
+    (checkByKey.get("lead_materialization_complete") as CampaignLaunchCheckEvaluation | undefined) ??
+    null;
   const latestMaterializationRun = ((materializationSummary?.latestRun ?? null) as Record<string, unknown> | null) ?? null;
   const materializationReasonCodes = asArray(latestMaterializationRun?.reasonCodes)
     .map((value) => asString(value, ""))
@@ -522,7 +604,7 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
   const leadSourceReadinessMessage = !leadSourceCheck
     ? "Lead source readiness has not been evaluated in this workspace session. Run launch checks or materialize leads now."
     : asString(leadSourceCheck.details, "Lead source readiness evaluated.");
-  const failedChecks = checks.filter((check) => !Boolean((check as Record<string, unknown>).passed));
+  const failedChecks = failedRequiredChecks;
   const launchChecksAvailable = Boolean(launchChecks);
   const lifecycleBlockers: string[] = [];
   if (status === "DRAFT") {
@@ -532,7 +614,12 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
     lifecycleBlockers.push("No launch-check run captured in this workspace session.");
   }
   if (failedChecks.length > 0) {
-    lifecycleBlockers.push(`Launch checks report ${failedChecks.length} failing key(s). Resolve blockers, then rerun checks.`);
+    lifecycleBlockers.push(`Required readiness has ${failedChecks.length} failing check(s). Resolve blockers, then rerun checks.`);
+  }
+  if (failedPromotedRequiredChecks.length > 0) {
+    lifecycleBlockers.push(
+      `Policy-promoted optional checks are failing: ${failedPromotedRequiredChecks.map((check) => check.key).join(", ")}.`
+    );
   }
   if (!copyReviewLaunchReady) {
     lifecycleBlockers.push("Copy review gate is unresolved. Latest review must be PASS or WARNING.");
@@ -544,7 +631,7 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
       : !launchChecksAvailable
         ? "Run launch checks"
         : failedChecks.length > 0
-          ? "Resolve failed checks and rerun launch checks"
+          ? "Resolve required blockers and rerun launch checks"
           : status === "AWAITING_LAUNCH_CHECKS"
             ? "Approve campaign"
             : status === "APPROVED"
@@ -962,18 +1049,95 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
           {launchChecks ? (
             <>
               <ul style={{ margin: 0, paddingLeft: 18 }}>
-                <li>passed: {String(Boolean(launchChecks.passed))}</li>
+                <li>required passed: {String(Boolean(launchChecks.requiredPassed ?? launchChecks.passed))}</li>
+                <li>overall passed: {String(Boolean(launchChecks.passed))}</li>
                 <li>campaignId: {asString(launchChecks.campaignId, campaignId)}</li>
+                <li>required group count: {sortedRequiredGroups.length}</li>
+                <li>optional group count: {sortedOptionalGroups.length}</li>
                 <li>check count: {checks.length}</li>
               </ul>
-              <ul style={{ marginTop: 8, marginBottom: 0, paddingLeft: 18 }}>
-                {checks.map((check, index) => (
-                  <li key={`${asString((check as Record<string, unknown>).key, "check")}-${index}`}>
-                    key:{asString((check as Record<string, unknown>).key, "unknown")} · passed:
-                    {String(Boolean((check as Record<string, unknown>).passed))} · {asString((check as Record<string, unknown>).details, "no details")}
-                  </li>
-                ))}
-              </ul>
+
+              <section style={{ marginTop: 8 }}>
+                <h4 style={{ marginTop: 0, marginBottom: 8 }}>Required readiness groups</h4>
+                <div style={{ display: "grid", gap: 8 }}>
+                  {sortedRequiredGroups.map((group, index) => {
+                    const groupPassed = group.failed === 0;
+                    return (
+                      <article
+                        key={`${group.category}-${index}`}
+                        style={{
+                          border: `1px solid ${groupPassed ? "#86efac" : "#fca5a5"}`,
+                          background: groupPassed ? "#f0fdf4" : "#fef2f2",
+                          borderRadius: 8,
+                          padding: 10
+                        }}
+                      >
+                        <strong>{group.category}</strong> · {groupPassed ? "pass" : "blocker"}
+                        <div style={{ marginTop: 4 }}>
+                          {group.failed > 0 ? `${group.failed} failing required check(s)` : "All required checks passing"}
+                        </div>
+                        <details style={{ marginTop: 8 }}>
+                          <summary>Evidence</summary>
+                          <ul style={{ marginBottom: 0 }}>
+                            {group.checks.map((check, checkIndex) => (
+                              <li key={`${check.key}-${checkIndex}`}>
+                                {check.key} · passed:{String(Boolean(check.passed))}
+                                {check.promotedFromOptional ? " · promoted from optional" : ""} · {asString(check.details, "no details")}
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <section style={{ marginTop: 10 }}>
+                <h4 style={{ marginTop: 0, marginBottom: 8 }}>Optional readiness groups</h4>
+                <div style={{ display: "grid", gap: 8 }}>
+                  {sortedOptionalGroups.map((group, index) => {
+                    const groupPassed = group.failed === 0;
+                    return (
+                      <article
+                        key={`${group.category}-${index}`}
+                        style={{
+                          border: `1px solid ${groupPassed ? "#bfdbfe" : "#fde68a"}`,
+                          background: groupPassed ? "#eff6ff" : "#fffbeb",
+                          borderRadius: 8,
+                          padding: 10
+                        }}
+                      >
+                        <strong>{group.category}</strong> · {groupPassed ? "healthy" : "advisory gaps"}
+                        <div style={{ marginTop: 4 }}>
+                          {group.failed > 0 ? `${group.failed} optional check(s) not passing` : "All optional checks passing"}
+                        </div>
+                        <details style={{ marginTop: 8 }}>
+                          <summary>Evidence</summary>
+                          <ul style={{ marginBottom: 0 }}>
+                            {group.checks.map((check, checkIndex) => (
+                              <li key={`${check.key}-${checkIndex}`}>
+                                {check.key} · passed:{String(Boolean(check.passed))} · {asString(check.details, "no details")}
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <details style={{ marginTop: 10 }}>
+                <summary>Legacy flat checks (compatibility view)</summary>
+                <ul style={{ marginTop: 8, marginBottom: 0, paddingLeft: 18 }}>
+                  {checks.map((check, index) => (
+                    <li key={`${asString(check.key, "check")}-${index}`}>
+                      key:{asString(check.key, "unknown")} · passed:{String(Boolean(check.passed))} · {asString(check.details, "no details")}
+                    </li>
+                  ))}
+                </ul>
+              </details>
             </>
           ) : null}
         </section>

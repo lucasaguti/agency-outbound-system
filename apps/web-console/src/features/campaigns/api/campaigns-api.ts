@@ -5,6 +5,75 @@ export type CampaignCheckRecord = Record<string, unknown>;
 export type CopyReviewRecord = Record<string, unknown>;
 export type CampaignMaterializationSummaryRecord = Record<string, unknown>;
 
+export type LaunchCheckTier = "REQUIRED" | "OPTIONAL";
+
+export type LaunchCheckCategory =
+  | "lead_readiness"
+  | "message_readiness"
+  | "delivery_readiness"
+  | "launch_authority_readiness"
+  | "strategy_governance"
+  | "copy_governance"
+  | "playbook_governance"
+  | "preset_governance"
+  | "offer_governance"
+  | "optimization_signals";
+
+export type CampaignLaunchCheckEvaluation = {
+  key: string;
+  label?: string;
+  tier?: LaunchCheckTier;
+  category?: LaunchCheckCategory;
+  passed: boolean;
+  details?: string;
+  message?: string;
+  reasonCodes?: string[];
+  promotedFromOptional?: boolean;
+};
+
+export type CampaignLaunchCheckGroup = {
+  category: LaunchCheckCategory;
+  tier: LaunchCheckTier;
+  total: number;
+  passed: number;
+  failed: number;
+  checks: CampaignLaunchCheckEvaluation[];
+};
+
+export type CampaignLaunchPolicyContract = {
+  id: string;
+  promotedOptionalCategories: LaunchCheckCategory[];
+  promotedOptionalCheckKeys: string[];
+  requiredCategories: LaunchCheckCategory[];
+  optionalCategories: LaunchCheckCategory[];
+  metadata?: Record<string, unknown>;
+};
+
+export type CampaignLaunchChecksRecord = CampaignCheckRecord & {
+  campaignId: string;
+  passed: boolean;
+  requiredPassed?: boolean;
+  checks: CampaignLaunchCheckEvaluation[];
+  requiredGroups?: CampaignLaunchCheckGroup[];
+  optionalGroups?: CampaignLaunchCheckGroup[];
+  optionalSummary?: {
+    totalGroups: number;
+    passedGroups: number;
+    failedGroups: number;
+    totalChecks: number;
+    passedChecks: number;
+    failedChecks: number;
+  };
+  policyContract?: CampaignLaunchPolicyContract;
+  taxonomy?: {
+    version?: string;
+    requiredPassed?: boolean;
+    optionalPassed?: boolean;
+    groups?: CampaignLaunchCheckGroup[];
+    checks?: CampaignLaunchCheckEvaluation[];
+  };
+};
+
 type CopyReviewStatus = "PASS" | "WARNING" | "FAIL";
 
 type CopyReviewMutationInput = {
@@ -65,7 +134,7 @@ export function createCampaignsApi(request: ApiRequest) {
       return request<CampaignRecord>(`/campaigns/${campaignId}/awaiting-launch-checks`, { method: "POST" });
     },
     runLaunchChecks(campaignId: string) {
-      return request<CampaignCheckRecord>(`/campaigns/${campaignId}/launch-checks`, { method: "POST" });
+      return request<CampaignLaunchChecksRecord>(`/campaigns/${campaignId}/launch-checks`, { method: "POST" });
     },
     materializeLeadsNow(campaignId: string) {
       return request<CampaignMaterializationSummaryRecord>(`/campaigns/${campaignId}/materialize-leads`, {
