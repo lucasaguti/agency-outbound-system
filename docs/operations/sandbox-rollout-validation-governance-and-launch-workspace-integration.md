@@ -89,6 +89,16 @@ Recommended order:
 - Approve/activate decisions remain gated by real campaign launch checks in campaign lifecycle APIs.
 - Sandbox signoff can inform operator confidence but cannot promote lifecycle state on its own.
 
+### Required vs optional grouped readiness interpretation
+
+When launch-check outputs are reviewed from sandbox-adjacent workflows or linked launch surfaces:
+
+- Treat **required groups** as blocker authority for launch lifecycle transitions.
+- Treat **optional groups** as advisory governance/optimization signals unless promoted by policy.
+- Treat **promoted optional checks** as required-equivalent blockers for the active policy contract.
+
+Sandbox review language should mirror this model and avoid flat-key-only framing.
+
 ```mermaid
 flowchart TD
   A[Campaign Detail or Launch Workspace] --> B[Create/Start Sandbox Session]
@@ -175,4 +185,12 @@ When live materialization is blocked or incomplete:
 3. Resolve provenance/sendability/quality/suppression blockers in source data.
 4. Re-run materialization/readiness checks.
 5. Proceed to approve/activate only after launch checks pass.
+
+## Dual-output compatibility during migration
+
+During rollout windows, launch-check payloads may include both grouped and flat outputs:
+
+- Grouped required/optional sections are the primary interpretation path.
+- Flat check arrays remain compatibility-only for transitional consumers.
+- Sandbox messaging must continue to emphasize no-dispatch advisory rehearsal while deferring launch authority to required/promoted-required lifecycle evaluation.
 

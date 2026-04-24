@@ -1,24 +1,29 @@
 # Campaign Launch Checklist (Pilot)
 
 ## Purpose
-Run deterministic launch checks before enabling sends.
+Run deterministic launch checks before enabling sends, using required vs optional grouped readiness and campaign-policy promotion semantics.
 
 ## Step 117 workspace governance
 - Primary orchestration guidance: [Campaign Launch Workspace Rollout and Governance (Step 117)](./campaign-launch-workspace-rollout-and-governance.md)
 - Use this checklist as concise launch preflight tracking; use the Step 117 guide for stage-model workflow, branch/return authoring rules, and command-center governance.
 
 ## Launch Preconditions
-- [ ] Client profile readiness is complete.
-- [ ] Offer profile/readiness is complete.
-- [ ] Sending identity readiness is complete.
-- [ ] Contacts imported and qualified.
-- [ ] Sequence preset/template dependencies are present.
+- [ ] Required categories are reviewed: `lead_readiness`, `message_readiness`, `delivery_readiness`, `launch_authority_readiness`.
+- [ ] Optional categories are reviewed: `strategy_governance`, `copy_governance`, `playbook_governance`, `preset_governance`, `offer_governance`, `optimization_signals`.
+- [ ] Policy contract and promotion behavior are understood for the campaign type/account context.
 
 ## Launch Validation
-- [ ] Campaign launch checks pass without override.
+- [ ] Required readiness groups pass for current policy contract.
+- [ ] Any promoted optional checks (policy-promoted to required) pass.
+- [ ] Optional readiness groups are reviewed for advisory quality signals.
 - [ ] Evaluation window and freeze-window constraints are valid.
 - [ ] Sequence enrollment succeeds for expected contacts.
 - [ ] Duplicate/suppressed contacts are blocked.
+
+## Compatibility and rollout interpretation
+- [ ] UI grouped readiness is treated as primary render path.
+- [ ] Legacy flat check list is used only as temporary compatibility/fallback.
+- [ ] Blocking decisions use required + promoted-required semantics, not optional-only failures.
 
 ## Exit Criteria
 - [ ] One seeded campaign can be launched and enrolled.

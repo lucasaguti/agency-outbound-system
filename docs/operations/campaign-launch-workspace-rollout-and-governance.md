@@ -59,6 +59,21 @@ The readiness command center is the launch-control UX surface, but backend APIs 
 
 The operator expectation is: use workspace guidance to move faster, then rely on launch-check outcomes for final readiness truth.
 
+## Required vs optional grouped readiness model (Steps 138-142)
+
+Launch readiness now uses grouped taxonomy output with policy-aware promotion behavior:
+
+- **Required groups (blocking):** `lead_readiness`, `message_readiness`, `delivery_readiness`, `launch_authority_readiness`
+- **Optional groups (advisory by default):** `strategy_governance`, `copy_governance`, `playbook_governance`, `preset_governance`, `offer_governance`, `optimization_signals`
+
+Campaign policy contracts can promote optional checks/categories into required evaluation for a given campaign context. In migrated UI surfaces:
+
+- required groups are the primary blocker view,
+- optional groups remain distinct advisory signals,
+- promoted optional checks are explicitly labeled as promoted-to-required when failing.
+
+Lifecycle approve/activate decisions are interpreted from required + promoted-required outcomes, not from optional-only failures.
+
 ## Recommended operator workflow
 
 1. **Strategy dependencies**
@@ -80,4 +95,14 @@ The operator expectation is: use workspace guidance to move faster, then rely on
 - Campaign detail remains available for adjacent controls and deeper timeline context.
 - Reusable asset governance and approval boundaries remain mandatory.
 - This step verifies wiring/documentation continuity across Steps 113-116 and codifies Step 117 governance.
+
+## Compatibility notes during migration window
+
+- API output may temporarily include both grouped taxonomy structures and legacy flat `checks` arrays.
+- Grouped required/optional sections are the primary interpretation path in campaign detail and launch workspace.
+- Flat check rendering remains compatibility-only and must not be treated as primary readiness semantics.
+- Operators should triage failures in this order:
+  1. failing required groups,
+  2. failing promoted optional checks (if policy promotes them),
+  3. optional advisory gaps.
 

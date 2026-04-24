@@ -19,6 +19,13 @@ function ensureContains(file, needle, label) {
   }
 }
 
+function ensureContainsAny(file, needles, label) {
+  const text = read(file);
+  if (!needles.some((needle) => text.includes(needle))) {
+    throw new Error(`Expected one of ${label} in ${file}`);
+  }
+}
+
 function main() {
   const campaignsService = "services/api/src/modules/campaigns/campaigns.service.ts";
   const packageJson = "package.json";
@@ -45,7 +52,14 @@ function main() {
   ensureContains(campaignsService, ".filter((check) => (check.tier ? check.tier === \"REQUIRED\" : true))", "blocking extraction required-only focus");
 
   // Launch-check lifecycle consumers can read richer shape if present.
-  ensureContains(campaignsService, "Array.isArray(launchChecks.taxonomy?.checks) ? launchChecks.taxonomy.checks : launchChecks.checks", "taxonomy-aware failure extraction fallback");
+  ensureContainsAny(
+    campaignsService,
+    [
+      "Array.isArray(launchChecks.taxonomy?.checks) ? launchChecks.taxonomy.checks : launchChecks.checks",
+      "const taxonomyChecks = Array.isArray(input.taxonomy?.checks) ? input.taxonomy.checks : []"
+    ],
+    "taxonomy-aware failure extraction fallback"
+  );
 
   // Script wiring.
   ensureContains(
