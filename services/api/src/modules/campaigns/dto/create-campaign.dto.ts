@@ -1,4 +1,4 @@
-import { CampaignStatus, PersonalizationMode, Prisma } from "@repo/db";
+import { CampaignStatus, CampaignType, PersonalizationMode, Prisma } from "@repo/db";
 import {
   IsArray,
   IsEnum,
@@ -19,6 +19,10 @@ export class CreateCampaignDto {
   @IsString()
   @IsNotEmpty()
   clientProfileId!: string;
+
+  @IsOptional()
+  @IsEnum(CampaignType)
+  campaignType?: CampaignType;
 
   @IsString()
   @IsNotEmpty()

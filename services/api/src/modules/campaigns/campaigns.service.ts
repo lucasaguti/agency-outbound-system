@@ -1,7 +1,8 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import {
   CampaignCompositionPolicy,
   CampaignStatus,
+  CampaignType,
   ContactSendableStatus,
   ClientStatus,
   CopyReviewStatus,
@@ -15,6 +16,7 @@ import {
   SendingIdentityStatus,
   SuppressionScope,
   SequencePresetStatus,
+  TenantAccountType,
   TemplateStatus,
   TemplateType,
   WarmupState,
@@ -26,6 +28,11 @@ import { moduleScope } from "../../common/utils/module-scope.util";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
 import { LeadMaterializationService } from "../lead-materialization/lead-materialization.service";
 import { evaluateLlmModePolicy } from "../llm-governance/llm-mode-policy";
+import {
+  assertAllowedCampaignOwnership,
+  assertCampaignClientBindingRules,
+  resolveCampaignTypeForPolicy
+} from "./campaign-tenancy-policy";
 import { CreateCampaignDto } from "./dto/create-campaign.dto";
 import { OverrideCampaignProtectedFieldsDto } from "./dto/override-campaign-protected-fields.dto";
 import { UpdateCampaignDto } from "./dto/update-campaign.dto";
@@ -105,7 +112,7 @@ export class CampaignsService {
   }
 
   async createCampaign(dto: CreateCampaignDto, context: TenantRequestContext) {
-    await this.assertDependencyGraph({
+    const dependency = await this.assertDependencyGraph({
       clientId: dto.clientId,
       clientProfileId: dto.clientProfileId,
       playbookVersionId: dto.playbookVersionId,
@@ -113,9 +120,29 @@ export class CampaignsService {
       sequencePresetId: dto.sequencePresetId
     });
 
+    const campaignType = resolveCampaignTypeForPolicy({
+      campaignType: dto.campaignType,
+      clientId: dto.clientId
+    });
+
+    assertAllowedCampaignOwnership({
+      ownerAccountType: dependency.ownerAccountType,
+      campaignType
+    });
+    assertCampaignClientBindingRules({
+      campaignType,
+      clientId: dto.clientId
+    });
+    this.assertCampaignClientScopeRules({
+      campaignType,
+      clientId: dto.clientId,
+      context
+    });
+
     const created = await prisma.campaign.create({
       data: {
         clientId: dto.clientId,
+        campaignType,
         clientProfileId: dto.clientProfileId,
         playbookVersionId: dto.playbookVersionId,
         offerProfileId: dto.offerProfileId,
@@ -151,11 +178,37 @@ export class CampaignsService {
   async updateCampaign(campaignId: string, dto: UpdateCampaignDto, context: TenantRequestContext) {
     const existing = await prisma.campaign.findUnique({
       where: { id: campaignId },
-      include: { evaluationWindow: true }
+      include: {
+        evaluationWindow: true,
+        client: {
+          select: {
+            tenantAccountType: true
+          }
+        }
+      }
     });
     if (!existing) {
       throw new NotFoundException("Campaign not found");
     }
+
+    const campaignType = resolveCampaignTypeForPolicy({
+      campaignType: dto.campaignType ?? existing.campaignType,
+      clientId: existing.clientId
+    });
+
+    assertAllowedCampaignOwnership({
+      ownerAccountType: existing.client?.tenantAccountType,
+      campaignType
+    });
+    assertCampaignClientBindingRules({
+      campaignType,
+      clientId: existing.clientId
+    });
+    this.assertCampaignClientScopeRules({
+      campaignType,
+      clientId: existing.clientId,
+      context
+    });
 
     const hasProtectedFieldMutations =
       dto.icpDefinition !== undefined ||
@@ -190,6 +243,7 @@ export class CampaignsService {
       where: { id: campaignId },
       data: {
         campaignName: dto.campaignName,
+        campaignType,
         status: dto.status,
         icpDefinition: this.toJsonInput(dto.icpDefinition),
         icpSummary: dto.icpSummary,
@@ -267,36 +321,40 @@ export class CampaignsService {
       }),
       prisma.playbookVersion.findUnique({ where: { id: campaign.playbookVersionId } }),
       prisma.sequencePreset.findUnique({ where: { id: campaign.sequencePresetId } }),
-      prisma.sendingIdentity.findFirst({
-        where: {
-          clientId: campaign.clientId,
-          status: {
-            in: [
-              SendingIdentityStatus.AUTHENTICATED,
-              SendingIdentityStatus.WARMING,
-              SendingIdentityStatus.ACTIVE
-            ]
-          },
-          spfStatus: true,
-          dkimStatus: true,
-          dmarcStatus: true,
-          warmupState: { in: [WarmupState.WARMING, WarmupState.WARMED] },
-          reputationStatus: { not: ReputationStatus.CRITICAL }
-        }
-      }),
-      prisma.contact.findMany({
-        where: {
-          clientId: campaign.clientId
-        },
-        select: {
-          id: true,
-          email: true,
-          sendableStatus: true,
-          confidenceScore: true,
-          sourceProvenance: true
-        },
-        orderBy: [{ updatedAt: "desc" }]
-      })
+      campaign.clientId
+        ? prisma.sendingIdentity.findFirst({
+            where: {
+              clientId: campaign.clientId,
+              status: {
+                in: [
+                  SendingIdentityStatus.AUTHENTICATED,
+                  SendingIdentityStatus.WARMING,
+                  SendingIdentityStatus.ACTIVE
+                ]
+              },
+              spfStatus: true,
+              dkimStatus: true,
+              dmarcStatus: true,
+              warmupState: { in: [WarmupState.WARMING, WarmupState.WARMED] },
+              reputationStatus: { not: ReputationStatus.CRITICAL }
+            }
+          })
+        : Promise.resolve(null),
+      campaign.clientId
+        ? prisma.contact.findMany({
+            where: {
+              clientId: campaign.clientId
+            },
+            select: {
+              id: true,
+              email: true,
+              sendableStatus: true,
+              confidenceScore: true,
+              sourceProvenance: true
+            },
+            orderBy: [{ updatedAt: "desc" }]
+          })
+        : Promise.resolve([])
     ]);
 
     const latestCopyReview = campaign.copyReviews[0];
@@ -947,7 +1005,7 @@ export class CampaignsService {
     playbookVersionId: string;
     offerProfileId: string;
     sequencePresetId: string;
-  }) {
+  }): Promise<{ ownerAccountType: TenantAccountType | null }> {
     const [client, clientProfile, offer, playbookVersion, sequencePreset] = await Promise.all([
       prisma.client.findUnique({ where: { id: input.clientId } }),
       prisma.clientProfile.findUnique({ where: { id: input.clientProfileId } }),
@@ -973,6 +1031,30 @@ export class CampaignsService {
     }
     if (!sequencePreset) {
       throw new BadRequestException("Campaign sequence preset dependency is invalid");
+    }
+
+    return {
+      ownerAccountType: client.tenantAccountType
+    };
+  }
+
+  private assertCampaignClientScopeRules(input: {
+    campaignType: CampaignType;
+    clientId?: string | null;
+    context: TenantRequestContext;
+  }) {
+    if (input.context.principalType !== "client") {
+      return;
+    }
+
+    const effectiveClientId = input.context.clientId ?? input.context.tenantId;
+
+    if (input.campaignType === CampaignType.BUSINESS) {
+      throw new ForbiddenException("business_campaign_not_in_client_scope");
+    }
+
+    if (!effectiveClientId || !input.clientId || effectiveClientId !== input.clientId) {
+      throw new ForbiddenException("agency_campaign_client_scope_mismatch");
     }
   }
 

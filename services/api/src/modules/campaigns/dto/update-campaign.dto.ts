@@ -1,4 +1,4 @@
-import { CampaignStatus, PersonalizationMode } from "@repo/db";
+import { CampaignStatus, CampaignType, PersonalizationMode } from "@repo/db";
 import {
   IsArray,
   IsEnum,
@@ -11,6 +11,10 @@ import {
 } from "class-validator";
 
 export class UpdateCampaignDto {
+  @IsOptional()
+  @IsEnum(CampaignType)
+  campaignType?: CampaignType;
+
   @IsOptional()
   @IsString()
   offerProfileId?: string;
