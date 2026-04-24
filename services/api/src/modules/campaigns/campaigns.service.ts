@@ -34,6 +34,10 @@ import {
   resolveCampaignTypeForPolicy
 } from "./campaign-tenancy-policy";
 import {
+  applyCampaignLaunchPolicyToChecks,
+  resolveCampaignLaunchPolicyContract
+} from "./campaign-launch-policy";
+import {
   buildLaunchCheckTaxonomyEnvelope,
   toLaunchCheckEvaluation
 } from "./launch-check-taxonomy";
@@ -317,6 +321,11 @@ export class CampaignsService {
     const campaign = await prisma.campaign.findUnique({
       where: { id: campaignId },
       include: {
+        client: {
+          select: {
+            tenantAccountType: true
+          }
+        },
         clientProfile: true,
         copyReviews: {
           orderBy: [{ createdAt: "desc" }],
@@ -703,6 +712,13 @@ export class CampaignsService {
       }
     ];
 
+    const policyResolution = resolveCampaignLaunchPolicyContract({
+      accountType: campaign.client?.tenantAccountType ?? null,
+      campaignType: campaign.campaignType,
+      clientId: campaign.clientId,
+      compositionPolicy: campaign.compositionPolicy
+    });
+
     const taxonomyChecks = checks.map((check) =>
       toLaunchCheckEvaluation({
         key: check.key,
@@ -711,13 +727,22 @@ export class CampaignsService {
         reasonCodes: check.reasonCodes
       })
     );
-    const taxonomy = buildLaunchCheckTaxonomyEnvelope(taxonomyChecks);
+    const policyChecks = applyCampaignLaunchPolicyToChecks(taxonomyChecks, policyResolution);
+    const taxonomy = buildLaunchCheckTaxonomyEnvelope(policyChecks);
 
     return {
       campaignId,
       passed: checks.every((check) => check.passed),
       checks,
-      taxonomy
+      taxonomy,
+      policyContract: {
+        id: policyResolution.contract.id,
+        promotedOptionalCategories: policyResolution.promotedOptionalCategories,
+        promotedOptionalCheckKeys: policyResolution.promotedOptionalCheckKeys,
+        requiredCategories: policyResolution.requiredCategories,
+        optionalCategories: policyResolution.optionalCategories,
+        metadata: policyResolution.contract.metadata
+      }
     };
   }
 
