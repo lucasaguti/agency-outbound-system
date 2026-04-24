@@ -33,6 +33,10 @@ import {
   assertCampaignClientBindingRules,
   resolveCampaignTypeForPolicy
 } from "./campaign-tenancy-policy";
+import {
+  buildLaunchCheckTaxonomyEnvelope,
+  toLaunchCheckEvaluation
+} from "./launch-check-taxonomy";
 import { CreateCampaignDto } from "./dto/create-campaign.dto";
 import { OverrideCampaignProtectedFieldsDto } from "./dto/override-campaign-protected-fields.dto";
 import { UpdateCampaignDto } from "./dto/update-campaign.dto";
@@ -699,10 +703,21 @@ export class CampaignsService {
       }
     ];
 
+    const taxonomyChecks = checks.map((check) =>
+      toLaunchCheckEvaluation({
+        key: check.key,
+        passed: check.passed,
+        details: check.details,
+        reasonCodes: check.reasonCodes
+      })
+    );
+    const taxonomy = buildLaunchCheckTaxonomyEnvelope(taxonomyChecks);
+
     return {
       campaignId,
       passed: checks.every((check) => check.passed),
-      checks
+      checks,
+      taxonomy
     };
   }
 
