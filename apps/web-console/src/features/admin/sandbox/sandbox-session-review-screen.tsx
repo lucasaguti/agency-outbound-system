@@ -84,6 +84,20 @@ export function SandboxSessionReviewScreen({ sessionId }: { sessionId: string })
     () => artifacts.find((row) => asString(row.artifactType, "") === "sandbox.launch-checks") ?? ({} as Record<string, unknown>),
     [artifacts]
   );
+  const leadMaterializationSummaryArtifact = useMemo(
+    () =>
+      artifacts.find((row) => asString(row.artifactType, "") === "sandbox.runtime.lead-materialization-summary") ??
+      ({} as Record<string, unknown>),
+    [artifacts]
+  );
+  const leadMaterializationTraceArtifact = useMemo(
+    () =>
+      artifacts.find((row) => asString(row.artifactType, "") === "sandbox.runtime.lead-materialization-trace") ??
+      ({} as Record<string, unknown>),
+    [artifacts]
+  );
+  const leadMaterializationSummary = asObject(asObject(leadMaterializationSummaryArtifact).payload);
+  const leadMaterializationTrace = asObject(asObject(leadMaterializationTraceArtifact).payload);
 
   async function onSubmitSignoff() {
     setSaving(true);
@@ -154,6 +168,34 @@ export function SandboxSessionReviewScreen({ sessionId }: { sessionId: string })
               })}
             </ul>
           ) : null}
+
+          <section style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10, marginTop: 10 }}>
+            <h3 style={{ marginTop: 0 }}>Lead set origin and materialization evidence</h3>
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              <li>materializationStatus: {asString(leadMaterializationSummary.materializationStatus, "PREEXISTING_ONLY")}</li>
+              <li>materializationRunId: {asString(leadMaterializationSummary.materializationRunId, "n/a")}</li>
+              <li>preparedLeadCount: {String(leadMaterializationSummary.preparedLeadCount ?? 0)}</li>
+              <li>
+                preexisting vs materialized-at-start: {String(asObject(leadMaterializationSummary.lineageCounts).PREEXISTING_CANONICAL ?? 0)} /
+                {String(asObject(leadMaterializationSummary.lineageCounts).MATERIALIZED_AT_START ?? 0)}
+              </li>
+              <li>
+                sourcePath summary: IMPORTED={String(asObject(leadMaterializationSummary.sourcePathCounts).IMPORTED ?? 0)}, DISCOVERY=
+                {String(asObject(leadMaterializationSummary.sourcePathCounts).DISCOVERY ?? 0)}, RESEARCH_MATERIALIZED_AT_START=
+                {String(asObject(leadMaterializationSummary.sourcePathCounts).RESEARCH_MATERIALIZED_AT_START ?? 0)}, SYNTHETIC_INPUT=
+                {String(asObject(leadMaterializationSummary.sourcePathCounts).SYNTHETIC_INPUT ?? 0)}
+              </li>
+              <li>provenance summary: {JSON.stringify(leadMaterializationSummary.provenanceSummary ?? null)}</li>
+              <li>quality/sendability summary: {JSON.stringify(leadMaterializationSummary.sendabilityQualitySummary ?? null)}</li>
+              <li>
+                reason codes / warnings: {asArray(leadMaterializationSummary.reasonCodes).map((code) => asString(code, "")).filter(Boolean).join(", ") || "none"}
+              </li>
+              <li>artifact links: summary=sandbox.runtime.lead-materialization-summary · trace=sandbox.runtime.lead-materialization-trace</li>
+            </ul>
+            <small style={{ display: "block", marginTop: 6 }}>
+              Trace entries: {asArray(leadMaterializationTrace.entries).length} · capturedAt: {asString(leadMaterializationTrace.capturedAt, "n/a")}
+            </small>
+          </section>
         </article>
       ) : null}
 

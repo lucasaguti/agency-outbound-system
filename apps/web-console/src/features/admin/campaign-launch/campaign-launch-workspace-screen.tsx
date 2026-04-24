@@ -116,6 +116,7 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
 
   const [campaign, setCampaign] = useState<Record<string, unknown> | null>(null);
   const [launchChecks, setLaunchChecks] = useState<Record<string, unknown> | null>(null);
+  const [materializationSummary, setMaterializationSummary] = useState<Record<string, unknown> | null>(null);
   const [playbook, setPlaybook] = useState<Record<string, unknown> | null>(null);
   const [playbookVersion, setPlaybookVersion] = useState<Record<string, unknown> | null>(null);
   const [offer, setOffer] = useState<Record<string, unknown> | null>(null);
@@ -143,6 +144,7 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
   const [sandboxStartReason, setSandboxStartReason] = useState("Pre-launch rehearsal run from launch workspace");
   const [loading, setLoading] = useState(true);
   const [mutating, setMutating] = useState(false);
+  const [materializing, setMaterializing] = useState(false);
   const [sandboxMutating, setSandboxMutating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -177,6 +179,7 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
     try {
       const detail = await campaignsApi.get(campaignId);
       setCampaign(detail);
+      setMaterializationSummary(await campaignsApi.getMaterializationSummary(campaignId).catch(() => null));
 
       const playbookVersionId = asString(detail.playbookVersionId, "");
       const offerProfileId = asString(detail.offerProfileId, "");
@@ -337,6 +340,24 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
     }, "Launch checks completed. Review blockers and next actions below.");
   }
 
+  async function onMaterializeLeadsNow() {
+    setMaterializing(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const summary = await campaignsApi.materializeLeadsNow(campaignId);
+      setMaterializationSummary(summary);
+      const checks = await campaignsApi.runLaunchChecks(campaignId);
+      setLaunchChecks(checks);
+      setNotice("Live lead materialization evaluated. Review lead-source readiness and lifecycle blockers below.");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to materialize leads now");
+    } finally {
+      setMaterializing(false);
+    }
+  }
+
   async function onCreateSandboxSession() {
     setSandboxMutating(true);
     setError(null);
@@ -477,6 +498,30 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
               ? `Missing approved sequence preset. Current preset status is ${sequencePresetStatus}; approve or replace it for launch readiness.`
               : "Missing approved sequence preset. Select or create an approved sequence preset aligned to this playbook.";
   const checks = asArray(launchChecks?.checks);
+  const checkByKey = new Map(
+    checks.map((entry) => {
+      const row = entry as Record<string, unknown>;
+      return [asString(row.key, ""), row] as const;
+    })
+  );
+  const leadSourceCheck = checkByKey.get("contacts_available_via_allowed_source") ?? null;
+  const provenanceCheck = checkByKey.get("lead_provenance_complete") ?? null;
+  const sendabilityCheck = checkByKey.get("lead_sendability_threshold_met") ?? null;
+  const qualityCheck = checkByKey.get("lead_quality_threshold_met") ?? null;
+  const suppressionCheck = checkByKey.get("lead_suppression_duplicate_checks_passed") ?? null;
+  const materializationCompleteCheck = checkByKey.get("lead_materialization_complete") ?? null;
+  const latestMaterializationRun = ((materializationSummary?.latestRun ?? null) as Record<string, unknown> | null) ?? null;
+  const materializationReasonCodes = asArray(latestMaterializationRun?.reasonCodes)
+    .map((value) => asString(value, ""))
+    .filter(Boolean);
+  const leadSourceReadinessState = !leadSourceCheck
+    ? "unknown"
+    : Boolean(leadSourceCheck.passed)
+      ? "ready"
+      : "blocked";
+  const leadSourceReadinessMessage = !leadSourceCheck
+    ? "Lead source readiness has not been evaluated in this workspace session. Run launch checks or materialize leads now."
+    : asString(leadSourceCheck.details, "Lead source readiness evaluated.");
   const failedChecks = checks.filter((check) => !Boolean((check as Record<string, unknown>).passed));
   const launchChecksAvailable = Boolean(launchChecks);
   const lifecycleBlockers: string[] = [];
@@ -649,6 +694,40 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
         </p>
 
         <section style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
+          <h3 style={{ marginTop: 0 }}>Lead source readiness</h3>
+          <p style={{ marginTop: 0, marginBottom: 8 }}>
+            State: <strong>{leadSourceReadinessState}</strong>
+          </p>
+          <p style={{ marginTop: 0, marginBottom: 8 }}>{leadSourceReadinessMessage}</p>
+          <ul style={{ margin: 0, paddingLeft: 18 }}>
+            <li>contacts_available_via_allowed_source: {String(Boolean(leadSourceCheck?.passed))}</li>
+            <li>lead_provenance_complete: {String(Boolean(provenanceCheck?.passed))}</li>
+            <li>lead_sendability_threshold_met: {String(Boolean(sendabilityCheck?.passed))}</li>
+            <li>lead_quality_threshold_met: {String(Boolean(qualityCheck?.passed))}</li>
+            <li>lead_suppression_duplicate_checks_passed: {String(Boolean(suppressionCheck?.passed))}</li>
+            <li>lead_materialization_complete: {String(Boolean(materializationCompleteCheck?.passed))}</li>
+          </ul>
+          <div style={{ marginTop: 8, display: "grid", gap: 4 }}>
+            <small>
+              Latest live materialization run: {asString(latestMaterializationRun?.materializationRunId, "none")} · status:{" "}
+              {asString(latestMaterializationRun?.materializationStatus, "n/a")}
+            </small>
+            <small>
+              Live policy reason codes: {materializationReasonCodes.length > 0 ? materializationReasonCodes.join(", ") : "none"}
+            </small>
+            <small>Sandbox can proceed with advisory outcomes where safe; live launch remains policy-gated via lifecycle authority.</small>
+          </div>
+          <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button type="button" disabled={loading || materializing} onClick={() => void onMaterializeLeadsNow()}>
+              {materializing ? "Materializing…" : "Materialize leads now"}
+            </button>
+            <button type="button" disabled={loading || mutating} onClick={() => void onRunLaunchChecks()}>
+              Re-evaluate launch checks
+            </button>
+          </div>
+        </section>
+
+        <section style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10, marginTop: 10 }}>
           <h3 style={{ marginTop: 0 }}>Launch blockers</h3>
           {lifecycleBlockers.length === 0 ? <p style={{ margin: 0 }}>No blockers detected from current lifecycle and launch-check signals.</p> : null}
           {lifecycleBlockers.length > 0 ? (
@@ -714,6 +793,9 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
           </div>
           <small style={{ display: "block", marginTop: 6 }}>
             Additional lifecycle controls (pause, complete) remain in <Link href={`/admin/campaigns/${encodeURIComponent(campaignId)}`}>campaign detail</Link> per Step 116 scope.
+          </small>
+          <small style={{ display: "block", marginTop: 6 }}>
+            Materialization actions inform readiness but do not replace lifecycle authority for approve/activate transitions.
           </small>
         </section>
 

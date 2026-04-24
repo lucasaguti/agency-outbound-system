@@ -3,6 +3,7 @@ import type { ApiRequest } from "@/lib/api-client";
 export type CampaignRecord = Record<string, unknown>;
 export type CampaignCheckRecord = Record<string, unknown>;
 export type CopyReviewRecord = Record<string, unknown>;
+export type CampaignMaterializationSummaryRecord = Record<string, unknown>;
 
 type CopyReviewStatus = "PASS" | "WARNING" | "FAIL";
 
@@ -58,6 +59,14 @@ export function createCampaignsApi(request: ApiRequest) {
     },
     runLaunchChecks(campaignId: string) {
       return request<CampaignCheckRecord>(`/campaigns/${campaignId}/launch-checks`, { method: "POST" });
+    },
+    materializeLeadsNow(campaignId: string) {
+      return request<CampaignMaterializationSummaryRecord>(`/campaigns/${campaignId}/materialize-leads`, {
+        method: "POST"
+      });
+    },
+    getMaterializationSummary(campaignId: string) {
+      return request<CampaignMaterializationSummaryRecord>(`/campaigns/${campaignId}/materialization-summary`);
     },
     approve(campaignId: string) {
       return request<CampaignRecord>(`/campaigns/${campaignId}/approve`, { method: "POST" });

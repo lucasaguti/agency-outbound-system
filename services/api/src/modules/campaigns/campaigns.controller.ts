@@ -53,6 +53,19 @@ export class CampaignsController {
     return this.campaignsService.runLaunchChecks(campaignId);
   }
 
+  @Post(":campaignId/materialize-leads")
+  materializeLeadsNow(
+    @Param("campaignId") campaignId: string,
+    @RequestContext() context: TenantRequestContext
+  ) {
+    return this.campaignsService.materializeLeadsNow(campaignId, context);
+  }
+
+  @Get(":campaignId/materialization-summary")
+  getMaterializationSummary(@Param("campaignId") campaignId: string) {
+    return this.campaignsService.getMaterializationSummary(campaignId);
+  }
+
   @Post(":campaignId/approve")
   approveCampaign(@Param("campaignId") campaignId: string, @RequestContext() context: TenantRequestContext) {
     return this.campaignsService.approveCampaign(campaignId, context);

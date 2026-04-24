@@ -635,6 +635,68 @@ export class CampaignsService {
     };
   }
 
+  async materializeLeadsNow(campaignId: string, context: TenantRequestContext) {
+    const campaign = await prisma.campaign.findUnique({
+      where: { id: campaignId },
+      select: { id: true }
+    });
+    if (!campaign) {
+      throw new NotFoundException("Campaign not found");
+    }
+
+    await this.leadMaterializationService.materializeForExecution({
+      campaignId,
+      surface: "LIVE_LAUNCH",
+      requestedBy: context.principalId ?? "campaigns.materializeLeadsNow"
+    });
+
+    const summary = await this.getMaterializationSummary(campaignId);
+    await this.writeCampaignEvent(campaignId, "materialization_requested", context, {
+      materializationRunId: summary.latestRun?.materializationRunId ?? null,
+      materializationStatus: summary.latestRun?.materializationStatus ?? null,
+      reasonCodes: summary.reasonCodes
+    });
+
+    return summary;
+  }
+
+  async getMaterializationSummary(campaignId: string) {
+    const campaign = await prisma.campaign.findUnique({
+      where: { id: campaignId },
+      select: { id: true }
+    });
+    if (!campaign) {
+      throw new NotFoundException("Campaign not found");
+    }
+
+    const latestRun = await (prisma as any).leadMaterializationRun.findFirst({
+      where: {
+        campaignId,
+        surface: "LIVE_LAUNCH"
+      },
+      orderBy: [{ createdAt: "desc" }]
+    });
+
+    const reasonCodes = this.normalizeReasonCodes(
+      Array.isArray(latestRun?.reasonCodes)
+        ? latestRun.reasonCodes.map((code: unknown) => String(code))
+        : []
+    );
+
+    return {
+      campaignId,
+      latestRun: latestRun
+        ? {
+            materializationRunId: String(latestRun.id),
+            materializationStatus: String(latestRun.status),
+            createdAt: latestRun.createdAt instanceof Date ? latestRun.createdAt.toISOString() : null,
+            reasonCodes
+          }
+        : null,
+      reasonCodes
+    };
+  }
+
   async approveCampaign(campaignId: string, context: TenantRequestContext) {
     const campaign = await prisma.campaign.findUnique({ where: { id: campaignId } });
     if (!campaign) {

@@ -35,6 +35,30 @@ export function createCampaignSandboxApi(request: ApiRequest) {
     getSession(sessionId: string) {
       return request<CampaignSandboxSessionRecord>(`/campaign-sandbox-sessions/${encodeURIComponent(sessionId)}`);
     },
+    async getMaterializationSummary(sessionId: string) {
+      const session = await request<CampaignSandboxSessionRecord>(`/campaign-sandbox-sessions/${encodeURIComponent(sessionId)}`);
+      const artifacts = Array.isArray((session as Record<string, unknown>).artifacts)
+        ? ((session as Record<string, unknown>).artifacts as Array<Record<string, unknown>>)
+        : [];
+      const summaryArtifact =
+        artifacts.find((artifact) => String(artifact.artifactType ?? "") === "sandbox.runtime.lead-materialization-summary") ?? null;
+      const traceArtifact =
+        artifacts.find((artifact) => String(artifact.artifactType ?? "") === "sandbox.runtime.lead-materialization-trace") ?? null;
+
+      return {
+        sessionId,
+        summary: (summaryArtifact?.payload ?? null) as Record<string, unknown> | null,
+        trace: (traceArtifact?.payload ?? null) as Record<string, unknown> | null,
+        reasonCodes: Array.isArray((summaryArtifact?.payload as Record<string, unknown> | undefined)?.reasonCodes)
+          ? (((summaryArtifact?.payload as Record<string, unknown> | undefined)?.reasonCodes ?? []) as unknown[]).map((row) =>
+              String(row)
+            )
+          : []
+      } as Record<string, unknown>;
+    },
+    async materializeSessionLeads(sessionId: string) {
+      return this.getMaterializationSummary(sessionId);
+    },
     startSession(
       sessionId: string,
       input?: {
