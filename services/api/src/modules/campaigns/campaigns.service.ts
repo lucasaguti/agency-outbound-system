@@ -39,6 +39,7 @@ import {
 } from "./campaign-launch-policy";
 import {
   buildLaunchCheckTaxonomyEnvelope,
+  resolveLaunchCheckDefinition,
   toLaunchCheckEvaluation
 } from "./launch-check-taxonomy";
 import { CreateCampaignDto } from "./dto/create-campaign.dto";
@@ -729,12 +730,29 @@ export class CampaignsService {
     );
     const policyChecks = applyCampaignLaunchPolicyToChecks(taxonomyChecks, policyResolution);
     const taxonomy = buildLaunchCheckTaxonomyEnvelope(policyChecks);
+    const requiredGroups = taxonomy.groups.filter((group) => group.tier === "REQUIRED");
+    const optionalGroups = taxonomy.groups.filter((group) => group.tier === "OPTIONAL");
+
+    const optionalSummary = {
+      totalGroups: optionalGroups.length,
+      passedGroups: optionalGroups.filter((group) => group.failed === 0).length,
+      failedGroups: optionalGroups.filter((group) => group.failed > 0).length,
+      totalChecks: optionalGroups.reduce((acc, group) => acc + group.total, 0),
+      passedChecks: optionalGroups.reduce((acc, group) => acc + group.passed, 0),
+      failedChecks: optionalGroups.reduce((acc, group) => acc + group.failed, 0)
+    };
+
+    const requiredPassed = taxonomy.requiredPassed;
 
     return {
       campaignId,
-      passed: checks.every((check) => check.passed),
+      passed: requiredPassed,
+      requiredPassed,
       checks,
       taxonomy,
+      requiredGroups,
+      optionalGroups,
+      optionalSummary,
       policyContract: {
         id: policyResolution.contract.id,
         promotedOptionalCategories: policyResolution.promotedOptionalCategories,
@@ -825,8 +843,13 @@ export class CampaignsService {
     if (!launchChecks.passed) {
       throw new BadRequestException({
         message: "Campaign cannot reach APPROVED without passing launch checks",
-        blockingReasonCodes: this.extractBlockingReasonCodes(launchChecks.checks),
-        failedChecks: launchChecks.checks.filter((check) => !check.passed)
+        blockingReasonCodes: this.extractBlockingReasonCodes(
+          Array.isArray(launchChecks.taxonomy?.checks) ? launchChecks.taxonomy.checks : launchChecks.checks
+        ),
+        failedChecks: (Array.isArray(launchChecks.taxonomy?.checks)
+          ? launchChecks.taxonomy.checks
+          : launchChecks.checks
+        ).filter((check) => !check.passed)
       });
     }
 
@@ -859,8 +882,13 @@ export class CampaignsService {
     if (!launchChecks.passed) {
       throw new BadRequestException({
         message: "Campaign cannot be activated until launch checks pass",
-        blockingReasonCodes: this.extractBlockingReasonCodes(launchChecks.checks),
-        failedChecks: launchChecks.checks.filter((check) => !check.passed)
+        blockingReasonCodes: this.extractBlockingReasonCodes(
+          Array.isArray(launchChecks.taxonomy?.checks) ? launchChecks.taxonomy.checks : launchChecks.checks
+        ),
+        failedChecks: (Array.isArray(launchChecks.taxonomy?.checks)
+          ? launchChecks.taxonomy.checks
+          : launchChecks.checks
+        ).filter((check) => !check.passed)
       });
     }
 
@@ -1145,16 +1173,36 @@ export class CampaignsService {
   }
 
   private extractBlockingReasonCodes(
-    checks: Array<{ key: string; passed: boolean; reasonCodes?: string[] }>
+    checks: Array<{
+      key: string;
+      passed: boolean;
+      reasonCodes?: string[];
+      tier?: "REQUIRED" | "OPTIONAL";
+      category?: string;
+    }>
   ): string[] {
     return this.normalizeReasonCodes(
       checks
         .filter((check) => !check.passed)
-        .flatMap((check) =>
-          Array.isArray(check.reasonCodes) && check.reasonCodes.length > 0
-            ? check.reasonCodes
-            : [`launch_check_failed:${check.key}`]
-        )
+        .filter((check) => (check.tier ? check.tier === "REQUIRED" : true))
+        .flatMap((check) => {
+          const definition = resolveLaunchCheckDefinition(check.key);
+          const effectiveTier = check.tier ?? definition.tier;
+          const effectiveCategory = check.category ?? definition.category;
+          const requiredOrigin =
+            effectiveTier === "REQUIRED" && definition.tier === "OPTIONAL"
+              ? "promoted_optional"
+              : "default_required";
+
+          return [
+            ...(Array.isArray(check.reasonCodes) && check.reasonCodes.length > 0
+              ? check.reasonCodes
+              : [`launch_check_failed:${check.key}`]),
+            `launch_check_tier:${effectiveTier.toLowerCase()}`,
+            `launch_check_category:${effectiveCategory}`,
+            `launch_check_required_origin:${requiredOrigin}`
+          ];
+        })
     );
   }
 
