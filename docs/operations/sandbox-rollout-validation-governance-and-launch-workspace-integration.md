@@ -129,3 +129,50 @@ Implementation guidance:
 - Step 125 review workspace route and verdict model remain constrained.
 - Package/verifier wiring confirms Step 126 governance and integration documentation presence.
 
+## Step 131 lead materialization governance boundaries
+
+### What lead materialization is allowed to do
+
+- Prepare execution-ready lead evidence before launch decisions.
+- Use canonical contacts when available and policy-compliant.
+- Expose provenance, quality, and reason-code summaries to launch and sandbox review surfaces.
+- Support sandbox advisory rehearsal evidence (`sandbox.runtime.lead-materialization-summary`, `sandbox.runtime.lead-materialization-trace`).
+
+### What lead materialization is not allowed to do
+
+- It does not bypass campaign lifecycle actions.
+- It does not grant launch authority by itself.
+- It does not enable sandbox dispatch.
+- It does not permit non-canonical live execution substrate.
+
+### Sandbox vs live behavioral split
+
+- **Sandbox:** advisory-only, no-dispatch, rehearsal-safe, can surface warning-level outcomes where policy permits.
+- **Live:** policy-gated and lifecycle-controlled; approve/activate remain blocked on unmet provenance/sendability/quality/suppression/materialization keys.
+
+### Canonical substrate and quality/provenance gates
+
+Live launch readiness must continue to enforce:
+
+- canonical contact substrate requirement,
+- provenance completeness,
+- sendability and confidence thresholds,
+- suppression and duplicate checks,
+- materialization completion where required.
+
+### Why sandbox never becomes launch authority
+
+- Sandbox signoff remains advisory.
+- Launch authority remains in campaign lifecycle APIs and launch checks.
+- Launch workspace messaging must continue to distinguish materialization actions from lifecycle actions.
+
+### Required operator actions when materialization is blocked
+
+When live materialization is blocked or incomplete:
+
+1. Review blocking reason codes in launch workspace.
+2. Resolve policy configuration (surface, limits, thresholds) or missing canonical substrate.
+3. Resolve provenance/sendability/quality/suppression blockers in source data.
+4. Re-run materialization/readiness checks.
+5. Proceed to approve/activate only after launch checks pass.
+
