@@ -840,16 +840,17 @@ export class CampaignsService {
     }
 
     const launchChecks = await this.runLaunchChecks(campaignId);
-    if (!launchChecks.passed) {
+    const gateEvaluation = this.evaluateLifecycleGateBlocking(launchChecks);
+    if (gateEvaluation.blocked) {
       throw new BadRequestException({
         message: "Campaign cannot reach APPROVED without passing launch checks",
-        blockingReasonCodes: this.extractBlockingReasonCodes(
-          Array.isArray(launchChecks.taxonomy?.checks) ? launchChecks.taxonomy.checks : launchChecks.checks
-        ),
-        failedChecks: (Array.isArray(launchChecks.taxonomy?.checks)
-          ? launchChecks.taxonomy.checks
-          : launchChecks.checks
-        ).filter((check) => !check.passed)
+        blockingReasonCodes: gateEvaluation.blockingReasonCodes,
+        failedRequiredGroups: gateEvaluation.failedRequiredGroups,
+        failedPromotedChecks: gateEvaluation.failedPromotedChecks,
+        failedRequiredChecks: gateEvaluation.failedRequiredChecks,
+        failedChecks: gateEvaluation.compatibilityFailedChecks,
+        requiredPassed: gateEvaluation.requiredPassed,
+        compatibilityPassed: launchChecks.passed
       });
     }
 
@@ -879,16 +880,17 @@ export class CampaignsService {
     }
 
     const launchChecks = await this.runLaunchChecks(campaignId);
-    if (!launchChecks.passed) {
+    const gateEvaluation = this.evaluateLifecycleGateBlocking(launchChecks);
+    if (gateEvaluation.blocked) {
       throw new BadRequestException({
         message: "Campaign cannot be activated until launch checks pass",
-        blockingReasonCodes: this.extractBlockingReasonCodes(
-          Array.isArray(launchChecks.taxonomy?.checks) ? launchChecks.taxonomy.checks : launchChecks.checks
-        ),
-        failedChecks: (Array.isArray(launchChecks.taxonomy?.checks)
-          ? launchChecks.taxonomy.checks
-          : launchChecks.checks
-        ).filter((check) => !check.passed)
+        blockingReasonCodes: gateEvaluation.blockingReasonCodes,
+        failedRequiredGroups: gateEvaluation.failedRequiredGroups,
+        failedPromotedChecks: gateEvaluation.failedPromotedChecks,
+        failedRequiredChecks: gateEvaluation.failedRequiredChecks,
+        failedChecks: gateEvaluation.compatibilityFailedChecks,
+        requiredPassed: gateEvaluation.requiredPassed,
+        compatibilityPassed: launchChecks.passed
       });
     }
 
@@ -1170,6 +1172,83 @@ export class CampaignsService {
           .filter((value) => value.length > 0)
       )
     );
+  }
+
+  private evaluateLifecycleGateBlocking(input: {
+    passed: boolean;
+    requiredPassed?: boolean;
+    checks: Array<{ key: string; passed: boolean; reasonCodes?: string[]; details?: string }>;
+    taxonomy?: {
+      checks?: Array<{
+        key: string;
+        passed: boolean;
+        tier?: "REQUIRED" | "OPTIONAL";
+        category?: string;
+        reasonCodes?: string[];
+        details?: string;
+        message?: string;
+      }>;
+      groups?: Array<{
+        tier?: "REQUIRED" | "OPTIONAL";
+        category?: string;
+        total?: number;
+        passed?: number;
+        failed?: number;
+      }>;
+    };
+    requiredGroups?: Array<{
+      tier: "REQUIRED" | "OPTIONAL";
+      category: string;
+      total: number;
+      passed: number;
+      failed: number;
+    }>;
+  }) {
+    const compatibilityFailedChecks = input.checks.filter((check) => !check.passed);
+    const taxonomyChecks = Array.isArray(input.taxonomy?.checks) ? input.taxonomy.checks : [];
+    const requiredChecks = taxonomyChecks.filter((check) => !check.passed && check.tier === "REQUIRED");
+
+    const failedRequiredGroups = Array.isArray(input.requiredGroups)
+      ? input.requiredGroups.filter((group) => group.failed > 0)
+      : (Array.isArray(input.taxonomy?.groups)
+          ? input.taxonomy.groups.filter((group) => group.tier === "REQUIRED" && Number(group.failed ?? 0) > 0)
+          : []);
+
+    const failedPromotedChecks = requiredChecks.filter(
+      (check) => resolveLaunchCheckDefinition(check.key).tier === "OPTIONAL"
+    );
+
+    const requiredPassed =
+      typeof input.requiredPassed === "boolean"
+        ? input.requiredPassed
+        : requiredChecks.length === 0;
+
+    const blocked = !requiredPassed || failedRequiredGroups.length > 0 || failedPromotedChecks.length > 0;
+    const failedRequiredChecks = requiredChecks.map((check) => ({
+      key: check.key,
+      passed: false,
+      tier: check.tier ?? "REQUIRED",
+      category: check.category ?? resolveLaunchCheckDefinition(check.key).category,
+      details: check.details ?? check.message ?? null,
+      reasonCodes: check.reasonCodes ?? []
+    }));
+
+    return {
+      blocked,
+      requiredPassed,
+      failedRequiredGroups,
+      failedPromotedChecks: failedPromotedChecks.map((check) => ({
+        key: check.key,
+        category: check.category ?? resolveLaunchCheckDefinition(check.key).category,
+        details: check.details ?? check.message ?? null,
+        reasonCodes: check.reasonCodes ?? []
+      })),
+      failedRequiredChecks,
+      compatibilityFailedChecks,
+      blockingReasonCodes: this.extractBlockingReasonCodes(
+        failedRequiredChecks.length > 0 ? failedRequiredChecks : compatibilityFailedChecks
+      )
+    };
   }
 
   private extractBlockingReasonCodes(
