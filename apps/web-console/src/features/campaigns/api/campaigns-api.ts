@@ -74,6 +74,15 @@ export type CampaignLaunchChecksRecord = CampaignCheckRecord & {
   };
 };
 
+export type CampaignAdvancedOverridesInput = {
+  clientProfileId?: string;
+  playbookVersionId?: string;
+  offerProfileId?: string;
+  sequencePresetId?: string;
+  templateSet?: Record<string, unknown>;
+  primaryTemplateIds?: string[];
+};
+
 type CopyReviewStatus = "PASS" | "WARNING" | "FAIL";
 
 type CopyReviewMutationInput = {
@@ -102,10 +111,12 @@ export function createCampaignsApi(request: ApiRequest) {
     create(input: {
       campaignType: "BUSINESS" | "AGENCY";
       clientId?: string;
-      clientProfileId: string;
-      playbookVersionId: string;
-      offerProfileId: string;
-      sequencePresetId: string;
+      clientProfileId?: string;
+      playbookVersionId?: string;
+      offerProfileId?: string;
+      sequencePresetId?: string;
+      autoBindDefaults?: boolean;
+      advancedOverrides?: CampaignAdvancedOverridesInput;
       campaignName: string;
       icpSummary: string;
       handoffType: string;
@@ -126,6 +137,8 @@ export function createCampaignsApi(request: ApiRequest) {
       input: {
         campaignType?: "BUSINESS" | "AGENCY";
         clientId?: string | null;
+        autoBindDefaults?: boolean;
+        advancedOverrides?: CampaignAdvancedOverridesInput;
       } & Record<string, unknown>
     ) {
       return request<CampaignRecord>(`/campaigns/${campaignId}`, { method: "PATCH", body: input });

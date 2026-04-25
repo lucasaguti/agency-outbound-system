@@ -122,6 +122,16 @@ export class CampaignsService {
   }
 
   async createCampaign(dto: CreateCampaignDto, context: TenantRequestContext) {
+    const advancedOverrides = dto.advancedOverrides ?? {};
+    const requestedClientProfileId = advancedOverrides.clientProfileId ?? dto.clientProfileId;
+    const requestedPlaybookVersionId = advancedOverrides.playbookVersionId ?? dto.playbookVersionId;
+    const requestedOfferProfileId = advancedOverrides.offerProfileId ?? dto.offerProfileId;
+    const requestedSequencePresetId = advancedOverrides.sequencePresetId ?? dto.sequencePresetId;
+    const requestedTemplateSet =
+      advancedOverrides.templateSet !== undefined ? advancedOverrides.templateSet : dto.templateSet;
+    const requestedPrimaryTemplateIds =
+      advancedOverrides.primaryTemplateIds !== undefined ? advancedOverrides.primaryTemplateIds : dto.primaryTemplateIds;
+
     const campaignType = resolveCampaignTypeForPolicy({
       campaignType: dto.campaignType,
       clientId: dto.clientId
@@ -140,12 +150,12 @@ export class CampaignsService {
       context,
       resolvedByPolicyContract: policyResolution.contract.id,
       explicit: {
-        clientProfileId: dto.clientProfileId,
-        playbookVersionId: dto.playbookVersionId,
-        offerProfileId: dto.offerProfileId,
-        sequencePresetId: dto.sequencePresetId,
-        templateSet: dto.templateSet,
-        primaryTemplateIds: dto.primaryTemplateIds
+        clientProfileId: requestedClientProfileId,
+        playbookVersionId: requestedPlaybookVersionId,
+        offerProfileId: requestedOfferProfileId,
+        sequencePresetId: requestedSequencePresetId,
+        templateSet: requestedTemplateSet,
+        primaryTemplateIds: requestedPrimaryTemplateIds
       }
     });
 
@@ -226,6 +236,16 @@ export class CampaignsService {
     }
 
     const nextClientId = dto.clientId !== undefined ? dto.clientId : existing.clientId;
+    const advancedOverrides = dto.advancedOverrides ?? {};
+    const requestedClientProfileId = advancedOverrides.clientProfileId;
+    const requestedPlaybookVersionId = advancedOverrides.playbookVersionId;
+    const requestedOfferProfileId = advancedOverrides.offerProfileId ?? dto.offerProfileId;
+    const requestedSequencePresetId = advancedOverrides.sequencePresetId ?? dto.sequencePresetId;
+    const requestedTemplateSet =
+      advancedOverrides.templateSet !== undefined ? advancedOverrides.templateSet : dto.templateSet;
+    const requestedPrimaryTemplateIds =
+      advancedOverrides.primaryTemplateIds !== undefined ? advancedOverrides.primaryTemplateIds : dto.primaryTemplateIds;
+
     const campaignType = resolveCampaignTypeForPolicy({
       campaignType: dto.campaignType ?? existing.campaignType,
       clientId: nextClientId
@@ -244,10 +264,12 @@ export class CampaignsService {
       context,
       resolvedByPolicyContract: policyResolution.contract.id,
       explicit: {
-        offerProfileId: dto.offerProfileId,
-        sequencePresetId: dto.sequencePresetId,
-        templateSet: dto.templateSet,
-        primaryTemplateIds: dto.primaryTemplateIds
+        clientProfileId: requestedClientProfileId,
+        playbookVersionId: requestedPlaybookVersionId,
+        offerProfileId: requestedOfferProfileId,
+        sequencePresetId: requestedSequencePresetId,
+        templateSet: requestedTemplateSet,
+        primaryTemplateIds: requestedPrimaryTemplateIds
       },
       current: {
         clientProfileId: existing.clientProfileId,
@@ -284,9 +306,15 @@ export class CampaignsService {
     const hasProtectedFieldMutations =
       dto.icpDefinition !== undefined ||
       dto.offerProfileId !== undefined ||
+      advancedOverrides.offerProfileId !== undefined ||
       dto.sequencePresetId !== undefined ||
+      advancedOverrides.sequencePresetId !== undefined ||
       dto.primaryTemplateIds !== undefined ||
-      dto.templateSet !== undefined;
+      advancedOverrides.primaryTemplateIds !== undefined ||
+      dto.templateSet !== undefined ||
+      advancedOverrides.templateSet !== undefined ||
+      advancedOverrides.clientProfileId !== undefined ||
+      advancedOverrides.playbookVersionId !== undefined;
 
     if (existing.evaluationWindow?.status === EvaluationWindowStatus.ACTIVE && hasProtectedFieldMutations) {
       throw new BadRequestException(
@@ -303,7 +331,7 @@ export class CampaignsService {
       throw new BadRequestException("Use lifecycle endpoints for status transitions");
     }
 
-    if (dto.offerProfileId || dto.sequencePresetId) {
+    if (requestedOfferProfileId || requestedSequencePresetId) {
       await this.assertApprovedReferences({
         offerProfileId: resolvedAssembly.offerProfileId,
         sequencePresetId: resolvedAssembly.sequencePresetId
@@ -323,8 +351,10 @@ export class CampaignsService {
         geographyScope: this.toJsonInput(dto.geographyScope),
         handoffType: dto.handoffType,
         personalizationMode: dto.personalizationMode,
+        clientProfileId: requestedClientProfileId !== undefined ? resolvedAssembly.clientProfileId : undefined,
+        playbookVersionId: requestedPlaybookVersionId !== undefined ? resolvedAssembly.playbookVersionId : undefined,
         templateSet:
-          dto.templateSet !== undefined || dto.primaryTemplateIds !== undefined
+          requestedTemplateSet !== undefined || requestedPrimaryTemplateIds !== undefined
             ? this.toJsonInput(resolvedAssembly.templateSet)
             : undefined,
         dailySendCap: dto.dailySendCap,
@@ -332,8 +362,8 @@ export class CampaignsService {
         minimumEvaluationSentCount: dto.minimumEvaluationSentCount,
         launchHypothesis: dto.launchHypothesis,
         successMetricDefinition: dto.successMetricDefinition,
-        offerProfileId: dto.offerProfileId !== undefined ? resolvedAssembly.offerProfileId : undefined,
-        sequencePresetId: dto.sequencePresetId !== undefined ? resolvedAssembly.sequencePresetId : undefined
+        offerProfileId: requestedOfferProfileId !== undefined ? resolvedAssembly.offerProfileId : undefined,
+        sequencePresetId: requestedSequencePresetId !== undefined ? resolvedAssembly.sequencePresetId : undefined
       },
       include: {
         evaluationWindow: true

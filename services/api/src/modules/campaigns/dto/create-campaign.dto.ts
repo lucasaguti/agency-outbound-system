@@ -1,6 +1,7 @@
 import { CampaignStatus, CampaignType, PersonalizationMode, Prisma } from "@repo/db";
 import {
   IsArray,
+  IsBoolean,
   IsEnum,
   IsInt,
   IsNotEmpty,
@@ -16,24 +17,39 @@ export class CreateCampaignDto {
   @IsString()
   clientId?: string;
 
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  clientProfileId!: string;
+  clientProfileId?: string;
 
   @IsEnum(CampaignType)
   campaignType!: CampaignType;
 
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  playbookVersionId!: string;
+  playbookVersionId?: string;
 
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  offerProfileId!: string;
+  offerProfileId?: string;
 
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  sequencePresetId!: string;
+  sequencePresetId?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  autoBindDefaults?: boolean;
+
+  @IsOptional()
+  @IsObject()
+  advancedOverrides?: {
+    clientProfileId?: string;
+    playbookVersionId?: string;
+    offerProfileId?: string;
+    sequencePresetId?: string;
+    templateSet?: Record<string, unknown>;
+    primaryTemplateIds?: string[];
+  };
 
   @IsString()
   @IsNotEmpty()

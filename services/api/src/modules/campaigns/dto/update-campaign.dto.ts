@@ -1,6 +1,7 @@
 import { CampaignStatus, CampaignType, PersonalizationMode } from "@repo/db";
 import {
   IsArray,
+  IsBoolean,
   IsEnum,
   IsInt,
   IsObject,
@@ -28,6 +29,21 @@ export class UpdateCampaignDto {
   @IsOptional()
   @IsString()
   sequencePresetId?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  autoBindDefaults?: boolean;
+
+  @IsOptional()
+  @IsObject()
+  advancedOverrides?: {
+    clientProfileId?: string;
+    playbookVersionId?: string;
+    offerProfileId?: string;
+    sequencePresetId?: string;
+    templateSet?: Record<string, unknown>;
+    primaryTemplateIds?: string[];
+  };
 
   @IsOptional()
   @IsString()
