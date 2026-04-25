@@ -37,6 +37,7 @@ import {
   applyCampaignLaunchPolicyToChecks,
   resolveCampaignLaunchPolicyContract
 } from "./campaign-launch-policy";
+import { resolveCampaignAssembly } from "./campaign-assembly-resolver";
 import {
   buildLaunchCheckTaxonomyEnvelope,
   resolveLaunchCheckDefinition,
@@ -126,6 +127,28 @@ export class CampaignsService {
       clientId: dto.clientId
     });
 
+    const policyResolution = resolveCampaignLaunchPolicyContract({
+      accountType: context.ownershipAccountType,
+      campaignType,
+      clientId: dto.clientId,
+      compositionPolicy: null
+    });
+
+    const resolvedAssembly = await resolveCampaignAssembly({
+      campaignType,
+      campaignClientId: dto.clientId,
+      context,
+      resolvedByPolicyContract: policyResolution.contract.id,
+      explicit: {
+        clientProfileId: dto.clientProfileId,
+        playbookVersionId: dto.playbookVersionId,
+        offerProfileId: dto.offerProfileId,
+        sequencePresetId: dto.sequencePresetId,
+        templateSet: dto.templateSet,
+        primaryTemplateIds: dto.primaryTemplateIds
+      }
+    });
+
     assertCampaignClientBindingRules({
       campaignType,
       clientId: dto.clientId
@@ -134,10 +157,10 @@ export class CampaignsService {
     const dependency = await this.assertDependencyGraph({
       campaignType,
       clientId: dto.clientId,
-      clientProfileId: dto.clientProfileId,
-      playbookVersionId: dto.playbookVersionId,
-      offerProfileId: dto.offerProfileId,
-      sequencePresetId: dto.sequencePresetId
+      clientProfileId: resolvedAssembly.clientProfileId,
+      playbookVersionId: resolvedAssembly.playbookVersionId,
+      offerProfileId: resolvedAssembly.offerProfileId,
+      sequencePresetId: resolvedAssembly.sequencePresetId
     });
 
     assertAllowedCampaignOwnership({
@@ -154,10 +177,10 @@ export class CampaignsService {
       data: {
         clientId: dto.clientId,
         campaignType,
-        clientProfileId: dto.clientProfileId,
-        playbookVersionId: dto.playbookVersionId,
-        offerProfileId: dto.offerProfileId,
-        sequencePresetId: dto.sequencePresetId,
+        clientProfileId: resolvedAssembly.clientProfileId,
+        playbookVersionId: resolvedAssembly.playbookVersionId,
+        offerProfileId: resolvedAssembly.offerProfileId,
+        sequencePresetId: resolvedAssembly.sequencePresetId,
         campaignName: dto.campaignName,
         status: dto.status ?? CampaignStatus.DRAFT,
         icpDefinition: this.toJsonInput(dto.icpDefinition),
@@ -166,7 +189,7 @@ export class CampaignsService {
         geographyScope: this.toJsonInput(dto.geographyScope),
         handoffType: dto.handoffType,
         personalizationMode: dto.personalizationMode,
-        templateSet: this.toJsonInput(this.withPrimaryTemplates(dto.templateSet, dto.primaryTemplateIds)),
+        templateSet: this.toJsonInput(resolvedAssembly.templateSet),
         dailySendCap: dto.dailySendCap,
         minimumEvaluationDays: dto.minimumEvaluationDays,
         minimumEvaluationSentCount: dto.minimumEvaluationSentCount,
@@ -208,13 +231,40 @@ export class CampaignsService {
       clientId: nextClientId
     });
 
+    const policyResolution = resolveCampaignLaunchPolicyContract({
+      accountType: existing.client?.tenantAccountType ?? context.ownershipAccountType,
+      campaignType,
+      clientId: nextClientId,
+      compositionPolicy: existing.compositionPolicy
+    });
+
+    const resolvedAssembly = await resolveCampaignAssembly({
+      campaignType,
+      campaignClientId: nextClientId,
+      context,
+      resolvedByPolicyContract: policyResolution.contract.id,
+      explicit: {
+        offerProfileId: dto.offerProfileId,
+        sequencePresetId: dto.sequencePresetId,
+        templateSet: dto.templateSet,
+        primaryTemplateIds: dto.primaryTemplateIds
+      },
+      current: {
+        clientProfileId: existing.clientProfileId,
+        playbookVersionId: existing.playbookVersionId,
+        offerProfileId: existing.offerProfileId,
+        sequencePresetId: existing.sequencePresetId,
+        templateSet: existing.templateSet
+      }
+    });
+
     const dependency = await this.assertDependencyGraph({
       campaignType,
       clientId: nextClientId ?? undefined,
-      clientProfileId: existing.clientProfileId,
-      playbookVersionId: existing.playbookVersionId,
-      offerProfileId: dto.offerProfileId ?? existing.offerProfileId,
-      sequencePresetId: dto.sequencePresetId ?? existing.sequencePresetId
+      clientProfileId: resolvedAssembly.clientProfileId,
+      playbookVersionId: resolvedAssembly.playbookVersionId,
+      offerProfileId: resolvedAssembly.offerProfileId,
+      sequencePresetId: resolvedAssembly.sequencePresetId
     });
 
     assertAllowedCampaignOwnership({
@@ -255,8 +305,8 @@ export class CampaignsService {
 
     if (dto.offerProfileId || dto.sequencePresetId) {
       await this.assertApprovedReferences({
-        offerProfileId: dto.offerProfileId,
-        sequencePresetId: dto.sequencePresetId
+        offerProfileId: resolvedAssembly.offerProfileId,
+        sequencePresetId: resolvedAssembly.sequencePresetId
       });
     }
 
@@ -275,15 +325,15 @@ export class CampaignsService {
         personalizationMode: dto.personalizationMode,
         templateSet:
           dto.templateSet !== undefined || dto.primaryTemplateIds !== undefined
-            ? this.toJsonInput(this.withPrimaryTemplates(dto.templateSet, dto.primaryTemplateIds, existing.templateSet))
+            ? this.toJsonInput(resolvedAssembly.templateSet)
             : undefined,
         dailySendCap: dto.dailySendCap,
         minimumEvaluationDays: dto.minimumEvaluationDays,
         minimumEvaluationSentCount: dto.minimumEvaluationSentCount,
         launchHypothesis: dto.launchHypothesis,
         successMetricDefinition: dto.successMetricDefinition,
-        offerProfileId: dto.offerProfileId,
-        sequencePresetId: dto.sequencePresetId
+        offerProfileId: dto.offerProfileId !== undefined ? resolvedAssembly.offerProfileId : undefined,
+        sequencePresetId: dto.sequencePresetId !== undefined ? resolvedAssembly.sequencePresetId : undefined
       },
       include: {
         evaluationWindow: true
