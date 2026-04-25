@@ -16,6 +16,8 @@ export interface CampaignLaunchPolicyContract {
   metadata: {
     launchRigor: "minimal" | "guided" | "governed";
     evidenceVerbosity: "standard" | "enhanced";
+    governanceVisibility: "business_simplified" | "business_guided" | "agency_explicit";
+    defaultOptionalGovernanceCheckKeys: string[];
   };
 }
 
@@ -61,7 +63,16 @@ export const CAMPAIGN_LAUNCH_POLICY_CONTRACTS: Record<CampaignLaunchPolicyContra
     campaignTypeGuard: "BUSINESS",
     metadata: {
       launchRigor: "minimal",
-      evidenceVerbosity: "standard"
+      evidenceVerbosity: "standard",
+      governanceVisibility: "business_simplified",
+      defaultOptionalGovernanceCheckKeys: [
+        "approved_playbook_version",
+        "approved_sequence_preset",
+        "approved_offer_readiness",
+        "copy_review_status",
+        "composer_policy_configured",
+        "composer_fallback_ready"
+      ]
     }
   },
   GUIDED_BUSINESS_LAUNCH: {
@@ -73,7 +84,16 @@ export const CAMPAIGN_LAUNCH_POLICY_CONTRACTS: Record<CampaignLaunchPolicyContra
     campaignTypeGuard: "BUSINESS",
     metadata: {
       launchRigor: "guided",
-      evidenceVerbosity: "enhanced"
+      evidenceVerbosity: "enhanced",
+      governanceVisibility: "business_guided",
+      defaultOptionalGovernanceCheckKeys: [
+        "approved_playbook_version",
+        "approved_sequence_preset",
+        "approved_offer_readiness",
+        "copy_review_status",
+        "composer_policy_configured",
+        "composer_fallback_ready"
+      ]
     }
   },
   GOVERNED_AGENCY_CLIENT_LAUNCH: {
@@ -97,7 +117,16 @@ export const CAMPAIGN_LAUNCH_POLICY_CONTRACTS: Record<CampaignLaunchPolicyContra
     campaignTypeGuard: "AGENCY",
     metadata: {
       launchRigor: "governed",
-      evidenceVerbosity: "enhanced"
+      evidenceVerbosity: "enhanced",
+      governanceVisibility: "agency_explicit",
+      defaultOptionalGovernanceCheckKeys: [
+        "approved_playbook_version",
+        "approved_sequence_preset",
+        "approved_offer_readiness",
+        "copy_review_status",
+        "composer_policy_configured",
+        "composer_fallback_ready"
+      ]
     }
   }
 };
