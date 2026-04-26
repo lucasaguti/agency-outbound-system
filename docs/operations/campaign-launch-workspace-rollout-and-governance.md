@@ -106,3 +106,39 @@ Lifecycle approve/activate decisions are interpreted from required + promoted-re
   2. failing promoted optional checks (if policy promotes them),
   3. optional advisory gaps.
 
+## Group 3 defaulting rollout and governance (Steps 144-149)
+
+### Business auto-binding keeps the same underlying engine
+
+- Business create/update flows can omit explicit dependency IDs.
+- Resolver-based assembly still resolves the same core dependency graph: playbook version, sequence preset, offer profile, client profile, and template strategy.
+- The simplification is **surface-level UX/API optionality**, not a replacement engine.
+
+### Advanced overrides path
+
+- Business flows can opt into advanced overrides for explicit control.
+- Override values are carried through `advancedOverrides` contracts and resolved centrally.
+- Governance remains policy-controlled (`business_simplified`, `business_guided`, `agency_explicit`) rather than UI-only hardcoding.
+
+### Agency compatibility is preserved
+
+- Agency create/detail flows continue to keep explicit assembly prominent.
+- Explicit client-bound dependency selection remains available and primary for agency contexts.
+
+### Resolved-default provenance and auditability
+
+- Resolved defaults are persisted in campaign template-set provenance metadata (`assemblyProvenance`).
+- Detail/sandbox surfaces expose whether configuration is auto-bound, overridden, or mixed.
+- Sandbox runtime evidence now carries dependency path + resolved-default provenance so later reviewers can answer:
+  - what defaults were chosen,
+  - why they were chosen,
+  - whether defaults/overrides were mixed.
+
+### Troubleshooting when defaults seem incorrect
+
+1. Inspect campaign detail strategy-resolution section and provenance fields.
+2. Inspect sandbox dependency snapshot context and resolved-defaults provenance artifacts.
+3. Verify policy contract resolution and optional-governance promotion context.
+4. If needed, use business advanced overrides to force specific dependency IDs and re-run checks.
+5. Re-run launch checks and confirm required/promoted-required readiness state.
+

@@ -194,3 +194,27 @@ During rollout windows, launch-check payloads may include both grouped and flat 
 - Flat check arrays remain compatibility-only for transitional consumers.
 - Sandbox messaging must continue to emphasize no-dispatch advisory rehearsal while deferring launch authority to required/promoted-required lifecycle evaluation.
 
+## Group 3 resolved-defaults auditability guidance (Steps 148-149)
+
+### What to inspect in sandbox evidence
+
+When debugging business defaulting behavior in sandbox/runtime rehearsal, inspect `sandbox.runtime.dependency-snapshot-context` first. Expected fields include:
+
+- dependency path IDs (client profile, playbook version, offer profile, sequence preset, primary template IDs),
+- resolved-default provenance (`assemblySource`, `resolvedByPolicyContract`, `resolvedAt`, `defaultAnchorClientId`),
+- per-component provenance and `resolvedDefaultsSnapshot` values.
+
+### Compatibility interpretation
+
+- Business simplification does not remove underlying dependency models; sandbox evidence should still show the same dependency graph.
+- Agency flows remain explicit-assembly oriented and should continue to present direct dependency selection.
+- Resolver-derived defaults and explicit overrides can coexist (`MIXED`) and must be interpreted as an intentional policy/resolver outcome.
+
+### Operational troubleshooting path for incorrect defaults
+
+1. Review dependency snapshot context provenance in latest sandbox artifact.
+2. Compare resolver provenance against campaign detail strategy-resolution view.
+3. Confirm active policy contract and optional-governance promotion posture.
+4. Re-run with advanced overrides if deterministic explicit binding is required.
+5. Re-run launch checks and verify required/promoted-required state after remediation.
+

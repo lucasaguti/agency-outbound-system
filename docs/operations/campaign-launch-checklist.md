@@ -25,6 +25,14 @@ Run deterministic launch checks before enabling sends, using required vs optiona
 - [ ] Legacy flat check list is used only as temporary compatibility/fallback.
 - [ ] Blocking decisions use required + promoted-required semantics, not optional-only failures.
 
+## Group 3 defaulting validation checks (Steps 144-149)
+- [ ] Business create/update path can omit explicit dependency IDs and rely on resolver-based auto-binding.
+- [ ] Business advanced override path is available when explicit dependency control is needed.
+- [ ] Agency create/detail still exposes explicit dependency assembly as primary UX.
+- [ ] Resolved defaults provenance is inspectable from campaign detail surfaces.
+- [ ] Sandbox/runtime evidence contains dependency snapshot + resolved-default provenance context.
+- [ ] Defaulting behavior is interpreted as policy-driven governance, not UI-only hardcoded logic.
+
 ## Exit Criteria
 - [ ] One seeded campaign can be launched and enrolled.
 - [ ] No policy guardrail violations remain.
