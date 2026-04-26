@@ -13,6 +13,7 @@ import type { TenantRequestContext } from "../../common/types/request-context.ty
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
 import { CampaignEconomicsService } from "../campaign-economics/campaign-economics.service";
 import { NotificationsService } from "../notifications/notifications.service";
+import { assertAgencyOnlyClientLayerAccess } from "../campaigns/campaign-tenancy-policy";
 
 interface GenerateWeeklyReportInput {
   clientId: string;
@@ -51,6 +52,7 @@ export class ReportsService {
 
   async listReports(input: { clientId?: string; limit?: number }, context: TenantRequestContext) {
     const requestedClientId = this.resolveTenantClientId(input.clientId, context);
+    this.assertClientLayerReportsAccess({ context, clientId: requestedClientId });
     const take = Math.max(1, Math.min(input.limit ?? 25, 100));
 
     return prisma.weeklyReport.findMany({
@@ -68,6 +70,7 @@ export class ReportsService {
       throw new NotFoundException("Weekly report not found");
     }
 
+    this.assertClientLayerReportsAccess({ context, clientId: report.clientId });
     this.assertClientReadable(report.clientId, context);
 
     return report;
@@ -147,6 +150,7 @@ export class ReportsService {
     let resolvedClientId: string | null = null;
     try {
       const clientId = this.resolveTenantClientId(input.clientId, context);
+      this.assertClientLayerReportsAccess({ context, clientId });
       resolvedClientId = clientId;
       const timezone = input.timezone?.trim() || (await this.resolveClientTimezone(clientId));
       const range = this.computeMondaySundayRange(input.anchorDate, timezone);
@@ -416,6 +420,7 @@ export class ReportsService {
   }
 
   async getClientOverview(clientId: string, context: TenantRequestContext) {
+    this.assertClientLayerReportsAccess({ context, clientId });
     const scopedClientId = this.resolveTenantClientId(clientId, context);
     const latestReport = await prisma.weeklyReport.findFirst({
       where: { clientId: scopedClientId },
@@ -457,6 +462,7 @@ export class ReportsService {
       where: { id: campaignId },
       select: {
         id: true,
+        campaignType: true,
         clientId: true
       }
     });
@@ -464,6 +470,7 @@ export class ReportsService {
       throw new NotFoundException("Campaign not found");
     }
 
+    this.assertClientLayerReportsAccess({ context, clientId: campaign.clientId, campaignType: campaign.campaignType ?? undefined });
     this.assertClientReadable(campaign.clientId, context);
 
     return prisma.handoff.findMany({
@@ -777,6 +784,19 @@ export class ReportsService {
     if (context.principalType === "client" && effectiveClientId && clientId && effectiveClientId !== clientId) {
       throw new ForbiddenException("Cross-tenant access is forbidden");
     }
+  }
+
+  private assertClientLayerReportsAccess(input: {
+    context: TenantRequestContext;
+    clientId?: string | null;
+    campaignType?: "BUSINESS" | "AGENCY";
+  }) {
+    assertAgencyOnlyClientLayerAccess({
+      ownerAccountType: input.context.ownershipAccountType,
+      principalType: input.context.principalType,
+      clientId: input.clientId,
+      campaignType: input.campaignType
+    });
   }
 
   private resolveTenantClientId(clientId: string | undefined, context: TenantRequestContext) {
