@@ -26,6 +26,7 @@ const SANDBOX_SESSION_STATUS_RUNNING: CampaignSandboxSessionStatusValue = "RUNNI
 const SANDBOX_DISPATCH_MODE_NO_DISPATCH: CampaignSandboxDispatchModeValue = "NO_DISPATCH";
 const SANDBOX_MODE_IMMEDIATE: CampaignSandboxModeValue = "IMMEDIATE";
 const SANDBOX_LEAD_SOURCE_REAL_SAMPLE: CampaignSandboxLeadSourceModeValue = "REAL_SAMPLE";
+const SANDBOX_POLICY_CONTRACT_VERSION = "sandbox-authority-contract.v1.5";
 const REAL_SAMPLE_LIMIT = 50;
 const MANUAL_SELECTION_LIMIT = 100;
 const SYNTHETIC_LIMIT = 100;
@@ -177,7 +178,10 @@ export class CampaignSandboxService {
     }
 
     this.assertClientReadable(session.campaign.clientId, context);
-    const dependencySnapshotContext = this.buildDependencySnapshotContext(session);
+    // v1.5 sandbox policy normalization: sandbox remains advisory-only rehearsal (NO_DISPATCH)
+    // for both BUSINESS and AGENCY campaigns, while launch authority remains live-lifecycle only.
+    const authorityContract = this.buildSandboxAuthorityContract(session);
+    const dependencySnapshotContext = this.buildDependencySnapshotContext(session, authorityContract);
 
     if (["COMPLETED", "CANCELED", "FAILED"].includes(String(session.status))) {
       throw new BadRequestException("Sandbox session cannot be started from terminal status");
@@ -238,6 +242,7 @@ export class CampaignSandboxService {
             eventType: "campaign_sandbox_launch_checks_failed",
             payload: {
               ...this.buildFailedLaunchChecksSummary(launchChecks),
+              authorityContract,
               dependencySnapshotContext
             }
           }
@@ -370,7 +375,8 @@ export class CampaignSandboxService {
       prepared,
       materialization,
       startedAt: now,
-      leadSourceMode: String(session.leadSourceMode ?? "REAL_SAMPLE")
+      leadSourceMode: String(session.leadSourceMode ?? "REAL_SAMPLE"),
+      authorityContract
     });
     const leadMaterializationTrace = this.buildLeadMaterializationTrace({
       prepared,
@@ -539,6 +545,7 @@ export class CampaignSandboxService {
             preparedLeadCount: prepared.length,
             sourceBreakdown: this.computeSourceBreakdown(prepared),
             startReason: dto.startReason ?? null,
+            authorityContract,
             materializationStatus: materialization?.materializationStatus ?? null,
             materializationRunId: materialization?.materializationRunId ?? null,
             warningReasonCodes
@@ -844,6 +851,7 @@ export class CampaignSandboxService {
     materialization: any;
     startedAt: Date;
     leadSourceMode: string;
+    authorityContract: Record<string, unknown>;
   }) {
     const lineageCounts = {
       PREEXISTING_CANONICAL: input.prepared.filter((row) => row.lineage === "PREEXISTING_CANONICAL").length,
@@ -860,6 +868,7 @@ export class CampaignSandboxService {
       dispatchMode: SANDBOX_DISPATCH_MODE_NO_DISPATCH,
       advisoryOnly: true,
       launchAuthority: "live_launch_checks_required",
+      authorityContract: input.authorityContract,
       leadSourceMode: input.leadSourceMode,
       preparedLeadCount: input.prepared.length,
       materializationInvoked: Boolean(input.materialization),
@@ -965,7 +974,7 @@ export class CampaignSandboxService {
     };
   }
 
-  private buildDependencySnapshotContext(session: any) {
+  private buildDependencySnapshotContext(session: any, authorityContract: Record<string, unknown>) {
     const resolvedDefaultsProvenance = this.buildResolvedDefaultsProvenance(session.campaign ?? {});
     return {
       campaignId: session.campaignId,
@@ -985,8 +994,30 @@ export class CampaignSandboxService {
         name: session.campaign?.sequencePreset?.name ?? null,
         stepCount: session.campaign?.sequencePreset?.stepCount ?? 0
       },
+      authorityContract,
       dispatchMode: SANDBOX_DISPATCH_MODE_NO_DISPATCH,
       capturedAt: new Date().toISOString()
+    };
+  }
+
+  private buildSandboxAuthorityContract(session: any) {
+    const campaignType = String(session?.campaign?.campaignType ?? "");
+    return {
+      version: SANDBOX_POLICY_CONTRACT_VERSION,
+      v15PolicyBoundary: "sandbox_rehearsal_not_launch_authority",
+      supportedCampaignTypes: ["BUSINESS", "AGENCY"],
+      campaignType,
+      sandboxAuthority: {
+        advisoryOnly: true,
+        noDispatch: true,
+        mayRunRehearsalChecks: true,
+        mayGenerateArtifactsAndSignoffNotes: true,
+        mayNotApproveOrActivateCampaign: true
+      },
+      launchAuthority: {
+        source: "live_campaign_lifecycle_only",
+        requiresRequiredAndPromotedRequiredChecks: true
+      }
     };
   }
 

@@ -399,6 +399,9 @@ export class CampaignsService {
   }
 
   async runLaunchChecks(campaignId: string) {
+    // v1.5 authority boundary:
+    // `runLaunchChecks` is the live lifecycle gate evaluator used by approve/activate paths.
+    // Sandbox can execute rehearsal checks but does not replace this live authority path.
     const campaign = await prisma.campaign.findUnique({
       where: { id: campaignId },
       include: {
@@ -833,6 +836,12 @@ export class CampaignsService {
       requiredGroups,
       optionalGroups,
       optionalSummary,
+      authorityBoundary: {
+        launchAuthority: "live_campaign_lifecycle_only",
+        sandboxAuthority: "advisory_only_no_dispatch",
+        sandboxReplacesLiveLifecycle: false,
+        v15PolicyBoundary: "required_and_promoted_required_checks_gate_approval_and_activation"
+      },
       policyContract: {
         id: policyResolution.contract.id,
         promotedOptionalCategories: policyResolution.promotedOptionalCategories,
