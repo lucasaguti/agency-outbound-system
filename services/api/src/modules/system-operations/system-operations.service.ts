@@ -74,6 +74,11 @@ type LlmControlPlaneHealthSnapshot = {
   runtimeSettingsPresent: boolean;
   enabled: boolean;
   mode: string | null;
+  laneRoutingEnabled: boolean;
+  effectiveModelByLane: {
+    ASSIST_RESEARCH: string;
+    COMPOSITION: string;
+  };
   allowedModes: Array<"mock" | "live" | "disabled">;
   policyCompliant: boolean;
   productionLiveCompliant: boolean;
@@ -124,6 +129,9 @@ type SendingIdentityDnsHealthSnapshot = {
 type LlmPreflightEnvShape = ReturnType<typeof loadAppEnv> & {
   LLM_MODE: "mock" | "live" | "disabled";
   LLM_ENABLED: boolean;
+  LLM_MODEL_ROUTING_ENABLED: boolean;
+  LLM_ASSIST_PRIMARY_MODEL: string;
+  LLM_COMPOSITION_PRIMARY_MODEL: string;
   LLM_OPENAI_MODEL: string;
   LLM_OPENAI_TIMEOUT_MS: number;
   LLM_OPENAI_API_KEY?: string;
@@ -350,6 +358,11 @@ export class SystemOperationsService {
         runtimeSettingsPresent: false,
         enabled: false,
         mode: null,
+        laneRoutingEnabled: this.env.LLM_MODEL_ROUTING_ENABLED,
+        effectiveModelByLane: {
+          ASSIST_RESEARCH: this.env.LLM_MODEL_ROUTING_ENABLED ? this.env.LLM_ASSIST_PRIMARY_MODEL : this.env.LLM_OPENAI_MODEL,
+          COMPOSITION: this.env.LLM_MODEL_ROUTING_ENABLED ? this.env.LLM_COMPOSITION_PRIMARY_MODEL : this.env.LLM_OPENAI_MODEL
+        },
         allowedModes: [],
         policyCompliant: false,
         productionLiveCompliant: false,
@@ -1115,7 +1128,13 @@ export class SystemOperationsService {
   } {
     const mode = this.env.LLM_MODE;
     const enabled = this.env.LLM_ENABLED;
-    const model = this.env.LLM_OPENAI_MODEL?.trim();
+    const model = (
+      this.env.LLM_MODEL_ROUTING_ENABLED
+        ? domain === "assist"
+          ? this.env.LLM_ASSIST_PRIMARY_MODEL
+          : this.env.LLM_COMPOSITION_PRIMARY_MODEL
+        : this.env.LLM_OPENAI_MODEL
+    )?.trim();
     const timeoutMs = this.env.LLM_OPENAI_TIMEOUT_MS;
     const policy = evaluateLlmModePolicy({ env: this.env, domain, mode });
 
@@ -1350,6 +1369,11 @@ export class SystemOperationsService {
         runtimeSettingsPresent: false,
         enabled: false,
         mode: null,
+        laneRoutingEnabled: this.env.LLM_MODEL_ROUTING_ENABLED,
+        effectiveModelByLane: {
+          ASSIST_RESEARCH: this.env.LLM_MODEL_ROUTING_ENABLED ? this.env.LLM_ASSIST_PRIMARY_MODEL : this.env.LLM_OPENAI_MODEL,
+          COMPOSITION: this.env.LLM_MODEL_ROUTING_ENABLED ? this.env.LLM_COMPOSITION_PRIMARY_MODEL : this.env.LLM_OPENAI_MODEL
+        },
         allowedModes: [],
         policyCompliant: false,
         productionLiveCompliant: false,
@@ -1375,6 +1399,11 @@ export class SystemOperationsService {
       runtimeSettingsPresent: true,
       enabled: settings.enabled,
       mode: settings.mode,
+      laneRoutingEnabled: this.env.LLM_MODEL_ROUTING_ENABLED,
+      effectiveModelByLane: {
+        ASSIST_RESEARCH: this.env.LLM_MODEL_ROUTING_ENABLED ? this.env.LLM_ASSIST_PRIMARY_MODEL : this.env.LLM_OPENAI_MODEL,
+        COMPOSITION: this.env.LLM_MODEL_ROUTING_ENABLED ? this.env.LLM_COMPOSITION_PRIMARY_MODEL : this.env.LLM_OPENAI_MODEL
+      },
       allowedModes: policy.allowedModes,
       policyCompliant: policy.policyCompliant,
       productionLiveCompliant: policy.productionLiveCompliant,
@@ -1384,7 +1413,7 @@ export class SystemOperationsService {
       mockOverrideReason: policy.mockOverrideReason,
       violations: policy.violations,
       killSwitchEnabled: settings.killSwitchEnabled,
-      details: `mode=${settings.mode}; enabled=${String(settings.enabled)}; killSwitch=${String(settings.killSwitchEnabled)}; ${policy.summary}`,
+      details: `mode=${settings.mode}; enabled=${String(settings.enabled)}; killSwitch=${String(settings.killSwitchEnabled)}; laneRouting=${String(this.env.LLM_MODEL_ROUTING_ENABLED)}; assistModel=${this.env.LLM_MODEL_ROUTING_ENABLED ? this.env.LLM_ASSIST_PRIMARY_MODEL : this.env.LLM_OPENAI_MODEL}; compositionModel=${this.env.LLM_MODEL_ROUTING_ENABLED ? this.env.LLM_COMPOSITION_PRIMARY_MODEL : this.env.LLM_OPENAI_MODEL}; ${policy.summary}`,
       observedAt
     };
   }

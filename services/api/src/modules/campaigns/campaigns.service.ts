@@ -1560,7 +1560,13 @@ export class CampaignsService {
     }
 
     const apiKey = this.env.LLM_OPENAI_API_KEY?.trim();
-    const model = this.env.LLM_OPENAI_MODEL?.trim();
+    const envWithRouting = this.env as typeof this.env & {
+      LLM_MODEL_ROUTING_ENABLED?: boolean;
+      LLM_COMPOSITION_PRIMARY_MODEL?: string;
+    };
+    const model = envWithRouting.LLM_MODEL_ROUTING_ENABLED
+      ? envWithRouting.LLM_COMPOSITION_PRIMARY_MODEL?.trim()
+      : this.env.LLM_OPENAI_MODEL?.trim();
     const timeoutMs = this.env.LLM_OPENAI_TIMEOUT_MS;
     const reasons: string[] = [];
     if (!apiKey) reasons.push("missing_openai_api_key");

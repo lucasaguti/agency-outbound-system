@@ -8,6 +8,7 @@ type LlmEnvShape = ReturnType<typeof loadAppEnv> & {
   LLM_PROVIDER: "openai";
   LLM_ENABLED: boolean;
   LLM_MODE: LlmMode;
+  LLM_MODEL_ROUTING_ENABLED: boolean;
   LLM_OPENAI_API_KEY?: string;
   LLM_OPENAI_BASE_URL: string;
   LLM_OPENAI_ORGANIZATION_ID?: string;
@@ -15,6 +16,14 @@ type LlmEnvShape = ReturnType<typeof loadAppEnv> & {
   LLM_OPENAI_MODEL: string;
   LLM_OPENAI_MODEL_SNAPSHOT?: string;
   LLM_OPENAI_REASONING_EFFORT: LlmReasoningEffort;
+  LLM_ASSIST_PRIMARY_MODEL: string;
+  LLM_COMPOSITION_PRIMARY_MODEL: string;
+  LLM_ASSIST_REASONING_EFFORT: LlmReasoningEffort;
+  LLM_COMPOSITION_REASONING_EFFORT: LlmReasoningEffort;
+  LLM_ASSIST_MAX_COST_USD_PER_RUN: number;
+  LLM_COMPOSITION_MAX_COST_USD_PER_RUN: number;
+  LLM_ROUTING_LOG_EFFECTIVE_MODEL: boolean;
+  LLM_ROUTING_EVAL_SAMPLING_RATE: number;
   LLM_OPENAI_MAX_OUTPUT_TOKENS: number;
   LLM_OPENAI_TIMEOUT_MS: number;
   LLM_OPENAI_STORE: boolean;
@@ -48,6 +57,8 @@ type LlmEnvShape = ReturnType<typeof loadAppEnv> & {
 export class LlmProviderConfigService {
   private readonly env = loadAppEnv() as LlmEnvShape;
 
+  private readonly assistRoutingLane = "ASSIST_RESEARCH" as const;
+
   get mode(): LlmMode {
     return this.env.LLM_MODE;
   }
@@ -58,6 +69,10 @@ export class LlmProviderConfigService {
 
   get provider(): "openai" {
     return this.env.LLM_PROVIDER;
+  }
+
+  get modelRoutingEnabled(): boolean {
+    return this.env.LLM_MODEL_ROUTING_ENABLED;
   }
 
   get openAiApiKey(): string | undefined {
@@ -80,6 +95,9 @@ export class LlmProviderConfigService {
   }
 
   get reasoningEffort(): LlmReasoningEffort {
+    if (this.modelRoutingEnabled) {
+      return this.env.LLM_ASSIST_REASONING_EFFORT;
+    }
     return this.env.LLM_OPENAI_REASONING_EFFORT;
   }
 
@@ -191,14 +209,43 @@ export class LlmProviderConfigService {
   }
 
   get modelAlias(): string {
+    if (this.modelRoutingEnabled) {
+      return this.env.LLM_ASSIST_PRIMARY_MODEL;
+    }
     return this.env.LLM_OPENAI_MODEL;
   }
 
   resolveModel(): string {
+    if (this.modelRoutingEnabled) {
+      return this.env.LLM_ASSIST_PRIMARY_MODEL;
+    }
     if (this.env.LLM_OPENAI_USE_SNAPSHOT && this.env.LLM_OPENAI_MODEL_SNAPSHOT?.trim()) {
       return this.env.LLM_OPENAI_MODEL_SNAPSHOT.trim();
     }
     return this.env.LLM_OPENAI_MODEL;
+  }
+
+  get laneDefinitions() {
+    return {
+      assist: this.assistRoutingLane,
+      composition: "COMPOSITION" as const
+    };
+  }
+
+  get assistPrimaryModelAlias(): string {
+    return this.env.LLM_ASSIST_PRIMARY_MODEL;
+  }
+
+  get assistMaxCostUsdPerRun(): number {
+    return this.env.LLM_ASSIST_MAX_COST_USD_PER_RUN;
+  }
+
+  get routingLogEffectiveModel(): boolean {
+    return this.env.LLM_ROUTING_LOG_EFFECTIVE_MODEL;
+  }
+
+  get routingEvalSamplingRate(): number {
+    return this.env.LLM_ROUTING_EVAL_SAMPLING_RATE;
   }
 
   validateLiveConfiguration(): { ok: boolean; reasons: string[] } {

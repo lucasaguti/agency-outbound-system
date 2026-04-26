@@ -10,6 +10,12 @@ import type {
 } from "./composition-provider";
 import { OutboundCompositionLlmError } from "./composition-provider";
 
+type OutboundCompositionEnvShape = ReturnType<typeof loadAppEnv> & {
+  LLM_MODEL_ROUTING_ENABLED: boolean;
+  LLM_COMPOSITION_PRIMARY_MODEL: string;
+  LLM_COMPOSITION_REASONING_EFFORT: "none" | "low" | "medium" | "high" | "xhigh";
+};
+
 const OUTBOUND_COMPOSITION_SCHEMA = {
   type: "object",
   additionalProperties: false,
@@ -34,7 +40,7 @@ const OUTBOUND_COMPOSITION_SCHEMA = {
 @Injectable()
 export class OpenAiOutboundCompositionProvider implements OutboundCompositionProvider {
   readonly providerName = "openai" as const;
-  private readonly env = loadAppEnv();
+  private readonly env = loadAppEnv() as OutboundCompositionEnvShape;
 
   async invoke(input: OutboundCompositionProviderRequest): Promise<OutboundCompositionProviderResult> {
     const requestId = randomUUID();
@@ -90,7 +96,7 @@ export class OpenAiOutboundCompositionProvider implements OutboundCompositionPro
 
       const response = await client.responses.create({
         model,
-        reasoning: { effort: this.env.LLM_OPENAI_REASONING_EFFORT },
+        reasoning: { effort: this.resolveReasoningEffort() },
         max_output_tokens: this.env.LLM_OPENAI_MAX_OUTPUT_TOKENS,
         store: this.env.LLM_OPENAI_STORE,
         prompt_cache_key: input.prompt.promptVersion,
@@ -169,10 +175,20 @@ export class OpenAiOutboundCompositionProvider implements OutboundCompositionPro
   }
 
   private resolveModel(): string {
+    if (this.env.LLM_MODEL_ROUTING_ENABLED) {
+      return this.env.LLM_COMPOSITION_PRIMARY_MODEL;
+    }
     if (this.env.LLM_OPENAI_USE_SNAPSHOT && this.env.LLM_OPENAI_MODEL_SNAPSHOT?.trim()) {
       return this.env.LLM_OPENAI_MODEL_SNAPSHOT.trim();
     }
     return this.env.LLM_OPENAI_MODEL;
+  }
+
+  private resolveReasoningEffort(): "none" | "low" | "medium" | "high" | "xhigh" {
+    if (this.env.LLM_MODEL_ROUTING_ENABLED) {
+      return this.env.LLM_COMPOSITION_REASONING_EFFORT;
+    }
+    return this.env.LLM_OPENAI_REASONING_EFFORT;
   }
 
   private asRecord(value: unknown): Record<string, unknown> {

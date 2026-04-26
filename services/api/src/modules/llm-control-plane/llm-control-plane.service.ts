@@ -13,9 +13,35 @@ import { EventLedgerService } from "../event-ledger/event-ledger.service";
 import { evaluateLlmModePolicy } from "../llm-governance/llm-mode-policy";
 import { UpdateLlmRuntimeSettingsDto } from "./dto/update-runtime-settings.dto";
 
+type LlmControlPlaneEnvShape = ReturnType<typeof loadAppEnv> & {
+  LLM_MODEL_ROUTING_ENABLED: boolean;
+  LLM_ASSIST_PRIMARY_MODEL: string;
+  LLM_COMPOSITION_PRIMARY_MODEL: string;
+  LLM_ASSIST_REASONING_EFFORT: "none" | "low" | "medium" | "high" | "xhigh";
+  LLM_COMPOSITION_REASONING_EFFORT: "none" | "low" | "medium" | "high" | "xhigh";
+  LLM_ASSIST_MAX_COST_USD_PER_RUN: number;
+  LLM_COMPOSITION_MAX_COST_USD_PER_RUN: number;
+  LLM_ROUTING_LOG_EFFECTIVE_MODEL: boolean;
+  LLM_ROUTING_EVAL_SAMPLING_RATE: number;
+};
+
+type LlmRoutingLane = "ASSIST_RESEARCH" | "COMPOSITION";
+
 export type EffectiveLlmRuntimeSettings = {
   enabled: boolean;
   mode: "disabled" | "mock" | "live";
+  laneRouting: {
+    enabled: boolean;
+    lanes: {
+      assist: "ASSIST_RESEARCH";
+      composition: "COMPOSITION";
+    };
+    effectiveModelByLane: Record<LlmRoutingLane, string>;
+    reasoningEffortByLane: Record<LlmRoutingLane, "none" | "low" | "medium" | "high" | "xhigh">;
+    maxCostUsdPerRunByLane: Record<LlmRoutingLane, number>;
+    routingLogEffectiveModel: boolean;
+    routingEvalSamplingRate: number;
+  };
   killSwitchEnabled: boolean;
   promptVersion: string | null;
   approvedPromptVersions: string[];
@@ -50,7 +76,7 @@ export type EffectiveLlmRuntimeSettings = {
 
 @Injectable()
 export class LlmControlPlaneService {
-  private readonly env = loadAppEnv();
+  private readonly env = loadAppEnv() as LlmControlPlaneEnvShape;
 
   constructor(private readonly eventLedgerService: EventLedgerService) {}
 
@@ -319,10 +345,12 @@ export class LlmControlPlaneService {
         enabled: this.env.LLM_ENABLED,
         mode: this.env.LLM_MODE as LlmRuntimeMode,
         provider: this.env.LLM_PROVIDER,
-        primaryModelAlias: this.env.LLM_OPENAI_MODEL,
-        primaryModelResolved: this.env.LLM_OPENAI_USE_SNAPSHOT && this.env.LLM_OPENAI_MODEL_SNAPSHOT?.trim()
-          ? this.env.LLM_OPENAI_MODEL_SNAPSHOT.trim()
-          : this.env.LLM_OPENAI_MODEL,
+        primaryModelAlias: this.env.LLM_MODEL_ROUTING_ENABLED ? this.env.LLM_ASSIST_PRIMARY_MODEL : this.env.LLM_OPENAI_MODEL,
+        primaryModelResolved: this.env.LLM_MODEL_ROUTING_ENABLED
+          ? this.env.LLM_ASSIST_PRIMARY_MODEL
+          : this.env.LLM_OPENAI_USE_SNAPSHOT && this.env.LLM_OPENAI_MODEL_SNAPSHOT?.trim()
+            ? this.env.LLM_OPENAI_MODEL_SNAPSHOT.trim()
+            : this.env.LLM_OPENAI_MODEL,
         fallbackEnabled: this.env.LLM_FALLBACK_ENABLED,
         fallbackModel: this.env.LLM_FALLBACK_MODEL,
         reasoningEffort: this.env.LLM_OPENAI_REASONING_EFFORT,
@@ -348,10 +376,33 @@ export class LlmControlPlaneService {
       domain: "assist",
       mode
     });
+    const effectiveModelByLane = this.resolveEffectiveModelByLane();
 
     return {
       enabled: record.enabled,
       mode,
+      laneRouting: {
+        enabled: this.env.LLM_MODEL_ROUTING_ENABLED,
+        lanes: {
+          assist: "ASSIST_RESEARCH",
+          composition: "COMPOSITION"
+        },
+        effectiveModelByLane,
+        reasoningEffortByLane: {
+          ASSIST_RESEARCH: this.env.LLM_MODEL_ROUTING_ENABLED
+            ? this.env.LLM_ASSIST_REASONING_EFFORT
+            : this.env.LLM_OPENAI_REASONING_EFFORT,
+          COMPOSITION: this.env.LLM_MODEL_ROUTING_ENABLED
+            ? this.env.LLM_COMPOSITION_REASONING_EFFORT
+            : this.env.LLM_OPENAI_REASONING_EFFORT
+        },
+        maxCostUsdPerRunByLane: {
+          ASSIST_RESEARCH: this.env.LLM_ASSIST_MAX_COST_USD_PER_RUN,
+          COMPOSITION: this.env.LLM_COMPOSITION_MAX_COST_USD_PER_RUN
+        },
+        routingLogEffectiveModel: this.env.LLM_ROUTING_LOG_EFFECTIVE_MODEL,
+        routingEvalSamplingRate: this.env.LLM_ROUTING_EVAL_SAMPLING_RATE
+      },
       killSwitchEnabled: record.killSwitchEnabled,
       promptVersion: record.promptVersion ?? this.env.LLM_OPENAI_PROMPT_CACHE_KEY ?? null,
       approvedPromptVersions: this.readStringArray(record.approvedPromptVersions),
@@ -450,6 +501,23 @@ export class LlmControlPlaneService {
 
   private toJsonObject(value: Record<string, unknown>): Prisma.InputJsonValue {
     return value as Prisma.InputJsonValue;
+  }
+
+  private resolveEffectiveModelByLane(): Record<LlmRoutingLane, string> {
+    if (this.env.LLM_MODEL_ROUTING_ENABLED) {
+      return {
+        ASSIST_RESEARCH: this.env.LLM_ASSIST_PRIMARY_MODEL,
+        COMPOSITION: this.env.LLM_COMPOSITION_PRIMARY_MODEL
+      };
+    }
+
+    const resolved = this.env.LLM_OPENAI_USE_SNAPSHOT && this.env.LLM_OPENAI_MODEL_SNAPSHOT?.trim()
+      ? this.env.LLM_OPENAI_MODEL_SNAPSHOT.trim()
+      : this.env.LLM_OPENAI_MODEL;
+    return {
+      ASSIST_RESEARCH: resolved,
+      COMPOSITION: resolved
+    };
   }
 }
 
