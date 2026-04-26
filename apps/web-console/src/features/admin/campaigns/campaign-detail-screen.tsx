@@ -232,6 +232,57 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
     (a, b) => optionalCategoryOrder.indexOf(a.category) - optionalCategoryOrder.indexOf(b.category)
   );
 
+  const fixedRequiredCardModel: Array<{
+    category: CampaignLaunchCheckGroup["category"];
+    title: string;
+  }> = [
+    { category: "lead_readiness", title: "Lead Readiness" },
+    { category: "message_readiness", title: "Message Readiness" },
+    { category: "delivery_readiness", title: "Delivery Readiness" },
+    { category: "launch_authority_readiness", title: "Launch Authority Readiness" }
+  ];
+
+  const fixedRequiredCards = fixedRequiredCardModel.map((card) => {
+    const matchedGroup = sortedRequiredGroups.find((group) => group.category === card.category) ?? null;
+    const failingChecks = (matchedGroup?.checks ?? []).filter((check) => !check.passed);
+    const hasBlockingFailures = failingChecks.length > 0;
+    const topFailingCheck = failingChecks[0] ?? null;
+    const promotedOptionalContributors = (matchedGroup?.checks ?? []).filter((check) => Boolean(check.promotedFromOptional));
+
+    const reasonByCategory: Record<string, string> = {
+      lead_readiness: "Lead source and audience readiness are not yet passing.",
+      message_readiness: "Message governance and review readiness are not yet passing.",
+      delivery_readiness: "Delivery dependencies are not yet passing.",
+      launch_authority_readiness: "Lifecycle authority checks are not yet passing."
+    };
+    const nextActionByCategory: Record<string, string> = {
+      lead_readiness: "Resolve lead source blockers and rerun launch checks.",
+      message_readiness: "Resolve copy/review blockers and rerun launch checks.",
+      delivery_readiness: "Resolve sendability/template blockers and rerun launch checks.",
+      launch_authority_readiness: "Resolve lifecycle blockers and rerun launch checks."
+    };
+
+    const reason = hasBlockingFailures
+      ? asString(topFailingCheck?.details, reasonByCategory[card.category] ?? "Required readiness has blockers.")
+      : promotedOptionalContributors.length > 0
+        ? "Required readiness passed; promoted optional contributors are visible in evidence."
+        : "All required checks for this card are passing.";
+
+    const nextAction = hasBlockingFailures
+      ? nextActionByCategory[card.category] ?? "Resolve blockers and rerun launch checks."
+      : "Maintain readiness and rerun launch checks after dependency or policy changes.";
+
+    return {
+      ...card,
+      group: matchedGroup,
+      checks: matchedGroup?.checks ?? [],
+      hasBlockingFailures,
+      reason,
+      nextAction,
+      promotedOptionalContributors
+    };
+  });
+
   const failedRequiredChecks = sortedRequiredGroups.flatMap((group) => group.checks.filter((check) => !check.passed));
   const failedPromotedRequiredChecks = failedRequiredChecks.filter((check) => Boolean(check.promotedFromOptional));
 
@@ -802,7 +853,10 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
           </article>
 
           <article id="composition-runs" style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
-            <h2 style={{ marginTop: 0 }}>Launch checks result</h2>
+            <h2 style={{ marginTop: 0 }}>Launch readiness cards (v1.5)</h2>
+            <small style={{ display: "block", marginBottom: 8 }}>
+              Consistent with launch workspace semantics: fixed required readiness cards plus optional governance groups.
+            </small>
             {!lastLaunchChecks ? (
               <EmptyStatePanel
                 state="awaiting_first_run"
@@ -818,18 +872,18 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
                 <div>overall passed: {String(Boolean(lastLaunchChecks.passed))}</div>
                 {failedPromotedRequiredChecks.length > 0 ? (
                   <p style={{ marginBottom: 0, color: "#92400e" }}>
-                    Promoted requirements failing: {failedPromotedRequiredChecks.map((check) => check.key).join(", ")}
+                    Promoted required checks failing: {failedPromotedRequiredChecks.map((check) => check.key).join(", ")}
                   </p>
                 ) : null}
 
                 <section style={{ marginTop: 8 }}>
-                  <h3 style={{ marginTop: 0, marginBottom: 8 }}>Required readiness</h3>
+                  <h3 style={{ marginTop: 0, marginBottom: 8 }}>Required readiness cards</h3>
                   <div style={{ display: "grid", gap: 8 }}>
-                    {sortedRequiredGroups.map((group, index) => {
-                      const groupPassed = group.failed === 0;
+                    {fixedRequiredCards.map((card, index) => {
+                      const groupPassed = !card.hasBlockingFailures;
                       return (
                         <article
-                          key={`${group.category}-${index}`}
+                          key={`${card.category}-${index}`}
                           style={{
                             border: `1px solid ${groupPassed ? "#86efac" : "#fca5a5"}`,
                             background: groupPassed ? "#f0fdf4" : "#fef2f2",
@@ -837,17 +891,25 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
                             padding: 10
                           }}
                         >
-                          <strong>{group.category}</strong> · {groupPassed ? "pass" : "blocker"}
+                          <strong>{card.title}</strong> · {groupPassed ? "pass" : "blocker"}
                           <div style={{ marginTop: 4 }}>
-                            {group.failed > 0 ? `${group.failed} failing required check(s)` : "All required checks passing"}
+                            <strong>Reason:</strong> {card.reason}
+                          </div>
+                          <div style={{ marginTop: 4 }}>
+                            <strong>Next action:</strong> {card.nextAction}
                           </div>
                           <details style={{ marginTop: 8 }}>
                             <summary>Evidence</summary>
+                            {card.promotedOptionalContributors.length > 0 ? (
+                              <p style={{ marginBottom: 8, color: "#92400e" }}>
+                                Promoted optional contributors: {card.promotedOptionalContributors.map((check) => check.key).join(", ")}
+                              </p>
+                            ) : null}
                             <ul style={{ marginBottom: 0 }}>
-                              {group.checks.map((check, checkIndex) => (
+                              {card.checks.map((check, checkIndex) => (
                                 <li key={`${check.key}-${checkIndex}`}>
                                   {check.key} · passed:{String(Boolean(check.passed))}
-                                  {check.promotedFromOptional ? " · promoted from optional" : ""} · {asString(check.details, "no details")}
+                                  {check.promotedFromOptional ? " · PROMOTED REQUIRED" : ""} · {asString(check.details, "no details")}
                                 </li>
                               ))}
                             </ul>
@@ -859,7 +921,12 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
                 </section>
 
                 <section style={{ marginTop: 10 }}>
-                  <h3 style={{ marginTop: 0, marginBottom: 8 }}>Optional readiness</h3>
+                  <h3 style={{ marginTop: 0, marginBottom: 8 }}>Optional readiness groups</h3>
+                  <small style={{ display: "block", marginBottom: 8 }}>
+                    {campaignType === "BUSINESS"
+                      ? "BUSINESS campaigns emphasize minimal-input launch flow; optional governance remains inspectable here and in launch workspace."
+                      : "AGENCY campaigns keep optional governance highly visible for client-context operations."}
+                  </small>
                   <div style={{ display: "grid", gap: 8 }}>
                     {sortedOptionalGroups.map((group, index) => {
                       const groupPassed = group.failed === 0;
@@ -875,7 +942,14 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
                         >
                           <strong>{group.category}</strong> · {groupPassed ? "healthy" : "advisory gaps"}
                           <div style={{ marginTop: 4 }}>
-                            {group.failed > 0 ? `${group.failed} optional check(s) not passing` : "All optional checks passing"}
+                            <strong>Reason:</strong>{" "}
+                            {group.failed > 0 ? `${group.failed} optional check(s) are not passing` : "All optional checks are passing."}
+                          </div>
+                          <div style={{ marginTop: 4 }}>
+                            <strong>Next action:</strong>{" "}
+                            {group.failed > 0
+                              ? "Review advisory gaps, address what matters for this campaign, and rerun launch checks."
+                              : "Continue monitoring optional governance as campaign context evolves."}
                           </div>
                           <details style={{ marginTop: 8 }}>
                             <summary>Evidence</summary>

@@ -41,7 +41,9 @@ export function CampaignLaunchWorkspaceHomeScreen() {
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <div>
           <h1 style={{ margin: 0 }}>Campaign launch workspace</h1>
-          <p style={{ marginTop: 6, marginBottom: 0 }}>Stage-based orchestration for assembling dependencies, checking readiness, and launching campaigns.</p>
+          <p style={{ marginTop: 6, marginBottom: 0 }}>
+            Stage-based orchestration aligned to v1.5 readiness cards: fixed required cards plus optional governance groups.
+          </p>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <Link href="/admin/campaigns/new">Create campaign</Link>
@@ -55,11 +57,16 @@ export function CampaignLaunchWorkspaceHomeScreen() {
       <MutationStatus error={error} notice={null} onRetry={() => void load()} />
 
       <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, background: "#f8fafc" }}>
-        <h2 style={{ marginTop: 0 }}>How this workspace works</h2>
+        <h2 style={{ marginTop: 0 }}>How this workspace works (v1.5 readiness model)</h2>
         <p style={{ marginTop: 0 }}>
           Use this shell to move through launch stages in order. Reusable assets stay in their existing admin forms; this workspace coordinates readiness, blockers,
           and launch actions.
         </p>
+        <ul style={{ marginTop: 0, marginBottom: 10, paddingLeft: 18 }}>
+          <li>Required readiness is represented by four fixed cards: Lead, Message, Delivery, and Launch Authority.</li>
+          <li>Optional readiness groups remain visible as governance/advisory signals.</li>
+          <li>Reasons and next actions are shown per card to guide remediation.</li>
+        </ul>
         <ol style={{ margin: 0, paddingLeft: 18 }}>
           {STAGES.map((stage) => (
             <li key={stage}>{stage}</li>
@@ -67,11 +74,23 @@ export function CampaignLaunchWorkspaceHomeScreen() {
         </ol>
       </article>
 
+      <article style={{ border: "1px solid #dbeafe", borderRadius: 10, padding: 12, background: "#eff6ff" }}>
+        <h2 style={{ marginTop: 0, marginBottom: 8 }}>Campaign-type guidance</h2>
+        <ul style={{ margin: 0, paddingLeft: 18 }}>
+          <li>
+            <strong>BUSINESS:</strong> minimal-input create path is intentional. Start quickly, then use readiness cards to close required blockers.
+          </li>
+          <li>
+            <strong>AGENCY:</strong> optional governance should stay highly visible due to client-context and operational controls.
+          </li>
+        </ul>
+      </article>
+
       <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
         <h2 style={{ marginTop: 0, marginBottom: 8 }}>Pinned blockers and next actions</h2>
         <ul style={{ margin: 0, paddingLeft: 18 }}>
-          <li>Draft campaigns: {draftCount} (next action: run launch checks in campaign workspace)</li>
-          <li>Awaiting launch checks/approval: {awaitingChecksCount} (next action: review readiness and approve)</li>
+          <li>Draft campaigns: {draftCount} (next action: run launch checks to populate required readiness cards)</li>
+          <li>Awaiting launch checks/approval: {awaitingChecksCount} (next action: resolve required-card blockers and approve)</li>
           <li>
             Missing upstream dependencies? Use quick links: <Link href="/admin/playbooks">Playbooks</Link> · <Link href="/admin/offers">Offers</Link> ·{" "}
             <Link href="/admin/sequence-presets">Sequence presets</Link> · <Link href="/admin/templates">Templates</Link>
