@@ -272,3 +272,30 @@ Compatibility adapters remain in place until all exit criteria are continuously 
 - **Sandbox interpretation:** sandbox rehearsal evidence may inform triage, but lifecycle approval/activation authority remains bound to live launch checks.
 - **Lane nuance:** BUSINESS flows emphasize simplified/default-oriented UX; AGENCY flows emphasize richer governance/client-context visibility; both preserve identical readiness/lifecycle authority semantics.
 
+### Group 7 final rollout governance, exit criteria, and controlled deprecation window (Step 173)
+
+#### Compatibility window operating contract
+
+- Grouped required/optional readiness taxonomy is canonical for launch interpretation.
+- Legacy flat checks remain available as compatibility output during the transition window.
+- Lifecycle approval/activation authority remains tied to required + promoted-required launch-check semantics.
+- Compatibility fallbacks remain fallback-only and must not become a primary interpretation path.
+- Group 7 verifier/runtime trust gates must stay green throughout rollout.
+
+#### Exit criteria for legacy flat-check deprecation eligibility
+
+Compatibility retirement may proceed only when all conditions are true:
+
+1. Supported launch/detail/workspace consumers use grouped readiness as primary interpretation.
+2. Lifecycle compatibility fallback paths are no longer required for supported flows.
+3. Runtime validation matrix and Step 168-173 verifier chain remain consistently green.
+4. Operator/admin transition guidance has been adopted operationally.
+5. No active critical incident requires flat-check-first interpretation.
+
+#### Controlled deprecation window and rollback posture
+
+- **Eligibility phase:** criteria monitored while compatibility output remains enabled.
+- **Controlled deprecation phase:** fallback-only compatibility views remain available for debug/incident handling while primary UX stays grouped-first.
+- **Retirement decision gate:** explicit governance signoff required before removing fallback paths.
+- **Rollback/pause trigger:** any verifier-chain regression, runtime matrix trust-gate regression, or incident requiring legacy-first interpretation pauses retirement and keeps compatibility output active.
+

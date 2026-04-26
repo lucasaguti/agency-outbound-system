@@ -82,6 +82,13 @@ Run deterministic launch checks before enabling sends, using required vs optiona
 - [ ] BUSINESS vs AGENCY UX differences are documented without changing shared readiness/lifecycle authority foundations.
 - [ ] Transition-state rollout playbook guidance is present in operator/admin documentation.
 
+## Group 7 final rollout governance and controlled deprecation checks (Step 173)
+- [ ] Compatibility-window contract remains explicit (grouped canonical, flat compatibility retained, lifecycle required/promoted-required authority).
+- [ ] Legacy deprecation exit criteria remain documented and all-conditions-required.
+- [ ] Controlled deprecation window includes rollback/pause triggers.
+- [ ] Step 168-173 verifier scripts and package wiring are present and runnable.
+- [ ] Runtime matrix trust-gate references include final Group 7 governance convergence expectations.
+
 ## Exit Criteria
 - [ ] One seeded campaign can be launched and enrolled.
 - [ ] No policy guardrail violations remain.
