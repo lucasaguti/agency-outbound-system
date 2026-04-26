@@ -570,6 +570,35 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
 
   const fixedRequiredCards = fixedRequiredCardModel.map((card) => {
     const matchedGroup = sortedRequiredGroups.find((group) => group.category === card.category) ?? null;
+    const failingChecks = (matchedGroup?.checks ?? []).filter((check) => !check.passed);
+    const topFailingCheck = failingChecks[0] ?? null;
+    const promotedOptionalContributors = (matchedGroup?.checks ?? []).filter((check) => Boolean(check.promotedFromOptional));
+
+    const reasonByCategory: Record<string, string> = {
+      lead_readiness: "No eligible contacts available yet.",
+      message_readiness: "Template path is incomplete.",
+      delivery_readiness: "Sending identity is not ready.",
+      launch_authority_readiness: "Approval path cannot proceed until required checks pass."
+    };
+
+    const nextActionByCategory: Record<string, string> = {
+      lead_readiness: "Import or materialize leads.",
+      message_readiness: "Resolve template path.",
+      delivery_readiness: "Fix sending identity readiness.",
+      launch_authority_readiness: "Resolve required blockers and run launch checks again."
+    };
+
+    const hasBlockingFailures = failingChecks.length > 0;
+    const reason = hasBlockingFailures
+      ? asString(topFailingCheck?.details, reasonByCategory[card.category] ?? "Required readiness has blockers.")
+      : promotedOptionalContributors.length > 0
+        ? "Required readiness passed; promoted optional contributors are visible in evidence."
+        : "All required checks in this card are currently passing.";
+
+    const nextAction = hasBlockingFailures
+      ? nextActionByCategory[card.category] ?? "Resolve blockers and rerun launch checks."
+      : "Maintain readiness and rerun launch checks after dependency changes.";
+
     return {
       ...card,
       group: matchedGroup,
@@ -578,7 +607,10 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
       total: matchedGroup?.total ?? 0,
       checks: matchedGroup?.checks ?? [],
       hasData: Boolean(matchedGroup),
-      groupPassed: matchedGroup ? matchedGroup.failed === 0 : false
+      groupPassed: matchedGroup ? matchedGroup.failed === 0 : false,
+      reason,
+      nextAction,
+      promotedOptionalContributors
     };
   });
 
@@ -1104,6 +1136,12 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
                         }}
                       >
                         <strong>{card.label}</strong> · {card.groupPassed ? "pass" : "blocker"}
+                        <div style={{ marginTop: 6 }}>
+                          <strong>Reason:</strong> {card.reason}
+                        </div>
+                        <div style={{ marginTop: 4 }}>
+                          <strong>Next action:</strong> {card.nextAction}
+                        </div>
                         <div style={{ marginTop: 4 }}>
                           {!card.hasData
                             ? "No category evidence captured in this workspace run."
@@ -1116,12 +1154,20 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
                         </small>
                         <details style={{ marginTop: 8 }}>
                           <summary>Evidence</summary>
+                          {card.promotedOptionalContributors.length > 0 ? (
+                            <p style={{ marginBottom: 8, color: "#92400e" }}>
+                              Promoted optional contributors: {card.promotedOptionalContributors.map((check) => check.key).join(", ")}
+                            </p>
+                          ) : null}
                           <ul style={{ marginBottom: 0 }}>
                             {card.checks.length > 0 ? (
                               card.checks.map((check, checkIndex) => (
                                 <li key={`${check.key}-${checkIndex}`}>
                                   {check.key} · passed:{String(Boolean(check.passed))}
                                   {check.promotedFromOptional ? " · promoted from optional" : ""} · {asString(check.details, "no details")}
+                                  {Array.isArray(check.reasonCodes) && check.reasonCodes.length > 0
+                                    ? ` · reasonCodes:${check.reasonCodes.join(",")}`
+                                    : ""}
                                 </li>
                               ))
                             ) : (
