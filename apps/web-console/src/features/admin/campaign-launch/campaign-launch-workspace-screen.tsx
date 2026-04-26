@@ -699,6 +699,18 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
   const evaluationContext = asString(campaign?.evaluationWindowStatus, "");
   const freezeReason = asString(campaign?.freezeReason, "");
   const campaignType = asString(campaign?.campaignType, "AGENCY");
+  const isBusinessCampaign = campaignType === "BUSINESS";
+  const sandboxCreateLabel = isBusinessCampaign ? "Create quick rehearsal session" : "Create governance rehearsal session";
+  const sandboxStartLabel = isBusinessCampaign ? "Start quick sandbox run" : "Start governance sandbox run";
+  const sandboxGuidanceTitle = isBusinessCampaign
+    ? "BUSINESS sandbox guidance"
+    : "AGENCY sandbox guidance";
+  const sandboxGuidanceBody = isBusinessCampaign
+    ? "Use sandbox for quick rehearsal of lead/copy/materialization outcomes with minimal-input workflow. Optional governance detail can remain collapsed unless troubleshooting requires expansion."
+    : "Use sandbox for governance-visible rehearsal with stronger client-context QA traceability. Review optional/promoted evidence and materialization context before live lifecycle transitions.";
+  const sandboxStartReasonSuggestion = isBusinessCampaign
+    ? "Quick pre-launch rehearsal for business minimal-input campaign"
+    : "Governance-focused rehearsal for agency campaign with client-facing QA visibility";
 
   const returnTo = `/admin/campaigns/${encodeURIComponent(campaignId)}/launch?stage=${encodeURIComponent(selectedStage)}&campaignId=${encodeURIComponent(campaignId)}`;
   const selectedSandboxSession = sandboxSessions.find((row) => asString(row.id, "") === selectedSandboxSessionId) ?? null;
@@ -953,6 +965,13 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
               Sandbox signoff does not activate campaign. Approve/Activate still require real launch checks.
             </div>
           </article>
+          <article style={{ border: "1px solid #dbeafe", background: "#eff6ff", borderRadius: 8, padding: 10, marginBottom: 10 }}>
+            <strong>{sandboxGuidanceTitle}</strong>
+            <div style={{ marginTop: 4 }}>{sandboxGuidanceBody}</div>
+            <small style={{ display: "block", marginTop: 6 }}>
+              Presentation differs by campaign type, but sandbox authority remains advisory/no-dispatch for both BUSINESS and AGENCY campaigns.
+            </small>
+          </article>
 
           <div style={{ display: "grid", gap: 8 }}>
             <label>
@@ -1006,7 +1025,7 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
 
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <button type="button" disabled={loading || sandboxMutating} onClick={() => void onCreateSandboxSession()}>
-                {sandboxMutating ? "Creating…" : "Create sandbox session"}
+                {sandboxMutating ? "Creating…" : sandboxCreateLabel}
               </button>
             </div>
 
@@ -1070,10 +1089,11 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
               Start reason (optional)
               <input value={sandboxStartReason} onChange={(event) => setSandboxStartReason(event.target.value)} disabled={loading || sandboxMutating} />
             </label>
+            <small style={{ display: "block", color: "#475569" }}>Suggested: {sandboxStartReasonSuggestion}</small>
 
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <button type="button" disabled={loading || sandboxMutating || !selectedSandboxSessionId} onClick={() => void onStartSandboxSession()}>
-                {sandboxMutating ? "Starting…" : "Start sandbox run"}
+                {sandboxMutating ? "Starting…" : sandboxStartLabel}
               </button>
               {selectedSandboxSessionId ? (
                 <Link href={`/admin/campaigns/sandbox/${encodeURIComponent(selectedSandboxSessionId)}`}>Open sandbox review</Link>
