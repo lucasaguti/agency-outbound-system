@@ -84,6 +84,9 @@ export function SandboxSessionReviewScreen({ sessionId }: { sessionId: string })
     () => artifacts.find((row) => asString(row.artifactType, "") === "sandbox.launch-checks") ?? ({} as Record<string, unknown>),
     [artifacts]
   );
+  const launchChecksPayload = asObject(asObject(launchChecks).payload);
+  const requiredGroups = asArray(launchChecksPayload.requiredGroups);
+  const optionalGroups = asArray(launchChecksPayload.optionalGroups);
   const leadMaterializationSummaryArtifact = useMemo(
     () =>
       artifacts.find((row) => asString(row.artifactType, "") === "sandbox.runtime.lead-materialization-summary") ??
@@ -229,7 +232,15 @@ export function SandboxSessionReviewScreen({ sessionId }: { sessionId: string })
         <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
           <h2 style={{ marginTop: 0 }}>Runtime Trace</h2>
           <div>
-            <strong>Launch check status:</strong> {String(Boolean(asObject(launchChecks).payload ? asObject(asObject(launchChecks).payload).passed : false))}
+            <strong>Launch check status:</strong> {String(Boolean(launchChecksPayload.passed))}
+          </div>
+          <div>
+            <strong>Required readiness groups:</strong> {requiredGroups.length} · <strong>Optional readiness groups:</strong> {optionalGroups.length}
+          </div>
+          <div>
+            <small>
+              Sandbox review uses the same required/optional readiness model as launch workspace and campaign detail, while remaining advisory-only and non-activating.
+            </small>
           </div>
           <div>
             <strong>Queue transitions:</strong>
