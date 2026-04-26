@@ -907,7 +907,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
                             <summary>Evidence</summary>
                             {card.promotedOptionalContributors.length > 0 ? (
                               <p style={{ marginBottom: 8, color: "#92400e" }}>
-                                Promoted optional contributors: {card.promotedOptionalContributors.map((check) => check.key).join(", ")}
+                                Promoted optional contributors (promoted from optional): {card.promotedOptionalContributors.map((check) => check.key).join(", ")}
                               </p>
                             ) : null}
                             <ul style={{ marginBottom: 0 }}>

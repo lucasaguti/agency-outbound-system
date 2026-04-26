@@ -66,6 +66,14 @@ Run deterministic launch checks before enabling sends, using required vs optiona
 - [ ] Group 6 regression hardening verifier coverage is present.
 - [ ] Step 162-167 verifier/script wiring is present and runnable.
 
+## Group 7 consolidation validation checks (Steps 168-170)
+- [ ] Dual-output migration bridge contract remains explicit and exposed in launch-check responses.
+- [ ] Compatibility adapters remain marked as fallback-only during controlled deprecation.
+- [ ] Exit criteria for compatibility retirement remain documented and machine-verified.
+- [ ] Group 1-6 prerequisite verifier scripts remain present.
+- [ ] Consolidated Group 7 verifier-suite guard (`step170`) is wired and runnable.
+- [ ] Prior group verifiers remain prerequisites (not replaced) in rollout governance.
+
 ## Exit Criteria
 - [ ] One seeded campaign can be launched and enrolled.
 - [ ] No policy guardrail violations remain.
