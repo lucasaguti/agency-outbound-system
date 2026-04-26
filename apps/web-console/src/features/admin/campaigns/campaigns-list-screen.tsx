@@ -6,12 +6,15 @@ import { MutationStatus } from "@/components/workflow/mutation-status";
 import { createCampaignsApi } from "@/features/campaigns/api/campaigns-api";
 import { asArray, asString } from "@/features/admin/shared/value-utils";
 import { useApi } from "@/providers/api-provider";
+import { useSession } from "@/providers/session-provider";
 
 type CampaignRecord = Record<string, unknown>;
 
 export function CampaignsListScreen() {
   const api = useApi();
+  const { session } = useSession();
   const campaignsApi = useMemo(() => createCampaignsApi(api), [api]);
+  const isBusinessOwnership = session?.ownershipAccountType === "BUSINESS";
 
   const [campaigns, setCampaigns] = useState<CampaignRecord[]>([]);
   const [campaignTypeFilter, setCampaignTypeFilter] = useState<"ALL" | "BUSINESS" | "AGENCY">("ALL");
@@ -47,7 +50,9 @@ export function CampaignsListScreen() {
         <div>
           <h1 style={{ margin: 0 }}>Campaigns</h1>
           <p style={{ marginTop: 6, marginBottom: 0 }}>
-            Launch checks, approval, activation, and evaluation visibility across business-owned and client-facing agency campaigns.
+            {isBusinessOwnership
+              ? "Launch checks, approval, activation, and evaluation visibility for business workflows without client-layer dependency."
+              : "Launch checks, approval, activation, and evaluation visibility across business-owned and client-facing agency campaigns."}
           </p>
         </div>
         <div style={{ display: "flex", gap: 8 }}>
@@ -108,7 +113,9 @@ export function CampaignsListScreen() {
                     <td style={{ padding: 8 }}>{asString(copyReview.reviewStatus, "n/a")}</td>
                     <td style={{ padding: 8 }}>
                       <div>campaignId:{asString(row.id)}</div>
-                      <div>clientScope:{asString(row.clientId, "none")}</div>
+                      <div>
+                        {campaignType === "BUSINESS" ? "clientScope:not_applicable_for_business" : `clientScope:${asString(row.clientId, "none")}`}
+                      </div>
                       <div>windowId:{asString(evaluation.id, "n/a")}</div>
                     </td>
                   </tr>
