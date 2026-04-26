@@ -73,6 +73,12 @@ Prove the campaign can launch without guardrail overrides.
 - Campaign ID and launch validation timestamp.
 - Any blocked-contacts summary (duplicates/suppressions).
 
+**v1.5 interpretation guardrails (required for signoff)**
+- Treat grouped required/optional launch-check output as canonical for launch decisions.
+- Treat legacy flat checks as temporary compatibility/fallback evidence only.
+- Treat policy-promoted optional checks as required blockers when present.
+- Treat sandbox evidence as advisory/no-dispatch rehearsal only; approve/activate authority remains lifecycle launch checks.
+
 ---
 
 ### Step 4 — Execute enrollment and monitor initial sends
