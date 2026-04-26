@@ -177,6 +177,7 @@ export class CampaignSandboxService {
     }
 
     this.assertClientReadable(session.campaign.clientId, context);
+    const dependencySnapshotContext = this.buildDependencySnapshotContext(session);
 
     if (["COMPLETED", "CANCELED", "FAILED"].includes(String(session.status))) {
       throw new BadRequestException("Sandbox session cannot be started from terminal status");
@@ -208,6 +209,11 @@ export class CampaignSandboxService {
             },
             {
               sessionId,
+              artifactType: "sandbox.runtime.dependency-snapshot-context",
+              payload: dependencySnapshotContext
+            },
+            {
+              sessionId,
               artifactType: "sandbox.runtime.queue-transition-timeline",
               payload: {
                 transitions: [
@@ -230,7 +236,10 @@ export class CampaignSandboxService {
           data: {
             sessionId,
             eventType: "campaign_sandbox_launch_checks_failed",
-            payload: this.buildFailedLaunchChecksSummary(launchChecks)
+            payload: {
+              ...this.buildFailedLaunchChecksSummary(launchChecks),
+              dependencySnapshotContext
+            }
           }
         }),
         (prisma as any).campaignSandboxQueueState.create({
@@ -351,7 +360,6 @@ export class CampaignSandboxService {
       sequenceStepCount: Number(session.campaign.sequencePreset?.stepCount ?? 0)
     });
     const liveEquivalentTimingEvidence = this.buildLiveEquivalentTimingEvidence(session.campaign.sequencePreset);
-    const dependencySnapshotContext = this.buildDependencySnapshotContext(session);
     const compositionEligibilityTraces = this.buildCompositionEligibilityTraces(prepared);
     const mockRenderedCopy = this.buildMockRenderedCopy({
       prepared,
@@ -488,7 +496,8 @@ export class CampaignSandboxService {
               manualSelectionLimit: MANUAL_SELECTION_LIMIT,
               syntheticLimit: SYNTHETIC_LIMIT,
               mixedTotalLimit: MIXED_TOTAL_LIMIT
-            }
+            },
+            dependencySnapshotContext
           }
         }
       }),
@@ -569,6 +578,7 @@ export class CampaignSandboxService {
   }
 
   private buildCampaignSnapshot(campaign: Record<string, unknown>) {
+    const resolvedDefaultsProvenance = this.buildResolvedDefaultsProvenance(campaign);
     return {
       capturedAt: new Date().toISOString(),
       campaign: {
@@ -582,6 +592,7 @@ export class CampaignSandboxService {
         allowDeterministicFallback: campaign.allowDeterministicFallback,
         requireHumanReviewForPremium: campaign.requireHumanReviewForPremium,
         templateSet: campaign.templateSet,
+        resolvedDefaultsProvenance,
         geographyScope: campaign.geographyScope,
         icpSummary: campaign.icpSummary
       },
@@ -589,7 +600,14 @@ export class CampaignSandboxService {
         clientProfile: campaign.clientProfile,
         playbookVersion: campaign.playbookVersion,
         offerProfile: campaign.offerProfile,
-        sequencePreset: campaign.sequencePreset
+        sequencePreset: campaign.sequencePreset,
+        dependencyPath: {
+          clientProfileId: campaign.clientProfileId,
+          playbookVersionId: campaign.playbookVersionId,
+          offerProfileId: campaign.offerProfileId,
+          sequencePresetId: campaign.sequencePresetId,
+          primaryTemplateIds: this.readPrimaryTemplateIds(campaign.templateSet)
+        }
       },
       dataBoundary: {
         sandboxWritesOnly: true,
@@ -948,11 +966,20 @@ export class CampaignSandboxService {
   }
 
   private buildDependencySnapshotContext(session: any) {
+    const resolvedDefaultsProvenance = this.buildResolvedDefaultsProvenance(session.campaign ?? {});
     return {
       campaignId: session.campaignId,
       clientId: session.campaign?.clientId ?? null,
       campaignName: session.campaign?.campaignName ?? null,
       campaignStatus: session.campaign?.status ?? null,
+      dependencyPath: {
+        clientProfileId: session.campaign?.clientProfileId ?? null,
+        playbookVersionId: session.campaign?.playbookVersionId ?? null,
+        offerProfileId: session.campaign?.offerProfileId ?? null,
+        sequencePresetId: session.campaign?.sequencePresetId ?? null,
+        primaryTemplateIds: this.readPrimaryTemplateIds(session.campaign?.templateSet)
+      },
+      resolvedDefaultsProvenance,
       sequencePreset: {
         id: session.campaign?.sequencePreset?.id ?? null,
         name: session.campaign?.sequencePreset?.name ?? null,
@@ -960,6 +987,52 @@ export class CampaignSandboxService {
       },
       dispatchMode: SANDBOX_DISPATCH_MODE_NO_DISPATCH,
       capturedAt: new Date().toISOString()
+    };
+  }
+
+  private asRecord(value: unknown): Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  }
+
+  private readPrimaryTemplateIds(templateSet: unknown): string[] {
+    const payload = this.asRecord(templateSet);
+    const list = payload.primaryTemplateIds;
+    if (!Array.isArray(list)) {
+      return [];
+    }
+    return list
+      .filter((entry): entry is string => typeof entry === "string")
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0);
+  }
+
+  private buildResolvedDefaultsProvenance(campaign: Record<string, unknown>) {
+    const templateSet = this.asRecord(campaign.templateSet);
+    const assemblyProvenance = this.asRecord(templateSet.assemblyProvenance);
+    const components = this.asRecord(assemblyProvenance.components);
+    const resolvedDefaultsSnapshot = this.asRecord(assemblyProvenance.resolvedDefaultsSnapshot);
+
+    return {
+      assemblySource: assemblyProvenance.assemblySource ?? null,
+      resolvedByPolicyContract: assemblyProvenance.resolvedByPolicyContract ?? null,
+      resolvedAt: assemblyProvenance.resolvedAt ?? null,
+      defaultAnchorClientId: assemblyProvenance.defaultAnchorClientId ?? null,
+      components: {
+        clientProfileId: this.asRecord(components.clientProfileId),
+        playbookVersionId: this.asRecord(components.playbookVersionId),
+        offerProfileId: this.asRecord(components.offerProfileId),
+        sequencePresetId: this.asRecord(components.sequencePresetId),
+        primaryTemplateIds: this.asRecord(components.primaryTemplateIds)
+      },
+      resolvedDefaultsSnapshot: {
+        clientProfileId: resolvedDefaultsSnapshot.clientProfileId ?? null,
+        playbookVersionId: resolvedDefaultsSnapshot.playbookVersionId ?? null,
+        offerProfileId: resolvedDefaultsSnapshot.offerProfileId ?? null,
+        sequencePresetId: resolvedDefaultsSnapshot.sequencePresetId ?? null,
+        primaryTemplateIds: Array.isArray(resolvedDefaultsSnapshot.primaryTemplateIds)
+          ? resolvedDefaultsSnapshot.primaryTemplateIds
+          : []
+      }
     };
   }
 
