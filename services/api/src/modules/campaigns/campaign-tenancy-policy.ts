@@ -12,6 +12,21 @@ export interface CampaignTenancyDecision {
   reasonCodes: string[];
 }
 
+export interface ClientLayerAvailabilityInput {
+  ownerAccountType?: TenantAccountType | null;
+  campaignType?: CampaignType | null;
+  clientId?: string | null;
+  principalType?: "operator" | "client";
+}
+
+export interface ClientLayerAvailabilityDecision {
+  enabled: boolean;
+  reasonCodes: string[];
+  allowsClientEntityBinding: boolean;
+  allowsClientPortal: boolean;
+  allowsWeeklySummaryClientLane: boolean;
+}
+
 function normalizeOwnerAccountType(ownerAccountType?: TenantAccountType | null): TenantAccountType {
   // Transitional default while Step 132 Phase B backfill classifies owner records explicitly.
   return ownerAccountType ?? TenantAccountType.AGENCY;
@@ -70,6 +85,62 @@ export function assertCampaignClientBindingRules(input: {
 
   if (input.campaignType === CampaignType.AGENCY && !input.clientId) {
     throw new BadRequestException("agency_campaign_requires_client_context");
+  }
+}
+
+export function isClientLayerEnabledForCampaignContext(input: ClientLayerAvailabilityInput): boolean {
+  return evaluateClientLayerAvailability(input).enabled;
+}
+
+export function evaluateClientLayerAvailability(input: ClientLayerAvailabilityInput): ClientLayerAvailabilityDecision {
+  const reasonCodes: string[] = [];
+  const ownerAccountType = normalizeOwnerAccountType(input.ownerAccountType);
+  const normalizedCampaignType =
+    input.campaignType ?? (input.clientId ? CampaignType.AGENCY : undefined);
+
+  if (ownerAccountType === TenantAccountType.BUSINESS) {
+    reasonCodes.push("business_account_has_no_client_layer_v15");
+    if (input.clientId) {
+      reasonCodes.push("business_context_must_not_bind_client_layer");
+    }
+    if (input.principalType === "client") {
+      reasonCodes.push("client_principal_requires_agency_ownership");
+    }
+  }
+
+  if (ownerAccountType === TenantAccountType.AGENCY) {
+    if (normalizedCampaignType === CampaignType.BUSINESS) {
+      reasonCodes.push("agency_owner_business_campaign_has_no_client_layer");
+    }
+
+    if (normalizedCampaignType === CampaignType.AGENCY && !input.clientId) {
+      reasonCodes.push("agency_campaign_requires_client_context");
+    }
+
+    if (input.principalType === "client" && !input.clientId) {
+      reasonCodes.push("client_principal_requires_client_scope");
+    }
+  }
+
+  const enabled = reasonCodes.length === 0;
+  const allowsClientEntityBinding =
+    ownerAccountType === TenantAccountType.AGENCY && normalizedCampaignType === CampaignType.AGENCY;
+  const allowsClientPortal = enabled;
+  const allowsWeeklySummaryClientLane = enabled;
+
+  return {
+    enabled,
+    reasonCodes,
+    allowsClientEntityBinding,
+    allowsClientPortal,
+    allowsWeeklySummaryClientLane
+  };
+}
+
+export function assertAgencyOnlyClientLayerAccess(input: ClientLayerAvailabilityInput): void {
+  const decision = evaluateClientLayerAvailability(input);
+  if (!decision.enabled) {
+    throw new BadRequestException(decision.reasonCodes[0] ?? "client_layer_unavailable_for_context");
   }
 }
 
