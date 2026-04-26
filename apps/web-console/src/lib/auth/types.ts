@@ -6,6 +6,9 @@ export type ClientRole = "MANAGER" | string;
 export type AuthSession = {
   accessToken: string;
   sub: string;
+  // v1.5 transition note:
+  // client principal sessions are intentionally contained to agency-managed portal/transparency
+  // use-cases and should not be treated as full product-parity account tracks.
   principalType: PrincipalType;
   role: OperatorRole | ClientRole;
   email: string;

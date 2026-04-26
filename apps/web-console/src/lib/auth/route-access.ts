@@ -12,6 +12,12 @@ export function isClientPortalAllowed(session: AuthSession | null): boolean {
   return true;
 }
 
+export function isFullClientAccountProductEnabled(): boolean {
+  // v1.5 explicit boundary: no broad full client-account product track.
+  // Client surfaces are intentionally retained for contained agency-managed transparency use-cases.
+  return false;
+}
+
 export function canAccessSurface(session: AuthSession | null, surface: RouteSurface): boolean {
   if (!session) return false;
 
