@@ -4,11 +4,19 @@ export function isOperatorRole(role: string): boolean {
   return role === "ADMIN" || role === "OPERATOR";
 }
 
+export function isClientPortalAllowed(session: AuthSession | null): boolean {
+  if (!session) return false;
+  if (session.principalType !== "client") return false;
+  if (!session.clientId) return false;
+  if (session.ownershipAccountType === "BUSINESS") return false;
+  return true;
+}
+
 export function canAccessSurface(session: AuthSession | null, surface: RouteSurface): boolean {
   if (!session) return false;
 
   if (session.principalType === "client") {
-    return surface === "client";
+    return surface === "client" && isClientPortalAllowed(session);
   }
 
   if (session.principalType === "operator") {
@@ -35,8 +43,11 @@ export function getVisibleSurfaces(session: AuthSession | null): RouteSurface[] 
   return surfaces.filter((surface) => canAccessSurface(session, surface));
 }
 
-export function getDeniedReason(surface: RouteSurface): string {
+export function getDeniedReason(surface: RouteSurface, session?: AuthSession | null): string {
   if (surface === "client") {
+    if (session?.ownershipAccountType === "BUSINESS") {
+      return "Client portal is agency-only in v1.5; business contexts are redirected to operator/admin surfaces.";
+    }
     return "Client portal requires a client session.";
   }
 

@@ -36,7 +36,7 @@ export function SurfaceGuard({ surface, children }: { surface: RouteSurface; chi
       <section style={{ border: "1px solid #fecaca", background: "#fef2f2", color: "#991b1b", borderRadius: 10, padding: 16 }}>
         <h2 style={{ marginTop: 0 }}>Access denied</h2>
         <p style={{ marginBottom: 8 }}>
-          {getDeniedReason(surface)} Requested surface: {requestedSurface}.
+          {getDeniedReason(surface, session)} Requested surface: {requestedSurface}.
         </p>
         <Link href={fallback}>Go to {SURFACE_HOME_LABEL[fallbackSurface]}</Link>
       </section>

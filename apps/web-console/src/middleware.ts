@@ -42,9 +42,23 @@ function getSurfaceFromPathname(pathname: string): RouteSurface | null {
   return null;
 }
 
-function canAccess(principalType: unknown, role: unknown, surface: RouteSurface): boolean {
+function isClientPortalAllowedFromPayload(payload: Record<string, unknown>): boolean {
+  const principalType = payload.principalType;
+  const ownershipAccountType = payload.ownershipAccountType;
+  const clientId = payload.clientId;
+
+  if (principalType !== "client") return false;
+  if (ownershipAccountType === "BUSINESS") return false;
+  if (typeof clientId !== "string" || !clientId.trim()) return false;
+  return true;
+}
+
+function canAccess(payload: Record<string, unknown>, surface: RouteSurface): boolean {
+  const principalType = payload.principalType;
+  const role = payload.role;
+
   if (principalType === "client") {
-    return surface === "client";
+    return surface === "client" && isClientPortalAllowedFromPayload(payload);
   }
 
   if (principalType === "operator") {
@@ -99,7 +113,7 @@ export function middleware(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  if (surface && !canAccess(principalType, role, surface)) {
+  if (surface && !canAccess(payload, surface)) {
     const url = request.nextUrl.clone();
     url.pathname = getDefaultRoute(principalType, role);
     return NextResponse.redirect(url);
