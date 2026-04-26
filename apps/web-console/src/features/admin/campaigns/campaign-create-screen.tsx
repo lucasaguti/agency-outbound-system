@@ -51,6 +51,7 @@ export function CampaignCreateScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [showBusinessAdvancedOverrides, setShowBusinessAdvancedOverrides] = useState(false);
 
   const returnTo = searchParams.get("returnTo");
   const returnStage = searchParams.get("stage");
@@ -133,13 +134,30 @@ export function CampaignCreateScreen() {
     setError(null);
     setNotice(null);
     try {
+      const toOptionalId = (value: string) => {
+        const next = value.trim();
+        return next.length > 0 ? next : undefined;
+      };
+
+      const advancedOverrides =
+        campaignType === "BUSINESS" && showBusinessAdvancedOverrides
+          ? {
+              clientProfileId: toOptionalId(clientProfileId),
+              playbookVersionId: toOptionalId(playbookVersionId),
+              offerProfileId: toOptionalId(offerProfileId),
+              sequencePresetId: toOptionalId(sequencePresetId)
+            }
+          : undefined;
+
       const created = await campaignsApi.create({
         campaignType,
         clientId: campaignType === "AGENCY" ? clientId : undefined,
-        clientProfileId,
-        playbookVersionId,
-        offerProfileId,
-        sequencePresetId,
+        clientProfileId: campaignType === "AGENCY" ? clientProfileId : undefined,
+        playbookVersionId: campaignType === "AGENCY" ? playbookVersionId : undefined,
+        offerProfileId: campaignType === "AGENCY" ? offerProfileId : undefined,
+        sequencePresetId: campaignType === "AGENCY" ? sequencePresetId : undefined,
+        autoBindDefaults: campaignType === "BUSINESS",
+        advancedOverrides,
         campaignName,
         icpSummary,
         handoffType,
@@ -205,76 +223,176 @@ export function CampaignCreateScreen() {
               </small>
             ) : null}
           </label>
-          <label>
-            Client profile
-            <select value={clientProfileId} onChange={(e) => setClientProfileId(e.target.value)} required>
-              <option value="">Select profile</option>
-              {asArray(profiles).map((row, index) => (
-                <option key={asString(row.id, `profile-${index}`)} value={asString(row.id, "")}>{asString(row.displayLabel)}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Offer
-            <select value={offerProfileId} onChange={(e) => setOfferProfileId(e.target.value)} required>
-              <option value="">Select offer</option>
-              {asArray(offers).map((row, index) => (
-                <option key={asString(row.id, `offer-${index}`)} value={asString(row.id, "")}>
-                  {asString(row.offerName)} ({asString(row.status)})
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Playbook
-            <select value={playbookId} onChange={(e) => void onPlaybookChange(e.target.value)} required>
-              <option value="">Select playbook</option>
-              {asArray(playbooks).map((row, index) => (
-                <option key={asString(row.id, `playbook-${index}`)} value={asString(row.id, "")}>{asString(row.name)}</option>
-              ))}
-            </select>
-            <small style={{ display: "block", marginTop: 4 }}>
-              <Link href={playbookId ? `/admin/playbooks/${encodeURIComponent(playbookId)}` : "/admin/playbooks"}>Open playbook detail</Link>
-            </small>
-          </label>
-          <label>
-            Playbook version
-            <select value={playbookVersionId} onChange={(e) => setPlaybookVersionId(e.target.value)} required>
-              <option value="">Select version</option>
-              {asArray(versions).map((row, index) => (
-                <option key={asString(row.id, `version-${index}`)} value={asString(row.id, "")}>
-                  {asString(row.versionLabel, asString(row.versionTag))} ({asString(row.status)})
-                  {asString(row.status, "") === "APPROVED" ? " ★ approved" : ""}
-                </option>
-              ))}
-            </select>
-            {!hasApprovedVersion ? (
-              <small style={{ display: "block", marginTop: 4, color: "#7f1d1d" }}>
-                No approved version exists for this playbook. Create/approve a version before launch readiness.{" "}
-                <Link href={playbookId ? `/admin/playbooks/${encodeURIComponent(playbookId)}#step107-version-management` : "/admin/playbooks"}>
-                  Open version management
-                </Link>
+          {campaignType === "BUSINESS" ? (
+            <article style={{ border: "1px solid #bfdbfe", background: "#eff6ff", borderRadius: 10, padding: 10 }}>
+              <h3 style={{ marginTop: 0, marginBottom: 6 }}>Using defaults</h3>
+              <small style={{ display: "block", color: "#1e3a8a" }}>
+                This business campaign will auto-bind approved strategy components by policy. You can keep this simplified flow,
+                or inspect/override strategy components below.
               </small>
-            ) : (
-              <small style={{ display: "block", marginTop: 4 }}>
-                Approved versions are marked with <strong>★ approved</strong>.
-              </small>
-            )}
-          </label>
-          <label>
-            Sequence preset
-            <select value={sequencePresetId} onChange={(e) => setSequencePresetId(e.target.value)} required>
-              <option value="">Select sequence preset</option>
-              {asArray(presets).map((row, index) => (
-                <option key={asString(row.id, `preset-${index}`)} value={asString(row.id, "")}>
-                  {asString(row.name)} ({asString(row.status)})
-                </option>
-              ))}
-            </select>
-            <small style={{ display: "block", marginTop: 4 }}>
-              Missing a suitable preset? <Link href="/admin/sequence-presets">Manage sequence presets</Link>
-            </small>
-          </label>
+            </article>
+          ) : null}
+
+          {campaignType === "AGENCY" ? (
+            <>
+              <label>
+                Client profile
+                <select value={clientProfileId} onChange={(e) => setClientProfileId(e.target.value)} required>
+                  <option value="">Select profile</option>
+                  {asArray(profiles).map((row, index) => (
+                    <option key={asString(row.id, `profile-${index}`)} value={asString(row.id, "")}>{asString(row.displayLabel)}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Offer
+                <select value={offerProfileId} onChange={(e) => setOfferProfileId(e.target.value)} required>
+                  <option value="">Select offer</option>
+                  {asArray(offers).map((row, index) => (
+                    <option key={asString(row.id, `offer-${index}`)} value={asString(row.id, "")}>
+                      {asString(row.offerName)} ({asString(row.status)})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Playbook
+                <select value={playbookId} onChange={(e) => void onPlaybookChange(e.target.value)} required>
+                  <option value="">Select playbook</option>
+                  {asArray(playbooks).map((row, index) => (
+                    <option key={asString(row.id, `playbook-${index}`)} value={asString(row.id, "")}>{asString(row.name)}</option>
+                  ))}
+                </select>
+                <small style={{ display: "block", marginTop: 4 }}>
+                  <Link href={playbookId ? `/admin/playbooks/${encodeURIComponent(playbookId)}` : "/admin/playbooks"}>Open playbook detail</Link>
+                </small>
+              </label>
+              <label>
+                Playbook version
+                <select value={playbookVersionId} onChange={(e) => setPlaybookVersionId(e.target.value)} required>
+                  <option value="">Select version</option>
+                  {asArray(versions).map((row, index) => (
+                    <option key={asString(row.id, `version-${index}`)} value={asString(row.id, "")}>
+                      {asString(row.versionLabel, asString(row.versionTag))} ({asString(row.status)})
+                      {asString(row.status, "") === "APPROVED" ? " ★ approved" : ""}
+                    </option>
+                  ))}
+                </select>
+                {!hasApprovedVersion ? (
+                  <small style={{ display: "block", marginTop: 4, color: "#7f1d1d" }}>
+                    No approved version exists for this playbook. Create/approve a version before launch readiness.{" "}
+                    <Link href={playbookId ? `/admin/playbooks/${encodeURIComponent(playbookId)}#step107-version-management` : "/admin/playbooks"}>
+                      Open version management
+                    </Link>
+                  </small>
+                ) : (
+                  <small style={{ display: "block", marginTop: 4 }}>
+                    Approved versions are marked with <strong>★ approved</strong>.
+                  </small>
+                )}
+              </label>
+              <label>
+                Sequence preset
+                <select value={sequencePresetId} onChange={(e) => setSequencePresetId(e.target.value)} required>
+                  <option value="">Select sequence preset</option>
+                  {asArray(presets).map((row, index) => (
+                    <option key={asString(row.id, `preset-${index}`)} value={asString(row.id, "")}>
+                      {asString(row.name)} ({asString(row.status)})
+                    </option>
+                  ))}
+                </select>
+                <small style={{ display: "block", marginTop: 4 }}>
+                  Missing a suitable preset? <Link href="/admin/sequence-presets">Manage sequence presets</Link>
+                </small>
+              </label>
+            </>
+          ) : (
+            <details>
+              <summary>Inspect / Override strategy components (advanced)</summary>
+              <div style={{ marginTop: 8, display: "grid", gap: 8 }}>
+                <small style={{ color: "#374151" }}>
+                  Optional: provide explicit strategy component IDs to override the auto-bound defaults for this business campaign.
+                </small>
+                {!showBusinessAdvancedOverrides ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowBusinessAdvancedOverrides(true)}
+                    style={{ width: "fit-content" }}
+                  >
+                    Enable advanced overrides
+                  </button>
+                ) : (
+                  <small style={{ color: "#1f2937" }}>Advanced overrides enabled. Submitted values are sent via advancedOverrides.</small>
+                )}
+
+                {showBusinessAdvancedOverrides ? (
+                  <>
+                    <label>
+                      Client profile override
+                      <select value={clientProfileId} onChange={(e) => setClientProfileId(e.target.value)}>
+                        <option value="">Auto default</option>
+                        {asArray(profiles).map((row, index) => (
+                          <option key={asString(row.id, `profile-${index}`)} value={asString(row.id, "")}>
+                            {asString(row.displayLabel)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Offer override
+                      <select value={offerProfileId} onChange={(e) => setOfferProfileId(e.target.value)}>
+                        <option value="">Auto default</option>
+                        {asArray(offers).map((row, index) => (
+                          <option key={asString(row.id, `offer-${index}`)} value={asString(row.id, "")}>
+                            {asString(row.offerName)} ({asString(row.status)})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Playbook
+                      <select value={playbookId} onChange={(e) => void onPlaybookChange(e.target.value)}>
+                        <option value="">Select playbook</option>
+                        {asArray(playbooks).map((row, index) => (
+                          <option key={asString(row.id, `playbook-${index}`)} value={asString(row.id, "")}>
+                            {asString(row.name)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Playbook version override
+                      <select value={playbookVersionId} onChange={(e) => setPlaybookVersionId(e.target.value)}>
+                        <option value="">Auto default</option>
+                        {asArray(versions).map((row, index) => (
+                          <option key={asString(row.id, `version-${index}`)} value={asString(row.id, "")}>
+                            {asString(row.versionLabel, asString(row.versionTag))} ({asString(row.status)})
+                            {asString(row.status, "") === "APPROVED" ? " ★ approved" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Sequence preset override
+                      <select value={sequencePresetId} onChange={(e) => setSequencePresetId(e.target.value)}>
+                        <option value="">Auto default</option>
+                        {asArray(presets).map((row, index) => (
+                          <option key={asString(row.id, `preset-${index}`)} value={asString(row.id, "")}>
+                            {asString(row.name)} ({asString(row.status)})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {!hasApprovedVersion ? (
+                      <small style={{ color: "#7f1d1d" }}>
+                        No approved playbook version is currently visible for the selected playbook.
+                      </small>
+                    ) : null}
+                  </>
+                ) : null}
+              </div>
+            </details>
+          )}
           <small>
             Need reusable copy assets? <Link href="/admin/templates">Manage templates</Link>
           </small>

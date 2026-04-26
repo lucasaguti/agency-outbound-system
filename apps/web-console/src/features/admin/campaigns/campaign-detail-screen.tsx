@@ -43,6 +43,10 @@ function asBoolean(value: unknown, fallback = false): boolean {
   return typeof value === "boolean" ? value : fallback;
 }
 
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
 function buildCopyReviewFormState(review?: CampaignRecord | null): CopyReviewFormState {
   return {
     reviewStatus: asString(review?.reviewStatus, "FAIL") as CopyReviewStatus,
@@ -80,6 +84,11 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
   const [launchHypothesis, setLaunchHypothesis] = useState("");
   const [successMetricDefinition, setSuccessMetricDefinition] = useState("");
   const [copyReviewForm, setCopyReviewForm] = useState<CopyReviewFormState>(buildCopyReviewFormState(null));
+  const [businessAdvancedOverridesEnabled, setBusinessAdvancedOverridesEnabled] = useState(false);
+  const [overrideClientProfileId, setOverrideClientProfileId] = useState("");
+  const [overridePlaybookVersionId, setOverridePlaybookVersionId] = useState("");
+  const [overrideOfferProfileId, setOverrideOfferProfileId] = useState("");
+  const [overrideSequencePresetId, setOverrideSequencePresetId] = useState("");
 
   const [overrideReason, setOverrideReason] = useState("Manual override during active evaluation window");
   const [reviewedBy, setReviewedBy] = useState("admin-control-panel");
@@ -122,6 +131,10 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
       setHandoffType(asString(detail.handoffType, ""));
       setLaunchHypothesis(asString(detail.launchHypothesis, ""));
       setSuccessMetricDefinition(asString(detail.successMetricDefinition, ""));
+      setOverrideClientProfileId(asString(detail.clientProfileId, ""));
+      setOverridePlaybookVersionId(asString(detail.playbookVersionId, ""));
+      setOverrideOfferProfileId(asString(detail.offerProfileId, ""));
+      setOverrideSequencePresetId(asString(detail.sequencePresetId, ""));
 
       const timelineRows = await observabilityApi.timeline({
         entityType: "campaign",
@@ -150,6 +163,19 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
         : `Latest status ${latestCopyReviewStatus || "unknown"} blocks launch checks`;
 
   const status = asString(campaign?.status, "UNKNOWN");
+  const campaignTemplateSet = asRecord(campaign?.templateSet);
+  const assemblyProvenance = asRecord(campaignTemplateSet.assemblyProvenance);
+  const assemblyComponents = asRecord(assemblyProvenance.components);
+  const assemblySource = asString(assemblyProvenance.assemblySource, "");
+  const provenanceBadge =
+    assemblySource === "AUTO_DEFAULT" ? "Auto-bound" : assemblySource === "EXPLICIT_OVERRIDE" ? "Overridden" : "Mixed";
+
+  const componentClientProfile = asRecord(assemblyComponents.clientProfileId);
+  const componentPlaybookVersion = asRecord(assemblyComponents.playbookVersionId);
+  const componentOfferProfile = asRecord(assemblyComponents.offerProfileId);
+  const componentSequencePreset = asRecord(assemblyComponents.sequencePresetId);
+
+  const resolvedDefaultsSnapshot = asRecord(assemblyProvenance.resolvedDefaultsSnapshot);
   const checks = asArray(lastLaunchChecks?.checks) as CampaignLaunchCheckEvaluation[];
   const requiredGroups = asArray(lastLaunchChecks?.requiredGroups) as CampaignLaunchCheckGroup[];
   const optionalGroups = asArray(lastLaunchChecks?.optionalGroups) as CampaignLaunchCheckGroup[];
@@ -317,12 +343,30 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
 
   async function onUpdateCampaign(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    const toOptionalId = (value: string) => {
+      const next = value.trim();
+      return next.length > 0 ? next : undefined;
+    };
+
+    const advancedOverrides =
+      campaignType === "BUSINESS" && businessAdvancedOverridesEnabled
+        ? {
+            clientProfileId: toOptionalId(overrideClientProfileId),
+            playbookVersionId: toOptionalId(overridePlaybookVersionId),
+            offerProfileId: toOptionalId(overrideOfferProfileId),
+            sequencePresetId: toOptionalId(overrideSequencePresetId)
+          }
+        : undefined;
+
     await runMutation(
       () =>
         campaignsApi.update(campaignId, {
           campaignName,
           campaignType,
           clientId: campaignType === "AGENCY" ? clientBindingInput || null : null,
+          autoBindDefaults: campaignType === "BUSINESS",
+          advancedOverrides,
           icpSummary,
           handoffType,
           launchHypothesis: launchHypothesis || undefined,
@@ -442,6 +486,62 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
             </div>
           </article>
 
+          <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
+            <h2 style={{ marginTop: 0 }}>Strategy component resolution</h2>
+            {campaignType === "BUSINESS" ? (
+              <>
+                <article style={{ border: "1px solid #bfdbfe", background: "#eff6ff", borderRadius: 8, padding: 10 }}>
+                  <strong>Using defaults</strong>
+                  <div style={{ marginTop: 4 }}>Resolution status: {provenanceBadge}</div>
+                  <div>Resolved by policy contract: {asString(assemblyProvenance.resolvedByPolicyContract, "n/a")}</div>
+                  <div>Resolved at: {asString(assemblyProvenance.resolvedAt, "n/a")}</div>
+                </article>
+
+                <details>
+                  <summary>Inspect resolved defaults and provenance</summary>
+                  <ul style={{ marginBottom: 0, paddingLeft: 18 }}>
+                    <li>
+                      clientProfileId: {asString(campaign.clientProfileId, "n/a")} · source:{" "}
+                      {asString(componentClientProfile.source, "n/a")}
+                    </li>
+                    <li>
+                      playbookVersionId: {asString(campaign.playbookVersionId, "n/a")} · source:{" "}
+                      {asString(componentPlaybookVersion.source, "n/a")}
+                    </li>
+                    <li>
+                      offerProfileId: {asString(campaign.offerProfileId, "n/a")} · source: {asString(componentOfferProfile.source, "n/a")}
+                    </li>
+                    <li>
+                      sequencePresetId: {asString(campaign.sequencePresetId, "n/a")} · source:{" "}
+                      {asString(componentSequencePreset.source, "n/a")}
+                    </li>
+                    <li>
+                      resolvedDefaultsSnapshot.clientProfileId: {asString(resolvedDefaultsSnapshot.clientProfileId, "n/a")}
+                    </li>
+                    <li>
+                      resolvedDefaultsSnapshot.playbookVersionId: {asString(resolvedDefaultsSnapshot.playbookVersionId, "n/a")}
+                    </li>
+                    <li>
+                      resolvedDefaultsSnapshot.offerProfileId: {asString(resolvedDefaultsSnapshot.offerProfileId, "n/a")}
+                    </li>
+                    <li>
+                      resolvedDefaultsSnapshot.sequencePresetId: {asString(resolvedDefaultsSnapshot.sequencePresetId, "n/a")}
+                    </li>
+                  </ul>
+                </details>
+              </>
+            ) : (
+              <article style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
+                <strong>Agency explicit assembly</strong>
+                <div style={{ marginTop: 4 }}>Client scope: {asString(campaign.clientId, "n/a")}</div>
+                <div>Client profile: {asString(campaign.clientProfileId, "n/a")}</div>
+                <div>Offer profile: {asString(campaign.offerProfileId, "n/a")}</div>
+                <div>Playbook version: {asString(campaign.playbookVersionId, "n/a")}</div>
+                <div>Sequence preset: {asString(campaign.sequencePresetId, "n/a")}</div>
+              </article>
+            )}
+          </article>
+
           <article id="lifecycle-controls" style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
             <h2 style={{ marginTop: 0 }}>Composer configuration visibility</h2>
             <div>Composer mode policy: {asString(campaign.compositionPolicy, "TEMPLATE_ONLY")}</div>
@@ -550,6 +650,62 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
               Success metric definition
               <textarea value={successMetricDefinition} onChange={(e) => setSuccessMetricDefinition(e.target.value)} rows={2} />
             </label>
+
+            {campaignType === "BUSINESS" ? (
+              <details>
+                <summary>Inspect / Override strategy components (advanced)</summary>
+                <div style={{ marginTop: 8, display: "grid", gap: 8 }}>
+                  {!businessAdvancedOverridesEnabled ? (
+                    <button
+                      type="button"
+                      onClick={() => setBusinessAdvancedOverridesEnabled(true)}
+                      style={{ width: "fit-content" }}
+                    >
+                      Enable advanced overrides
+                    </button>
+                  ) : (
+                    <small>Advanced overrides enabled for save operations on this page.</small>
+                  )}
+
+                  {businessAdvancedOverridesEnabled ? (
+                    <>
+                      <label>
+                        Client profile override id
+                        <input
+                          value={overrideClientProfileId}
+                          onChange={(e) => setOverrideClientProfileId(e.target.value)}
+                          placeholder="client_profile_id"
+                        />
+                      </label>
+                      <label>
+                        Playbook version override id
+                        <input
+                          value={overridePlaybookVersionId}
+                          onChange={(e) => setOverridePlaybookVersionId(e.target.value)}
+                          placeholder="playbook_version_id"
+                        />
+                      </label>
+                      <label>
+                        Offer profile override id
+                        <input
+                          value={overrideOfferProfileId}
+                          onChange={(e) => setOverrideOfferProfileId(e.target.value)}
+                          placeholder="offer_profile_id"
+                        />
+                      </label>
+                      <label>
+                        Sequence preset override id
+                        <input
+                          value={overrideSequencePresetId}
+                          onChange={(e) => setOverrideSequencePresetId(e.target.value)}
+                          placeholder="sequence_preset_id"
+                        />
+                      </label>
+                    </>
+                  ) : null}
+                </div>
+              </details>
+            ) : null}
             <button type="submit" disabled={mutating}>{mutating ? "Saving…" : "Save campaign"}</button>
           </form>
 
