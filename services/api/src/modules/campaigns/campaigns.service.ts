@@ -39,6 +39,7 @@ import {
 } from "./campaign-launch-policy";
 import { resolveCampaignAssembly } from "./campaign-assembly-resolver";
 import {
+  LAUNCH_CHECK_DUAL_OUTPUT_BRIDGE_CONTRACT,
   buildLaunchCheckTaxonomyEnvelope,
   resolveLaunchCheckDefinition,
   toLaunchCheckEvaluation
@@ -836,6 +837,12 @@ export class CampaignsService {
       requiredGroups,
       optionalGroups,
       optionalSummary,
+      dualOutputBridgeContract: {
+        id: LAUNCH_CHECK_DUAL_OUTPUT_BRIDGE_CONTRACT.id,
+        canonicalSource: LAUNCH_CHECK_DUAL_OUTPUT_BRIDGE_CONTRACT.canonicalSource,
+        compatibilityOutput: LAUNCH_CHECK_DUAL_OUTPUT_BRIDGE_CONTRACT.compatibilityOutput,
+        stabilityGuarantees: LAUNCH_CHECK_DUAL_OUTPUT_BRIDGE_CONTRACT.stabilityGuarantees
+      },
       authorityBoundary: {
         launchAuthority: "live_campaign_lifecycle_only",
         sandboxAuthority: "advisory_only_no_dispatch",

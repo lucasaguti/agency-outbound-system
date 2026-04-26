@@ -47,6 +47,19 @@ export interface LaunchCheckTaxonomyEnvelope {
   checks: LaunchCheckEvaluation[];
 }
 
+export const LAUNCH_CHECK_DUAL_OUTPUT_BRIDGE_CONTRACT = {
+  id: "launch-check-dual-output-migration-bridge.v1.5",
+  canonicalSource: "grouped_taxonomy_envelope",
+  compatibilityOutput: "legacy_flat_checks",
+  stabilityGuarantees: {
+    groupedEnvelopePresent: true,
+    legacyChecksPresent: true,
+    requiredPassedAuthoritative: true,
+    legacyFailureReferencesAvailable: true,
+    traceabilityBetweenFlatAndGrouped: true
+  }
+} as const;
+
 const DEFAULT_DEFINITION: LaunchCheckDefinition = {
   key: "unknown",
   label: "Unknown launch check",
