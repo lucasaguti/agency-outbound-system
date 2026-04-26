@@ -172,6 +172,7 @@ export function SandboxSessionReviewScreen({ sessionId }: { sessionId: string })
           <section style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10, marginTop: 10 }}>
             <h3 style={{ marginTop: 0 }}>Lead set origin and materialization evidence</h3>
             <ul style={{ margin: 0, paddingLeft: 18 }}>
+              <li>lead_readiness.materialization_state: {asString(leadMaterializationSummary.materializationStatus, "PREEXISTING_ONLY")}</li>
               <li>materializationStatus: {asString(leadMaterializationSummary.materializationStatus, "PREEXISTING_ONLY")}</li>
               <li>materializationRunId: {asString(leadMaterializationSummary.materializationRunId, "n/a")}</li>
               <li>preparedLeadCount: {String(leadMaterializationSummary.preparedLeadCount ?? 0)}</li>
@@ -188,12 +189,15 @@ export function SandboxSessionReviewScreen({ sessionId }: { sessionId: string })
               <li>provenance summary: {JSON.stringify(leadMaterializationSummary.provenanceSummary ?? null)}</li>
               <li>quality/sendability summary: {JSON.stringify(leadMaterializationSummary.sendabilityQualitySummary ?? null)}</li>
               <li>
-                reason codes / warnings: {asArray(leadMaterializationSummary.reasonCodes).map((code) => asString(code, "")).filter(Boolean).join(", ") || "none"}
+                lead_readiness materialization reason codes: {asArray(leadMaterializationSummary.reasonCodes).map((code) => asString(code, "")).filter(Boolean).join(", ") || "none"}
               </li>
               <li>artifact links: summary=sandbox.runtime.lead-materialization-summary · trace=sandbox.runtime.lead-materialization-trace</li>
             </ul>
             <small style={{ display: "block", marginTop: 6 }}>
               Trace entries: {asArray(leadMaterializationTrace.entries).length} · capturedAt: {asString(leadMaterializationTrace.capturedAt, "n/a")}
+            </small>
+            <small style={{ display: "block", marginTop: 6 }}>
+              This sandbox materialization evidence is advisory and aligned to the launch `lead_readiness` group; live launch authority still depends on lifecycle-gated launch checks.
             </small>
           </section>
         </article>

@@ -250,13 +250,13 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
     const promotedOptionalContributors = (matchedGroup?.checks ?? []).filter((check) => Boolean(check.promotedFromOptional));
 
     const reasonByCategory: Record<string, string> = {
-      lead_readiness: "Lead source and audience readiness are not yet passing.",
+      lead_readiness: "Lead readiness is blocked or pending due to materialization/source quality evidence.",
       message_readiness: "Message governance and review readiness are not yet passing.",
       delivery_readiness: "Delivery dependencies are not yet passing.",
       launch_authority_readiness: "Lifecycle authority checks are not yet passing."
     };
     const nextActionByCategory: Record<string, string> = {
-      lead_readiness: "Resolve lead source blockers and rerun launch checks.",
+      lead_readiness: "Resolve lead readiness materialization/source blockers and rerun launch checks.",
       message_readiness: "Resolve copy/review blockers and rerun launch checks.",
       delivery_readiness: "Resolve sendability/template blockers and rerun launch checks.",
       launch_authority_readiness: "Resolve lifecycle blockers and rerun launch checks."

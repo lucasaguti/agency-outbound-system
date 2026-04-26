@@ -654,6 +654,14 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
   const materializationReasonCodes = asArray(latestMaterializationRun?.reasonCodes)
     .map((value) => asString(value, ""))
     .filter(Boolean);
+  const leadMaterializationReadinessState = !materializationCompleteCheck
+    ? "unknown"
+    : Boolean(materializationCompleteCheck.passed)
+      ? "ready"
+      : "blocked";
+  const leadMaterializationReadinessReason = !materializationCompleteCheck
+    ? "Lead readiness materialization check has not been evaluated in this workspace session."
+    : asString(materializationCompleteCheck.details, "Lead readiness materialization evaluated.");
   const leadSourceReadinessState = !leadSourceCheck
     ? "unknown"
     : Boolean(leadSourceCheck.passed)
@@ -867,13 +875,18 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
           </ul>
           <div style={{ marginTop: 8, display: "grid", gap: 4 }}>
             <small>
+              Lead readiness materialization state: <strong>{leadMaterializationReadinessState}</strong> · reason: {leadMaterializationReadinessReason}
+            </small>
+            <small>
               Latest live materialization run: {asString(latestMaterializationRun?.materializationRunId, "none")} · status:{" "}
               {asString(latestMaterializationRun?.materializationStatus, "n/a")}
             </small>
             <small>
-              Live policy reason codes: {materializationReasonCodes.length > 0 ? materializationReasonCodes.join(", ") : "none"}
+              Lead readiness materialization reason codes: {materializationReasonCodes.length > 0 ? materializationReasonCodes.join(", ") : "none"}
             </small>
-            <small>Sandbox can proceed with advisory outcomes where safe; live launch remains policy-gated via lifecycle authority.</small>
+            <small>
+              Sandbox materialization findings are advisory evidence for lead readiness; live launch approval/activation remains policy-gated via lifecycle authority.
+            </small>
           </div>
           <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button type="button" disabled={loading || materializing} onClick={() => void onMaterializeLeadsNow()}>

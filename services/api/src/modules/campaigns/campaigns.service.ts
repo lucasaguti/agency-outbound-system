@@ -708,9 +708,9 @@ export class CampaignsService {
         details:
           materializationComplete
             ? materializationNeeded
-              ? `Live materialization completed with status ${String(latestLiveMaterializationRun?.status ?? "unknown")}`
-              : "Materialization not required because canonical contacts already exist"
-            : "Live materialization is required but incomplete or blocked",
+              ? `Lead readiness materialization complete with status ${String(latestLiveMaterializationRun?.status ?? "unknown")}`
+              : "Lead readiness materialization complete (not required because canonical contacts already exist)"
+            : "Lead readiness blocked: materialization required but incomplete or blocked",
         reasonCodes: materializationComplete
           ? []
           : this.normalizeReasonCodes([
