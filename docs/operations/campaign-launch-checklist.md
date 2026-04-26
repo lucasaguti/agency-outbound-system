@@ -33,6 +33,18 @@ Run deterministic launch checks before enabling sends, using required vs optiona
 - [ ] Sandbox/runtime evidence contains dependency snapshot + resolved-default provenance context.
 - [ ] Defaulting behavior is interpreted as policy-driven governance, not UI-only hardcoded logic.
 
+## Group 4 v1.5 launch-workspace UX validation checks (Steps 150-155)
+- [ ] Required readiness uses fixed cards: Lead, Message, Delivery, Launch Authority.
+- [ ] Required cards include per-card Reason and Next action guidance.
+- [ ] Required-card evidence remains expandable and marks promoted optional checks as `PROMOTED REQUIRED`.
+- [ ] Optional readiness remains separate from required readiness and is treated as advisory unless policy-promoted.
+- [ ] BUSINESS optional section defaults to collapsed while remaining inspectable.
+- [ ] AGENCY optional section defaults to visible for stronger governance visibility.
+- [ ] BUSINESS create-to-launch path preserves minimal-input entry and launch workspace handoff links.
+- [ ] AGENCY create path remains explicit for client-bound dependency assembly.
+- [ ] Campaign detail and launch-workspace home messaging use v1.5 required-vs-optional semantics consistently.
+- [ ] Grouped required/optional API envelope remains primary; legacy flat checks are compatibility-only.
+
 ## Exit Criteria
 - [ ] One seeded campaign can be launched and enrolled.
 - [ ] No policy guardrail violations remain.

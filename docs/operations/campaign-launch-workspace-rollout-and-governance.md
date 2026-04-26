@@ -142,3 +142,63 @@ Lifecycle approve/activate decisions are interpreted from required + promoted-re
 4. If needed, use business advanced overrides to force specific dependency IDs and re-run checks.
 5. Re-run launch checks and confirm required/promoted-required readiness state.
 
+## Group 4 v1.5 launch-workspace UX rollout and governance (Steps 150-155)
+
+### Fixed required-card model
+
+Launch readiness now uses a fixed required-card framing in launch-adjacent admin surfaces:
+
+- **Lead Readiness**
+- **Message Readiness**
+- **Delivery Readiness**
+- **Launch Authority Readiness**
+
+This framing is the primary interpretation path for blockers and no longer depends on generic grouped-language ordering in UI copy.
+
+### Per-card reason/action/evidence standard
+
+Required cards should expose:
+
+- one-line **Reason** for current state,
+- one-line **Next action** guidance,
+- expandable **Evidence** details.
+
+When policy promotes optional checks, they must be labeled as **PROMOTED REQUIRED** in evidence contexts.
+
+### Optional section behavior and campaign-type defaults
+
+- **BUSINESS** campaigns: optional readiness section is collapsed by default to preserve minimal-input flow and keep primary attention on required cards.
+- **AGENCY** campaigns: optional readiness section is visible by default to emphasize governance and client-context controls.
+- In both cases, optional sections remain inspectable and actionable.
+
+### Business create-to-launch alignment vs agency path
+
+- **BUSINESS** create flow is intentionally minimal-input, focused on launch intent (audience/lead source, message intent, sending identity, schedule/send rules), with advanced dependency controls deferred behind explicit override affordances.
+- **AGENCY** create/detail flow remains more explicit for client-bound assembly governance.
+
+### Adjacent-surface consistency requirements
+
+Campaign detail and launch-workspace home messaging should remain aligned with v1.5 semantics:
+
+- required vs optional distinction remains explicit,
+- required-card framing remains visible,
+- reason/next-action wording remains consistent,
+- minimal-input BUSINESS guidance and high-visibility AGENCY governance guidance remain explicit.
+
+### Compatibility with grouped launch-check API contract
+
+- Grouped required/optional launch-check outputs remain the canonical UI interpretation path.
+- Legacy flat checks remain compatibility/fallback only.
+- Launch decisions continue to use required + promoted-required semantics.
+
+### Rollout validation expectations
+
+Group 4 rollout validation should verify:
+
+1. fixed required cards are present,
+2. per-card reason/next-action/evidence is present,
+3. campaign-type optional-visibility defaults are enforced,
+4. BUSINESS minimal-input create-to-launch handoff remains aligned,
+5. campaign detail and workspace home messaging remain consistent with workspace semantics,
+6. package/verifier wiring remains complete for Steps 150-155.
+
