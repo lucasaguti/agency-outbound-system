@@ -81,6 +81,7 @@ export class OpenAiLlmAssistAdapter extends LlmAssistAdapter {
   async runAccountAssist(input: AccountLlmAssistInput): Promise<LlmAssistOutput> {
     const modelAlias = this.providerConfig.modelAlias;
     const modelResolved = this.providerConfig.resolveModel();
+    const lane = this.providerConfig.laneDefinitions.assist;
     const clientRequestId = randomUUID();
     const startedAt = Date.now();
     const client = this.openAiClientFactory.create(this.providerConfig);
@@ -122,10 +123,14 @@ export class OpenAiLlmAssistAdapter extends LlmAssistAdapter {
       modelResolved,
       providerMetadata: {
         provider: "openai",
+        lane,
+        domain: "assist_research_ingestion",
         mode: this.providerConfig.mode,
         responseId: this.readResponseId(response),
         clientRequestId,
         promptVersion: this.providerConfig.promptCacheKey ?? "ingestion-llm-assist-v1",
+        runtimeContractVersion: "ingestion-llm-assist-v1",
+        ...(this.providerConfig.routingLogEffectiveModel ? { effectiveModel: modelResolved } : {}),
         latencyMs: Date.now() - startedAt,
         ...this.readUsage(response)
       }
@@ -135,6 +140,7 @@ export class OpenAiLlmAssistAdapter extends LlmAssistAdapter {
   async runContactAssist(input: ContactLlmAssistInput): Promise<LlmAssistOutput> {
     const modelAlias = this.providerConfig.modelAlias;
     const modelResolved = this.providerConfig.resolveModel();
+    const lane = this.providerConfig.laneDefinitions.assist;
     const clientRequestId = randomUUID();
     const startedAt = Date.now();
     const client = this.openAiClientFactory.create(this.providerConfig);
@@ -176,10 +182,14 @@ export class OpenAiLlmAssistAdapter extends LlmAssistAdapter {
       modelResolved,
       providerMetadata: {
         provider: "openai",
+        lane,
+        domain: "assist_research_ingestion",
         mode: this.providerConfig.mode,
         responseId: this.readResponseId(response),
         clientRequestId,
         promptVersion: this.providerConfig.promptCacheKey ?? "ingestion-llm-assist-v1",
+        runtimeContractVersion: "ingestion-llm-assist-v1",
+        ...(this.providerConfig.routingLogEffectiveModel ? { effectiveModel: modelResolved } : {}),
         latencyMs: Date.now() - startedAt,
         ...this.readUsage(response)
       }

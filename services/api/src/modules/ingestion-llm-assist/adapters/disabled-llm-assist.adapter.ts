@@ -19,7 +19,14 @@ export class DisabledLlmAssistAdapter extends LlmAssistAdapter {
       rawOutcome: "PROVIDER_ERROR",
       providerMetadata: {
         provider: "openai",
-        mode: "disabled"
+        lane: "ASSIST_RESEARCH",
+        domain: "assist_research_ingestion",
+        mode: "disabled",
+        modelAlias: "llm-disabled",
+        modelResolved: "llm-disabled",
+        promptVersion: "ingestion-llm-assist-v1",
+        runtimeContractVersion: "ingestion-llm-assist-v1",
+        effectiveModel: "llm-disabled"
       }
     };
   }
@@ -39,7 +46,14 @@ export class DisabledLlmAssistAdapter extends LlmAssistAdapter {
       rawOutcome: "PROVIDER_ERROR",
       providerMetadata: {
         provider: "openai",
-        mode: "disabled"
+        lane: "ASSIST_RESEARCH",
+        domain: "assist_research_ingestion",
+        mode: "disabled",
+        modelAlias: "llm-disabled",
+        modelResolved: "llm-disabled",
+        promptVersion: "ingestion-llm-assist-v1",
+        runtimeContractVersion: "ingestion-llm-assist-v1",
+        effectiveModel: "llm-disabled"
       }
     };
   }

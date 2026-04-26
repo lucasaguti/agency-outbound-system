@@ -29,10 +29,14 @@ export class MockLlmAssistAdapter extends LlmAssistAdapter {
       rawOutcome: "SUCCESS",
       providerMetadata: {
         provider: "openai",
+        lane: "ASSIST_RESEARCH",
+        domain: "assist_research_ingestion",
         mode: "mock",
         modelAlias: "mock-llm-v1",
         modelResolved: "mock-llm-v1",
-        promptVersion: "ingestion-llm-assist-v1"
+        promptVersion: "ingestion-llm-assist-v1",
+        runtimeContractVersion: "ingestion-llm-assist-v1",
+        effectiveModel: "mock-llm-v1"
       }
     };
   }
@@ -63,10 +67,14 @@ export class MockLlmAssistAdapter extends LlmAssistAdapter {
       rawOutcome: "SUCCESS",
       providerMetadata: {
         provider: "openai",
+        lane: "ASSIST_RESEARCH",
+        domain: "assist_research_ingestion",
         mode: "mock",
         modelAlias: "mock-llm-v1",
         modelResolved: "mock-llm-v1",
-        promptVersion: "ingestion-llm-assist-v1"
+        promptVersion: "ingestion-llm-assist-v1",
+        runtimeContractVersion: "ingestion-llm-assist-v1",
+        effectiveModel: "mock-llm-v1"
       }
     };
   }

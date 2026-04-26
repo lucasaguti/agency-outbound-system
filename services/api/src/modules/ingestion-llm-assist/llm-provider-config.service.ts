@@ -209,15 +209,17 @@ export class LlmProviderConfigService {
   }
 
   get modelAlias(): string {
-    if (this.modelRoutingEnabled) {
-      return this.env.LLM_ASSIST_PRIMARY_MODEL;
+    const primary = this.env.LLM_ASSIST_PRIMARY_MODEL?.trim();
+    if (primary) {
+      return primary;
     }
     return this.env.LLM_OPENAI_MODEL;
   }
 
   resolveModel(): string {
-    if (this.modelRoutingEnabled) {
-      return this.env.LLM_ASSIST_PRIMARY_MODEL;
+    const primary = this.env.LLM_ASSIST_PRIMARY_MODEL?.trim();
+    if (primary) {
+      return primary;
     }
     if (this.env.LLM_OPENAI_USE_SNAPSHOT && this.env.LLM_OPENAI_MODEL_SNAPSHOT?.trim()) {
       return this.env.LLM_OPENAI_MODEL_SNAPSHOT.trim();

@@ -608,7 +608,7 @@ export class IngestionLlmAssistService {
         llmSummary: output.summary,
         llmPersonalizationNotes: this.toJsonInput({ notes: output.personalizationNotes }),
         llmAssistStatus: guardrail.status === "COMPLETED" ? LlmAssistStatus.COMPLETED : LlmAssistStatus.REVIEW_REQUIRED,
-        llmEvidenceSummary: this.toJsonInput(this.buildEvidenceSummary(output)),
+        llmEvidenceSummary: this.toJsonInput(this.buildEvidenceSummary(output, { status: finalStatus })),
         llmModelName: output.modelName,
         llmGeneratedAt: new Date()
       }
@@ -718,6 +718,8 @@ export class IngestionLlmAssistService {
       support.status === "SUPPORTED" && guardrail.status === "COMPLETED"
         ? LlmAssistStatus.COMPLETED
         : LlmAssistStatus.REVIEW_REQUIRED;
+    const executionStatus =
+      llmAssistStatus === LlmAssistStatus.COMPLETED ? LlmAssistExecutionStatus.SUCCEEDED : LlmAssistExecutionStatus.REVIEW_REQUIRED;
 
     await prisma.contactCandidate.update({
       where: { id: candidate.id },
@@ -727,7 +729,7 @@ export class IngestionLlmAssistService {
         llmSummary: output.summary,
         llmPersonalizationNotes: this.toJsonInput({ notes: output.personalizationNotes }),
         llmAssistStatus,
-        llmEvidenceSummary: this.toJsonInput(this.buildEvidenceSummary(output)),
+        llmEvidenceSummary: this.toJsonInput(this.buildEvidenceSummary(output, { status: executionStatus })),
         llmModelName: output.modelName,
         llmGeneratedAt: new Date(),
         requiredFieldSupportStatus: support.status,
@@ -746,7 +748,6 @@ export class IngestionLlmAssistService {
     });
 
     const usage = this.readUsageFromMetadata(output.providerMetadata);
-    const executionStatus = llmAssistStatus === LlmAssistStatus.COMPLETED ? LlmAssistExecutionStatus.SUCCEEDED : LlmAssistExecutionStatus.REVIEW_REQUIRED;
     await prisma.llmAssistExecution.update({
       where: { id: execution.id },
       data: {
@@ -1074,11 +1075,30 @@ export class IngestionLlmAssistService {
     return value as Prisma.InputJsonValue;
   }
 
-  private buildEvidenceSummary(output: LlmAssistOutput): Record<string, unknown> {
+  private buildEvidenceSummary(
+    output: LlmAssistOutput,
+    context?: { status?: LlmAssistExecutionStatus }
+  ): Record<string, unknown> {
+    const providerMetadata = output.providerMetadata ?? {};
+    const lane = this.readString(providerMetadata.lane) ?? this.llmProviderConfigService.laneDefinitions.assist;
+    const domain = this.readString(providerMetadata.domain) ?? "assist_research_ingestion";
+    const effectiveModel = this.readString(providerMetadata.effectiveModel) ?? output.modelName ?? this.llmProviderConfigService.resolveModel();
+    const promptVersion = this.readString(providerMetadata.promptVersion);
+    const runtimeContractVersion = this.readString(providerMetadata.runtimeContractVersion);
+    const runOutcome = output.rawOutcome ?? null;
+    const reviewRequired = context?.status === LlmAssistExecutionStatus.REVIEW_REQUIRED;
+
     return {
       ...(output.evidenceSummary ?? {}),
-      rawOutcome: output.rawOutcome ?? null,
-      providerMetadata: output.providerMetadata ?? {}
+      lane,
+      domain,
+      effectiveModel,
+      ...(promptVersion ? { promptVersion } : {}),
+      ...(runtimeContractVersion ? { runtimeContractVersion } : {}),
+      runOutcome,
+      ...(context?.status ? { runStatus: context.status } : {}),
+      reviewRequired,
+      providerMetadata
     };
   }
 }
