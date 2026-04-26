@@ -79,6 +79,14 @@ Prove the campaign can launch without guardrail overrides.
 - Treat policy-promoted optional checks as required blockers when present.
 - Treat sandbox evidence as advisory/no-dispatch rehearsal only; approve/activate authority remains lifecycle launch checks.
 
+**Transition-state rollout playbook (operator/admin)**
+- Use required readiness cards as the first triage surface; do not begin with flat-key lists.
+- Use optional readiness as secondary governance context unless a check is policy-promoted to required.
+- Use legacy flat-check compatibility views only for fallback/debug workflows (for example, when validating key-by-key continuity during migration).
+- When using compatibility views, map legacy keys back to grouped cards before making launch decisions.
+- Treat sandbox signoff/findings as rehearsal evidence only; sandbox never substitutes for lifecycle authority in approve/activate paths.
+- Apply the same readiness/lifecycle authority model to both BUSINESS and AGENCY lanes while preserving each lane's UX emphasis.
+
 ---
 
 ### Step 4 — Execute enrollment and monitor initial sends

@@ -265,3 +265,10 @@ Compatibility adapters remain in place until all exit criteria are continuously 
 - Launch workspace and campaign detail legacy flat-check sections are explicitly labeled transitional fallback-only compatibility views.
 - Retirement of legacy fallback rendering requires explicit exit-criteria signoff.
 
+### Operator/admin UX transition playbook (Step 172)
+
+- **Primary triage order:** required cards first, then policy-promoted optional blockers, then optional advisory context.
+- **Compatibility view usage:** legacy flat checks are fallback/debug-only during rollout and should not be used as primary launch-go/no-go interpretation.
+- **Sandbox interpretation:** sandbox rehearsal evidence may inform triage, but lifecycle approval/activation authority remains bound to live launch checks.
+- **Lane nuance:** BUSINESS flows emphasize simplified/default-oriented UX; AGENCY flows emphasize richer governance/client-context visibility; both preserve identical readiness/lifecycle authority semantics.
+

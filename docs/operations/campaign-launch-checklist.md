@@ -74,6 +74,14 @@ Run deterministic launch checks before enabling sends, using required vs optiona
 - [ ] Consolidated Group 7 verifier-suite guard (`step170`) is wired and runnable.
 - [ ] Prior group verifiers remain prerequisites (not replaced) in rollout governance.
 
+## Group 7 transition-state operator/admin UX guidance checks (Step 172)
+- [ ] Required readiness cards are treated as primary launch triage for operator/admin workflows.
+- [ ] Optional checks are treated as secondary unless policy-promoted to required.
+- [ ] Legacy flat checks are documented as compatibility/fallback/debug context only.
+- [ ] Sandbox findings are documented as advisory/no-dispatch and non-authoritative for approve/activate.
+- [ ] BUSINESS vs AGENCY UX differences are documented without changing shared readiness/lifecycle authority foundations.
+- [ ] Transition-state rollout playbook guidance is present in operator/admin documentation.
+
 ## Exit Criteria
 - [ ] One seeded campaign can be launched and enrolled.
 - [ ] No policy guardrail violations remain.
