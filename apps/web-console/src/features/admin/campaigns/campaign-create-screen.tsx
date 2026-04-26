@@ -51,6 +51,7 @@ export function CampaignCreateScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [createdCampaignId, setCreatedCampaignId] = useState<string | null>(null);
   const [showBusinessAdvancedOverrides, setShowBusinessAdvancedOverrides] = useState(false);
 
   const returnTo = searchParams.get("returnTo");
@@ -133,6 +134,7 @@ export function CampaignCreateScreen() {
     setSubmitting(true);
     setError(null);
     setNotice(null);
+    setCreatedCampaignId(null);
     try {
       const toOptionalId = (value: string) => {
         const next = value.trim();
@@ -166,7 +168,9 @@ export function CampaignCreateScreen() {
         successMetricDefinition: successMetricDefinition || undefined,
         icpDefinition: { summary: icpSummary }
       });
-      setNotice(`Campaign created: ${asString(created.id)}`);
+      const nextCreatedCampaignId = asString(created.id, "");
+      setCreatedCampaignId(nextCreatedCampaignId || null);
+      setNotice(`Campaign created: ${nextCreatedCampaignId}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create campaign");
     } finally {
@@ -307,91 +311,136 @@ export function CampaignCreateScreen() {
               </label>
             </>
           ) : (
-            <details>
-              <summary>Inspect / Override strategy components (advanced)</summary>
-              <div style={{ marginTop: 8, display: "grid", gap: 8 }}>
-                <small style={{ color: "#374151" }}>
-                  Optional: provide explicit strategy component IDs to override the auto-bound defaults for this business campaign.
+            <>
+              <article style={{ border: "1px solid #dbeafe", borderRadius: 10, padding: 10, background: "#f8fbff" }}>
+                <h3 style={{ marginTop: 0, marginBottom: 6 }}>Business launch setup (minimal input)</h3>
+                <small style={{ display: "block", color: "#1f2937" }}>
+                  Focus on launch intent now. Strategy dependencies stay auto-bound and can be inspected later from the launch workspace.
                 </small>
-                {!showBusinessAdvancedOverrides ? (
-                  <button
-                    type="button"
-                    onClick={() => setShowBusinessAdvancedOverrides(true)}
-                    style={{ width: "fit-content" }}
-                  >
-                    Enable advanced overrides
-                  </button>
-                ) : (
-                  <small style={{ color: "#1f2937" }}>Advanced overrides enabled. Submitted values are sent via advancedOverrides.</small>
-                )}
+              </article>
+              <label>
+                Target audience / lead source
+                <textarea
+                  value={icpSummary}
+                  onChange={(e) => setIcpSummary(e.target.value)}
+                  rows={3}
+                  required={campaignType === "BUSINESS"}
+                  placeholder="Who should this campaign target and where should leads come from?"
+                />
+              </label>
+              <label>
+                Message / offer intent
+                <textarea
+                  value={launchHypothesis}
+                  onChange={(e) => setLaunchHypothesis(e.target.value)}
+                  rows={2}
+                  placeholder="Core value proposition and positioning for first outreach"
+                />
+              </label>
+              <label>
+                Sending identity
+                <select value={handoffType} onChange={(e) => setHandoffType(e.target.value)} required={campaignType === "BUSINESS"}>
+                  <option value="EMAIL">EMAIL</option>
+                  <option value="CALL">CALL</option>
+                  <option value="LINKEDIN">LINKEDIN</option>
+                </select>
+              </label>
+              <label>
+                Schedule / send rules
+                <textarea
+                  value={successMetricDefinition}
+                  onChange={(e) => setSuccessMetricDefinition(e.target.value)}
+                  rows={2}
+                  placeholder="Any timing windows, send limits, or execution constraints"
+                />
+              </label>
 
-                {showBusinessAdvancedOverrides ? (
-                  <>
-                    <label>
-                      Client profile override
-                      <select value={clientProfileId} onChange={(e) => setClientProfileId(e.target.value)}>
-                        <option value="">Auto default</option>
-                        {asArray(profiles).map((row, index) => (
-                          <option key={asString(row.id, `profile-${index}`)} value={asString(row.id, "")}>
-                            {asString(row.displayLabel)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      Offer override
-                      <select value={offerProfileId} onChange={(e) => setOfferProfileId(e.target.value)}>
-                        <option value="">Auto default</option>
-                        {asArray(offers).map((row, index) => (
-                          <option key={asString(row.id, `offer-${index}`)} value={asString(row.id, "")}>
-                            {asString(row.offerName)} ({asString(row.status)})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      Playbook
-                      <select value={playbookId} onChange={(e) => void onPlaybookChange(e.target.value)}>
-                        <option value="">Select playbook</option>
-                        {asArray(playbooks).map((row, index) => (
-                          <option key={asString(row.id, `playbook-${index}`)} value={asString(row.id, "")}>
-                            {asString(row.name)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      Playbook version override
-                      <select value={playbookVersionId} onChange={(e) => setPlaybookVersionId(e.target.value)}>
-                        <option value="">Auto default</option>
-                        {asArray(versions).map((row, index) => (
-                          <option key={asString(row.id, `version-${index}`)} value={asString(row.id, "")}>
-                            {asString(row.versionLabel, asString(row.versionTag))} ({asString(row.status)})
-                            {asString(row.status, "") === "APPROVED" ? " ★ approved" : ""}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      Sequence preset override
-                      <select value={sequencePresetId} onChange={(e) => setSequencePresetId(e.target.value)}>
-                        <option value="">Auto default</option>
-                        {asArray(presets).map((row, index) => (
-                          <option key={asString(row.id, `preset-${index}`)} value={asString(row.id, "")}>
-                            {asString(row.name)} ({asString(row.status)})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    {!hasApprovedVersion ? (
-                      <small style={{ color: "#7f1d1d" }}>
-                        No approved playbook version is currently visible for the selected playbook.
-                      </small>
-                    ) : null}
-                  </>
-                ) : null}
-              </div>
-            </details>
+              <details>
+                <summary>Inspect / Override strategy components (advanced)</summary>
+                <div style={{ marginTop: 8, display: "grid", gap: 8 }}>
+                  <small style={{ color: "#374151" }}>
+                    Optional: provide explicit strategy component IDs to override the auto-bound defaults for this business campaign.
+                  </small>
+                  {!showBusinessAdvancedOverrides ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowBusinessAdvancedOverrides(true)}
+                      style={{ width: "fit-content" }}
+                    >
+                      Enable advanced overrides
+                    </button>
+                  ) : (
+                    <small style={{ color: "#1f2937" }}>Advanced overrides enabled. Submitted values are sent via advancedOverrides.</small>
+                  )}
+
+                  {showBusinessAdvancedOverrides ? (
+                    <>
+                      <label>
+                        Client profile override
+                        <select value={clientProfileId} onChange={(e) => setClientProfileId(e.target.value)}>
+                          <option value="">Auto default</option>
+                          {asArray(profiles).map((row, index) => (
+                            <option key={asString(row.id, `profile-${index}`)} value={asString(row.id, "")}>
+                              {asString(row.displayLabel)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Offer override
+                        <select value={offerProfileId} onChange={(e) => setOfferProfileId(e.target.value)}>
+                          <option value="">Auto default</option>
+                          {asArray(offers).map((row, index) => (
+                            <option key={asString(row.id, `offer-${index}`)} value={asString(row.id, "")}>
+                              {asString(row.offerName)} ({asString(row.status)})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Playbook
+                        <select value={playbookId} onChange={(e) => void onPlaybookChange(e.target.value)}>
+                          <option value="">Select playbook</option>
+                          {asArray(playbooks).map((row, index) => (
+                            <option key={asString(row.id, `playbook-${index}`)} value={asString(row.id, "")}>
+                              {asString(row.name)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Playbook version override
+                        <select value={playbookVersionId} onChange={(e) => setPlaybookVersionId(e.target.value)}>
+                          <option value="">Auto default</option>
+                          {asArray(versions).map((row, index) => (
+                            <option key={asString(row.id, `version-${index}`)} value={asString(row.id, "")}>
+                              {asString(row.versionLabel, asString(row.versionTag))} ({asString(row.status)})
+                              {asString(row.status, "") === "APPROVED" ? " ★ approved" : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Sequence preset override
+                        <select value={sequencePresetId} onChange={(e) => setSequencePresetId(e.target.value)}>
+                          <option value="">Auto default</option>
+                          {asArray(presets).map((row, index) => (
+                            <option key={asString(row.id, `preset-${index}`)} value={asString(row.id, "")}>
+                              {asString(row.name)} ({asString(row.status)})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {!hasApprovedVersion ? (
+                        <small style={{ color: "#7f1d1d" }}>
+                          No approved playbook version is currently visible for the selected playbook.
+                        </small>
+                      ) : null}
+                    </>
+                  ) : null}
+                </div>
+              </details>
+            </>
           )}
           <small>
             Need reusable copy assets? <Link href="/admin/templates">Manage templates</Link>
@@ -400,14 +449,26 @@ export function CampaignCreateScreen() {
             Campaign name
             <input value={campaignName} onChange={(e) => setCampaignName(e.target.value)} required />
           </label>
-          <label>
-            ICP summary
-            <textarea value={icpSummary} onChange={(e) => setIcpSummary(e.target.value)} required rows={3} />
-          </label>
-          <label>
-            Handoff type
-            <input value={handoffType} onChange={(e) => setHandoffType(e.target.value)} required />
-          </label>
+          {campaignType === "AGENCY" ? (
+            <>
+              <label>
+                ICP summary
+                <textarea value={icpSummary} onChange={(e) => setIcpSummary(e.target.value)} required rows={3} />
+              </label>
+              <label>
+                Handoff type
+                <input value={handoffType} onChange={(e) => setHandoffType(e.target.value)} required />
+              </label>
+              <label>
+                Launch hypothesis
+                <textarea value={launchHypothesis} onChange={(e) => setLaunchHypothesis(e.target.value)} rows={2} />
+              </label>
+              <label>
+                Success metric definition
+                <textarea value={successMetricDefinition} onChange={(e) => setSuccessMetricDefinition(e.target.value)} rows={2} />
+              </label>
+            </>
+          ) : null}
           <label>
             Personalization mode
             <select value={personalizationMode} onChange={(e) => setPersonalizationMode(e.target.value as (typeof PERSONALIZATION_MODES)[number])}>
@@ -416,15 +477,22 @@ export function CampaignCreateScreen() {
               ))}
             </select>
           </label>
-          <label>
-            Launch hypothesis
-            <textarea value={launchHypothesis} onChange={(e) => setLaunchHypothesis(e.target.value)} rows={2} />
-          </label>
-          <label>
-            Success metric definition
-            <textarea value={successMetricDefinition} onChange={(e) => setSuccessMetricDefinition(e.target.value)} rows={2} />
-          </label>
           <button type="submit" disabled={submitting}>{submitting ? "Creating…" : "Create campaign"}</button>
+          {createdCampaignId ? (
+            <article style={{ border: "1px solid #bfdbfe", background: "#eff6ff", borderRadius: 10, padding: 10, display: "grid", gap: 6 }}>
+              <strong>Next: launch workspace handoff</strong>
+              <small>
+                Continue setup in the launch workspace where required readiness cards and policy-promoted checks are grouped for go-live decisions.
+              </small>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <Link href={`/admin/campaigns/${encodeURIComponent(createdCampaignId)}/launch`}>Open launch workspace</Link>
+                <Link href={`/admin/campaigns/${encodeURIComponent(createdCampaignId)}/launch?stage=readiness-launch`}>
+                  Jump to readiness + launch stage
+                </Link>
+                <Link href={`/admin/campaigns/${encodeURIComponent(createdCampaignId)}`}>Open campaign detail timeline</Link>
+              </div>
+            </article>
+          ) : null}
         </form>
       ) : null}
     </section>
