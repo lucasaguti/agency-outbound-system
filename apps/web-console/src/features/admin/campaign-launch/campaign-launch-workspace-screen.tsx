@@ -558,6 +558,30 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
     (a, b) => optionalCategoryOrder.indexOf(a.category) - optionalCategoryOrder.indexOf(b.category)
   );
 
+  const fixedRequiredCardModel: Array<{
+    category: CampaignLaunchCheckGroup["category"];
+    label: string;
+  }> = [
+    { category: "lead_readiness", label: "Lead Readiness" },
+    { category: "message_readiness", label: "Message Readiness" },
+    { category: "delivery_readiness", label: "Delivery Readiness" },
+    { category: "launch_authority_readiness", label: "Launch Authority Readiness" }
+  ];
+
+  const fixedRequiredCards = fixedRequiredCardModel.map((card) => {
+    const matchedGroup = sortedRequiredGroups.find((group) => group.category === card.category) ?? null;
+    return {
+      ...card,
+      group: matchedGroup,
+      failed: matchedGroup?.failed ?? 0,
+      passed: matchedGroup?.passed ?? 0,
+      total: matchedGroup?.total ?? 0,
+      checks: matchedGroup?.checks ?? [],
+      hasData: Boolean(matchedGroup),
+      groupPassed: matchedGroup ? matchedGroup.failed === 0 : false
+    };
+  });
+
   const failedRequiredChecks = sortedRequiredGroups.flatMap((group) => group.checks.filter((check) => !check.passed));
   const failedPromotedRequiredChecks = failedRequiredChecks.filter((check) => Boolean(check.promotedFromOptional));
 
@@ -1052,39 +1076,57 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
                 <li>required passed: {String(Boolean(launchChecks.requiredPassed ?? launchChecks.passed))}</li>
                 <li>overall passed: {String(Boolean(launchChecks.passed))}</li>
                 <li>campaignId: {asString(launchChecks.campaignId, campaignId)}</li>
-                <li>required group count: {sortedRequiredGroups.length}</li>
+                <li>required card count: {fixedRequiredCards.length}</li>
                 <li>optional group count: {sortedOptionalGroups.length}</li>
                 <li>check count: {checks.length}</li>
               </ul>
 
-              <section style={{ marginTop: 8 }}>
-                <h4 style={{ marginTop: 0, marginBottom: 8 }}>Required readiness groups</h4>
+              <section
+                style={{
+                  marginTop: 8,
+                  border: "1px solid #fecaca",
+                  background: "#fff7ed",
+                  borderRadius: 10,
+                  padding: 10
+                }}
+              >
+                <h4 style={{ marginTop: 0, marginBottom: 8 }}>Required readiness (launch-critical)</h4>
                 <div style={{ display: "grid", gap: 8 }}>
-                  {sortedRequiredGroups.map((group, index) => {
-                    const groupPassed = group.failed === 0;
+                  {fixedRequiredCards.map((card, index) => {
                     return (
                       <article
-                        key={`${group.category}-${index}`}
+                        key={`${card.category}-${index}`}
                         style={{
-                          border: `1px solid ${groupPassed ? "#86efac" : "#fca5a5"}`,
-                          background: groupPassed ? "#f0fdf4" : "#fef2f2",
+                          border: `1px solid ${card.groupPassed ? "#16a34a" : "#dc2626"}`,
+                          background: card.groupPassed ? "#f0fdf4" : "#fff1f2",
                           borderRadius: 8,
                           padding: 10
                         }}
                       >
-                        <strong>{group.category}</strong> · {groupPassed ? "pass" : "blocker"}
+                        <strong>{card.label}</strong> · {card.groupPassed ? "pass" : "blocker"}
                         <div style={{ marginTop: 4 }}>
-                          {group.failed > 0 ? `${group.failed} failing required check(s)` : "All required checks passing"}
+                          {!card.hasData
+                            ? "No category evidence captured in this workspace run."
+                            : card.failed > 0
+                              ? `${card.failed} failing required check(s)`
+                              : "All required checks passing"}
                         </div>
+                        <small style={{ display: "block", marginTop: 4, color: "#374151" }}>
+                          taxonomy key: {card.category}
+                        </small>
                         <details style={{ marginTop: 8 }}>
                           <summary>Evidence</summary>
                           <ul style={{ marginBottom: 0 }}>
-                            {group.checks.map((check, checkIndex) => (
-                              <li key={`${check.key}-${checkIndex}`}>
-                                {check.key} · passed:{String(Boolean(check.passed))}
-                                {check.promotedFromOptional ? " · promoted from optional" : ""} · {asString(check.details, "no details")}
-                              </li>
-                            ))}
+                            {card.checks.length > 0 ? (
+                              card.checks.map((check, checkIndex) => (
+                                <li key={`${check.key}-${checkIndex}`}>
+                                  {check.key} · passed:{String(Boolean(check.passed))}
+                                  {check.promotedFromOptional ? " · promoted from optional" : ""} · {asString(check.details, "no details")}
+                                </li>
+                              ))
+                            ) : (
+                              <li>No required checks were grouped under this category in this run.</li>
+                            )}
                           </ul>
                         </details>
                       </article>
@@ -1093,7 +1135,15 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
                 </div>
               </section>
 
-              <section style={{ marginTop: 10 }}>
+              <section
+                style={{
+                  marginTop: 10,
+                  border: "1px solid #e5e7eb",
+                  background: "#f8fafc",
+                  borderRadius: 10,
+                  padding: 10
+                }}
+              >
                 <h4 style={{ marginTop: 0, marginBottom: 8 }}>Optional readiness groups</h4>
                 <div style={{ display: "grid", gap: 8 }}>
                   {sortedOptionalGroups.map((group, index) => {
@@ -1102,8 +1152,8 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
                       <article
                         key={`${group.category}-${index}`}
                         style={{
-                          border: `1px solid ${groupPassed ? "#bfdbfe" : "#fde68a"}`,
-                          background: groupPassed ? "#eff6ff" : "#fffbeb",
+                          border: `1px solid ${groupPassed ? "#cbd5e1" : "#e2e8f0"}`,
+                          background: groupPassed ? "#f8fafc" : "#fefce8",
                           borderRadius: 8,
                           padding: 10
                         }}
