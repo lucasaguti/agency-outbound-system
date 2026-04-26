@@ -202,3 +202,42 @@ Group 4 rollout validation should verify:
 5. campaign detail and workspace home messaging remain consistent with workspace semantics,
 6. package/verifier wiring remains complete for Steps 150-155.
 
+## Group 5 agency client-layer rollout, validation, and governance (Steps 156-161)
+
+### v1.5 product boundary and agency-only client layer
+
+- **Primary product types:** BUSINESS and AGENCY account ownership contexts.
+- **Client entities:** remain agency-managed context entities, not a third primary product track.
+- **Retained client surfaces:** client portal/transparency and weekly-summary/reporting are intentionally retained for eligible agency campaign contexts.
+- **Business boundary:** BUSINESS ownership contexts do not receive a client layer in v1.5.
+
+### Business vs agency boundary examples
+
+1. **Business account / business campaign**
+   - no client-layer binding,
+   - no client portal lane,
+   - no agency-style client summary/reporting lane.
+2. **Agency account / agency campaign**
+   - client-layer paths remain available where policy allows,
+   - client portal/reporting retention remains valid for managed transparency.
+3. **Agency account / business campaign**
+   - treated as business-lane for client-layer access,
+   - agency ownership does not implicitly force client-layer enablement when campaign context is business.
+
+### Transition notes for retained client principal/session paths
+
+- Existing client-principal/session support is intentionally contained for retained agency-managed portal/transparency use-cases.
+- This retained path is compatibility-preserving and should not be interpreted as broad product-parity expansion.
+- New v1.5 feature work should avoid widening client-as-primary-product behavior without explicit product-direction approval.
+
+### Group 5 validation expectations
+
+Group 5 rollout validation should verify:
+
+1. Step 156 policy boundaries continue to enforce agency-only client-layer access.
+2. Step 157 weekly summary/reporting contracts remain agency-campaign guarded.
+3. Step 158 client portal retention remains available for agency contexts and blocked for business contexts.
+4. Step 159 admin client surfaces/filters preserve agency workflows while de-emphasizing business-lane client assumptions.
+5. Step 160 no-full-client-product guardrails and transition notes remain explicit.
+6. package/verifier wiring remains complete for Steps 156-161.
+

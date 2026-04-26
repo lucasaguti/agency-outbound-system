@@ -45,6 +45,16 @@ Run deterministic launch checks before enabling sends, using required vs optiona
 - [ ] Campaign detail and launch-workspace home messaging use v1.5 required-vs-optional semantics consistently.
 - [ ] Grouped required/optional API envelope remains primary; legacy flat checks are compatibility-only.
 
+## Group 5 agency client-layer validation checks (Steps 156-161)
+- [ ] Agency-only client-layer policy boundaries are enforced for business-vs-agency contexts.
+- [ ] Reports/weekly-summary contracts are guarded to agency campaign contexts only.
+- [ ] Client portal retention remains enabled for intended agency contexts.
+- [ ] Business ownership contexts are blocked from client portal/client-layer access.
+- [ ] Admin client surfaces preserve agency workflows while business lanes avoid client-layer dependency assumptions.
+- [ ] v1.5 product stance remains explicit: no full client-account product type parity track.
+- [ ] Transition notes for retained client-principal/session behavior remain documented as contained compatibility, not expansion.
+- [ ] Step 156-161 verifier/script wiring is present and runnable.
+
 ## Exit Criteria
 - [ ] One seeded campaign can be launched and enrolled.
 - [ ] No policy guardrail violations remain.
