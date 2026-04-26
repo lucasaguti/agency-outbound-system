@@ -154,6 +154,7 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [restoredNotice, setRestoredNotice] = useState<string | null>(null);
+  const [optionalSectionExpanded, setOptionalSectionExpanded] = useState(true);
 
   const saveDraft = useCallback(
     (input: Partial<WorkspaceDraft>) => {
@@ -184,6 +185,7 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
     try {
       const detail = await campaignsApi.get(campaignId);
       setCampaign(detail);
+      setOptionalSectionExpanded(asString(detail.campaignType, "AGENCY") !== "BUSINESS");
       setMaterializationSummary(await campaignsApi.getMaterializationSummary(campaignId).catch(() => null));
 
       const playbookVersionId = asString(detail.playbookVersionId, "");
@@ -696,6 +698,7 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
 
   const evaluationContext = asString(campaign?.evaluationWindowStatus, "");
   const freezeReason = asString(campaign?.freezeReason, "");
+  const campaignType = asString(campaign?.campaignType, "AGENCY");
 
   const returnTo = `/admin/campaigns/${encodeURIComponent(campaignId)}/launch?stage=${encodeURIComponent(selectedStage)}&campaignId=${encodeURIComponent(campaignId)}`;
   const selectedSandboxSession = sandboxSessions.find((row) => asString(row.id, "") === selectedSandboxSessionId) ?? null;
@@ -1164,7 +1167,7 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
                               card.checks.map((check, checkIndex) => (
                                 <li key={`${check.key}-${checkIndex}`}>
                                   {check.key} · passed:{String(Boolean(check.passed))}
-                                  {check.promotedFromOptional ? " · promoted from optional" : ""} · {asString(check.details, "no details")}
+                                  {check.promotedFromOptional ? " · PROMOTED REQUIRED" : ""} · {asString(check.details, "no details")}
                                   {Array.isArray(check.reasonCodes) && check.reasonCodes.length > 0
                                     ? ` · reasonCodes:${check.reasonCodes.join(",")}`
                                     : ""}
@@ -1190,38 +1193,52 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
                   padding: 10
                 }}
               >
-                <h4 style={{ marginTop: 0, marginBottom: 8 }}>Optional readiness groups</h4>
-                <div style={{ display: "grid", gap: 8 }}>
-                  {sortedOptionalGroups.map((group, index) => {
-                    const groupPassed = group.failed === 0;
-                    return (
-                      <article
-                        key={`${group.category}-${index}`}
-                        style={{
-                          border: `1px solid ${groupPassed ? "#cbd5e1" : "#e2e8f0"}`,
-                          background: groupPassed ? "#f8fafc" : "#fefce8",
-                          borderRadius: 8,
-                          padding: 10
-                        }}
-                      >
-                        <strong>{group.category}</strong> · {groupPassed ? "healthy" : "advisory gaps"}
-                        <div style={{ marginTop: 4 }}>
-                          {group.failed > 0 ? `${group.failed} optional check(s) not passing` : "All optional checks passing"}
-                        </div>
-                        <details style={{ marginTop: 8 }}>
-                          <summary>Evidence</summary>
-                          <ul style={{ marginBottom: 0 }}>
-                            {group.checks.map((check, checkIndex) => (
-                              <li key={`${check.key}-${checkIndex}`}>
-                                {check.key} · passed:{String(Boolean(check.passed))} · {asString(check.details, "no details")}
-                              </li>
-                            ))}
-                          </ul>
-                        </details>
-                      </article>
-                    );
-                  })}
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <h4 style={{ marginTop: 0, marginBottom: 8 }}>
+                    Optional readiness groups · {campaignType === "BUSINESS" ? "collapsed by default" : "visible by default"}
+                  </h4>
+                  <button type="button" onClick={() => setOptionalSectionExpanded((prev) => !prev)}>
+                    {optionalSectionExpanded ? "Collapse optional" : "Expand optional"}
+                  </button>
                 </div>
+                {!optionalSectionExpanded ? (
+                  <small style={{ display: "block", color: "#475569" }}>
+                    Optional governance checks are hidden. Expand to inspect advisory details and any promoted-required contributors.
+                  </small>
+                ) : (
+                  <div style={{ display: "grid", gap: 8 }}>
+                    {sortedOptionalGroups.map((group, index) => {
+                      const groupPassed = group.failed === 0;
+                      return (
+                        <article
+                          key={`${group.category}-${index}`}
+                          style={{
+                            border: `1px solid ${groupPassed ? "#cbd5e1" : "#e2e8f0"}`,
+                            background: groupPassed ? "#f8fafc" : "#fefce8",
+                            borderRadius: 8,
+                            padding: 10
+                          }}
+                        >
+                          <strong>{group.category}</strong> · {groupPassed ? "healthy" : "advisory gaps"}
+                          <div style={{ marginTop: 4 }}>
+                            {group.failed > 0 ? `${group.failed} optional check(s) not passing` : "All optional checks passing"}
+                          </div>
+                          <details style={{ marginTop: 8 }}>
+                            <summary>Evidence</summary>
+                            <ul style={{ marginBottom: 0 }}>
+                              {group.checks.map((check, checkIndex) => (
+                                <li key={`${check.key}-${checkIndex}`}>
+                                  {check.key} · passed:{String(Boolean(check.passed))}
+                                  {check.promotedFromOptional ? " · PROMOTED REQUIRED" : ""} · {asString(check.details, "no details")}
+                                </li>
+                              ))}
+                            </ul>
+                          </details>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
               </section>
 
               <details style={{ marginTop: 10 }}>
