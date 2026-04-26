@@ -215,6 +215,11 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
           ]
         : [];
 
+  const dualOutputBridgeContract = lastLaunchChecks?.dualOutputBridgeContract;
+  const compatibilityFallbackActive =
+    (requiredGroups.length === 0 && fallbackRequiredChecks.length > 0) ||
+    (optionalGroups.length === 0 && fallbackOptionalChecks.length > 0);
+
   const requiredCategoryOrder = ["lead_readiness", "message_readiness", "delivery_readiness", "launch_authority_readiness"];
   const optionalCategoryOrder = [
     "strategy_governance",
@@ -969,6 +974,16 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
 
                 <details style={{ marginTop: 10 }}>
                   <summary>Legacy flat checks (compatibility view)</summary>
+                  <small style={{ display: "block", marginTop: 6, color: "#475569" }}>
+                    Transitional fallback-only view. Grouped required/optional taxonomy is the preferred interpretation path during
+                    controlled deprecation, with compatibility exit criteria required before legacy fallback retirement.
+                  </small>
+                  <ul style={{ marginTop: 8, marginBottom: 0, paddingLeft: 18 }}>
+                    <li>bridge contract id: {asString(dualOutputBridgeContract?.id, "launch-check-dual-output-migration-bridge.v1.5")}</li>
+                    <li>preferred interpretation path: {asString(dualOutputBridgeContract?.preferredInterpretationPath, "grouped_required_optional_taxonomy")}</li>
+                    <li>compatibility fallback active in this run: {String(compatibilityFallbackActive)}</li>
+                    <li>deprecation phase: {asString(dualOutputBridgeContract?.deprecationWindow?.phase, "controlled_rollout_compatibility_window")}</li>
+                  </ul>
                   <ul style={{ margin: 0, paddingLeft: 18 }}>
                     {checks.map((check, index) => (
                       <li key={`${asString(check.key, "check")}-${index}`}>

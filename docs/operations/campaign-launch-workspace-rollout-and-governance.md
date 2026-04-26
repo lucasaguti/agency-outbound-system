@@ -241,3 +241,27 @@ Group 5 rollout validation should verify:
 5. Step 160 no-full-client-product guardrails and transition notes remain explicit.
 6. package/verifier wiring remains complete for Steps 156-161.
 
+## Group 7 compatibility-adapter exit criteria and legacy fallback deprecation path (Steps 168-169)
+
+### Controlled deprecation window
+
+- Legacy flat launch-check output remains available during a controlled deprecation window.
+- Grouped required/optional taxonomy remains the preferred interpretation path across launch-check consumers.
+- Compatibility views are fallback-only and must not become the primary readiness UX.
+
+### Compatibility adapter ownership and exit criteria
+
+Compatibility adapters remain in place until all exit criteria are continuously satisfied:
+
+1. grouped readiness is present across all supported launch-check consumers,
+2. lifecycle compatibility paths are verified against grouped required/promoted-required semantics,
+3. operator/admin guidance is no longer flat-check-first,
+4. verifier and runtime validation gates remain consistently passing,
+5. no critical surface requires legacy-only payload interpretation.
+
+### Rollout enforcement markers
+
+- API launch-check payload exposes a dual-output bridge contract with deprecation-window and adapter-exit-criteria markers.
+- Launch workspace and campaign detail legacy flat-check sections are explicitly labeled transitional fallback-only compatibility views.
+- Retirement of legacy fallback rendering requires explicit exit-criteria signoff.
+

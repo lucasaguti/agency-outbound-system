@@ -49,6 +49,26 @@ export type CampaignLaunchPolicyContract = {
   metadata?: Record<string, unknown>;
 };
 
+export type CampaignLaunchDualOutputBridgeContract = {
+  id: string;
+  canonicalSource: string;
+  compatibilityOutput: string;
+  preferredInterpretationPath?: string;
+  deprecationWindow?: {
+    phase?: string;
+    legacyOutputRetained?: boolean;
+    compatibilityViewsFallbackOnly?: boolean;
+  };
+  adapterExitCriteria?: {
+    groupedReadinessPresentAcrossSupportedConsumers?: boolean;
+    lifecycleCompatibilityVerifiedAgainstGroupedSemantics?: boolean;
+    operatorAdminGuidanceNotFlatCheckFirst?: boolean;
+    verifierAndRuntimeValidationGatesPassing?: boolean;
+    noCriticalSurfaceRequiresLegacyOnlyInterpretation?: boolean;
+  };
+  stabilityGuarantees?: Record<string, boolean>;
+};
+
 export type CampaignLaunchChecksRecord = CampaignCheckRecord & {
   campaignId: string;
   passed: boolean;
@@ -64,6 +84,7 @@ export type CampaignLaunchChecksRecord = CampaignCheckRecord & {
     passedChecks: number;
     failedChecks: number;
   };
+  dualOutputBridgeContract?: CampaignLaunchDualOutputBridgeContract;
   policyContract?: CampaignLaunchPolicyContract;
   taxonomy?: {
     version?: string;

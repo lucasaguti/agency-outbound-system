@@ -841,6 +841,9 @@ export class CampaignsService {
         id: LAUNCH_CHECK_DUAL_OUTPUT_BRIDGE_CONTRACT.id,
         canonicalSource: LAUNCH_CHECK_DUAL_OUTPUT_BRIDGE_CONTRACT.canonicalSource,
         compatibilityOutput: LAUNCH_CHECK_DUAL_OUTPUT_BRIDGE_CONTRACT.compatibilityOutput,
+        preferredInterpretationPath: LAUNCH_CHECK_DUAL_OUTPUT_BRIDGE_CONTRACT.preferredInterpretationPath,
+        deprecationWindow: LAUNCH_CHECK_DUAL_OUTPUT_BRIDGE_CONTRACT.deprecationWindow,
+        adapterExitCriteria: LAUNCH_CHECK_DUAL_OUTPUT_BRIDGE_CONTRACT.adapterExitCriteria,
         stabilityGuarantees: LAUNCH_CHECK_DUAL_OUTPUT_BRIDGE_CONTRACT.stabilityGuarantees
       },
       authorityBoundary: {

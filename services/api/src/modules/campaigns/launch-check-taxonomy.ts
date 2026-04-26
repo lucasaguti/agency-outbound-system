@@ -51,6 +51,19 @@ export const LAUNCH_CHECK_DUAL_OUTPUT_BRIDGE_CONTRACT = {
   id: "launch-check-dual-output-migration-bridge.v1.5",
   canonicalSource: "grouped_taxonomy_envelope",
   compatibilityOutput: "legacy_flat_checks",
+  preferredInterpretationPath: "grouped_required_optional_taxonomy",
+  deprecationWindow: {
+    phase: "controlled_rollout_compatibility_window",
+    legacyOutputRetained: true,
+    compatibilityViewsFallbackOnly: true
+  },
+  adapterExitCriteria: {
+    groupedReadinessPresentAcrossSupportedConsumers: true,
+    lifecycleCompatibilityVerifiedAgainstGroupedSemantics: true,
+    operatorAdminGuidanceNotFlatCheckFirst: true,
+    verifierAndRuntimeValidationGatesPassing: true,
+    noCriticalSurfaceRequiresLegacyOnlyInterpretation: true
+  },
   stabilityGuarantees: {
     groupedEnvelopePresent: true,
     legacyChecksPresent: true,

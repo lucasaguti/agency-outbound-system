@@ -543,6 +543,11 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
           ]
         : [];
 
+  const dualOutputBridgeContract = launchChecks?.dualOutputBridgeContract;
+  const compatibilityFallbackActive =
+    (requiredGroups.length === 0 && fallbackRequiredChecks.length > 0) ||
+    (optionalGroups.length === 0 && fallbackOptionalChecks.length > 0);
+
   const requiredCategoryOrder = ["lead_readiness", "message_readiness", "delivery_readiness", "launch_authority_readiness"];
   const optionalCategoryOrder = [
     "strategy_governance",
@@ -1149,6 +1154,21 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
                 <li>check count: {checks.length}</li>
               </ul>
 
+              <article style={{ border: "1px solid #dbeafe", background: "#eff6ff", borderRadius: 8, padding: 10, marginTop: 8 }}>
+                <strong>Compatibility adapter status (rollout bridge)</strong>
+                <div style={{ marginTop: 6 }}>
+                  Grouped required/optional taxonomy is primary; legacy flat checks remain fallback-only during controlled deprecation.
+                </div>
+                <ul style={{ marginTop: 6, marginBottom: 0, paddingLeft: 18 }}>
+                  <li>bridge contract id: {asString(dualOutputBridgeContract?.id, "launch-check-dual-output-migration-bridge.v1.5")}</li>
+                  <li>preferred interpretation path: {asString(dualOutputBridgeContract?.preferredInterpretationPath, "grouped_required_optional_taxonomy")}</li>
+                  <li>compatibility fallback active in this run: {String(compatibilityFallbackActive)}</li>
+                  <li>
+                    deprecation phase: {asString(dualOutputBridgeContract?.deprecationWindow?.phase, "controlled_rollout_compatibility_window")}
+                  </li>
+                </ul>
+              </article>
+
               <section
                 style={{
                   marginTop: 8,
@@ -1276,6 +1296,10 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
 
               <details style={{ marginTop: 10 }}>
                 <summary>Legacy flat checks (compatibility view)</summary>
+                <small style={{ display: "block", marginTop: 6, color: "#475569" }}>
+                  Transitional fallback-only view. Exit criteria to retire this compatibility path require grouped readiness across supported
+                  consumers, lifecycle compatibility verification against grouped semantics, and no critical legacy-only dependencies.
+                </small>
                 <ul style={{ marginTop: 8, marginBottom: 0, paddingLeft: 18 }}>
                   {checks.map((check, index) => (
                     <li key={`${asString(check.key, "check")}-${index}`}>
