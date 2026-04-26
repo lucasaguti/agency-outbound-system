@@ -218,3 +218,48 @@ When debugging business defaulting behavior in sandbox/runtime rehearsal, inspec
 4. Re-run with advanced overrides if deterministic explicit binding is required.
 5. Re-run launch checks and verify required/promoted-required state after remediation.
 
+## Group 6 sandbox + materialization v1.5 alignment rollout and governance (Steps 162-167)
+
+### Core v1.5 convergence stance
+
+Group 6 is a convergence pass over existing capabilities, not a net-new subsystem:
+
+- sandbox remains available for both BUSINESS and AGENCY campaign contexts,
+- sandbox remains advisory-only and strictly no-dispatch,
+- sandbox does not replace live launch checks or lifecycle authority,
+- lead materialization remains inside required `lead_readiness` semantics,
+- campaign-type-aware sandbox UX differences are presentational guidance only.
+
+### Authority boundary and no-dispatch guardrails
+
+- Sandbox session execution/state artifacts must continue to encode `NO_DISPATCH` and advisory semantics.
+- Sandbox completion/signoff outcomes remain non-activating and must not imply APPROVED/ACTIVE lifecycle authority.
+- Live approve/activate decisions continue to require lifecycle-gated launch-check outcomes.
+
+### lead_readiness and materialization model alignment
+
+- `lead_materialization_complete` remains a required check under `lead_readiness`.
+- Launch workspace, campaign detail, and sandbox review should keep aligned wording for:
+  - lead readiness blocked/pending/ready,
+  - materialization complete/incomplete,
+  - reason-code evidence summaries,
+  - advisory (sandbox) vs launch-authority (lifecycle) boundaries.
+
+### Campaign-type-aware UX compatibility
+
+- BUSINESS and AGENCY sandbox/launch copy can differ in emphasis (minimal-input vs governance visibility).
+- Those differences must not alter authority semantics:
+  - both still sandbox advisory/no-dispatch,
+  - both still lifecycle-gated for approve/activate.
+
+### Group 6 rollout validation expectations
+
+Group 6 rollout validation should verify:
+
+1. Step 162 sandbox authority normalization remains explicit.
+2. Step 163 campaign-type-aware sandbox/launch UX remains presentational-only.
+3. Step 164 lead-readiness/materialization reason/evidence harmonization remains intact.
+4. Step 165 sandbox review and campaign detail readiness terminology remains consistent with required/optional model.
+5. Step 166 regression hardening still enforces no-dispatch, advisory-only, lifecycle boundary, and `lead_readiness` materialization grouping contracts.
+6. package/verifier wiring remains complete for Steps 162-167.
+

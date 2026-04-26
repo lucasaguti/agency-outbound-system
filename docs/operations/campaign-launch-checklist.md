@@ -55,6 +55,17 @@ Run deterministic launch checks before enabling sends, using required vs optiona
 - [ ] Transition notes for retained client-principal/session behavior remain documented as contained compatibility, not expansion.
 - [ ] Step 156-161 verifier/script wiring is present and runnable.
 
+## Group 6 sandbox/materialization alignment validation checks (Steps 162-167)
+- [ ] Sandbox authority contract remains advisory-only and `NO_DISPATCH`.
+- [ ] Sandbox remains available for both BUSINESS and AGENCY campaign contexts.
+- [ ] Sandbox signoff/completion does not imply approve/activate lifecycle authority.
+- [ ] Launch checks remain lifecycle gate authority for approval and activation.
+- [ ] `lead_materialization_complete` remains within required `lead_readiness` grouping.
+- [ ] Launch workspace, campaign detail, and sandbox review use aligned lead-readiness/materialization reason/evidence language.
+- [ ] Campaign-type-aware sandbox UX differences remain presentational and do not alter authority boundaries.
+- [ ] Group 6 regression hardening verifier coverage is present.
+- [ ] Step 162-167 verifier/script wiring is present and runnable.
+
 ## Exit Criteria
 - [ ] One seeded campaign can be launched and enrolled.
 - [ ] No policy guardrail violations remain.
