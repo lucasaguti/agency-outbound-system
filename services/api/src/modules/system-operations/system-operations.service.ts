@@ -92,6 +92,54 @@ type LlmControlPlaneHealthSnapshot = {
   observedAt: string;
 };
 
+type LlmRoutingLane = "ASSIST_RESEARCH" | "COMPOSITION";
+
+type LlmLaneRuntimeTelemetry = {
+  llmLane: LlmRoutingLane;
+  effectiveModel: string;
+  effectiveProvider: string;
+  effectiveMode: string;
+  latencyMs: number | null;
+  inputTokens: number;
+  outputTokens: number;
+  estimatedCostUsd: number;
+  fallbackUsed: boolean;
+  reviewRequired: boolean;
+  sampleSize: number;
+  trendWindowDays: number;
+  fallbackRate: number;
+};
+
+type LlmLaneEvaluationSnapshot = {
+  status: "ok" | "degraded";
+  details: string;
+  observedAt: string;
+  assist: {
+    evaluationCriteria: {
+      candidatePrecisionAfterReview: number;
+      provenanceCompletenessRate: number;
+      reviewRequiredRate: number;
+      overrideRate: number;
+      duplicateOrMismatchRate: number;
+      latencyPerRunMs: number | null;
+      costPerAcceptedRunUsd: number | null;
+    };
+    telemetry: LlmLaneRuntimeTelemetry;
+  };
+  composition: {
+    evaluationCriteria: {
+      copyAcceptancePassRate: number;
+      structuredOutputValidityRate: number;
+      deterministicFallbackRate: number;
+      latencyPerRequestMs: number | null;
+      tokenPerMessage: number | null;
+      costPerMessageUsd: number | null;
+      operatorRevisionFrequency: number;
+    };
+    telemetry: LlmLaneRuntimeTelemetry;
+  };
+};
+
 type WeeklyReportHealthSnapshot = {
   status: "ok" | "degraded";
   queueDepth: number;
@@ -132,6 +180,8 @@ type LlmPreflightEnvShape = ReturnType<typeof loadAppEnv> & {
   LLM_MODEL_ROUTING_ENABLED: boolean;
   LLM_ASSIST_PRIMARY_MODEL: string;
   LLM_COMPOSITION_PRIMARY_MODEL: string;
+  LLM_ASSIST_MAX_COST_USD_PER_RUN: number;
+  LLM_COMPOSITION_MAX_COST_USD_PER_RUN: number;
   LLM_OPENAI_MODEL: string;
   LLM_OPENAI_TIMEOUT_MS: number;
   LLM_OPENAI_API_KEY?: string;
@@ -376,6 +426,67 @@ export class SystemOperationsService {
         observedAt: new Date().toISOString()
       }
     );
+    const llmLaneEvaluation = await this.safeCollect(
+      "llm_lane_evaluation",
+      () => this.collectLlmLaneEvaluation(),
+      {
+        status: "degraded",
+        details: "health_collection_failed",
+        observedAt: new Date().toISOString(),
+        assist: {
+          evaluationCriteria: {
+            candidatePrecisionAfterReview: 0,
+            provenanceCompletenessRate: 0,
+            reviewRequiredRate: 0,
+            overrideRate: 0,
+            duplicateOrMismatchRate: 0,
+            latencyPerRunMs: null,
+            costPerAcceptedRunUsd: null
+          },
+          telemetry: {
+            llmLane: "ASSIST_RESEARCH",
+            effectiveModel: this.env.LLM_MODEL_ROUTING_ENABLED ? this.env.LLM_ASSIST_PRIMARY_MODEL : this.env.LLM_OPENAI_MODEL,
+            effectiveProvider: "openai",
+            effectiveMode: this.env.LLM_MODE,
+            latencyMs: null,
+            inputTokens: 0,
+            outputTokens: 0,
+            estimatedCostUsd: 0,
+            fallbackUsed: false,
+            reviewRequired: false,
+            sampleSize: 0,
+            trendWindowDays: 7,
+            fallbackRate: 0
+          }
+        },
+        composition: {
+          evaluationCriteria: {
+            copyAcceptancePassRate: 0,
+            structuredOutputValidityRate: 0,
+            deterministicFallbackRate: 0,
+            latencyPerRequestMs: null,
+            tokenPerMessage: null,
+            costPerMessageUsd: null,
+            operatorRevisionFrequency: 0
+          },
+          telemetry: {
+            llmLane: "COMPOSITION",
+            effectiveModel: this.env.LLM_MODEL_ROUTING_ENABLED ? this.env.LLM_COMPOSITION_PRIMARY_MODEL : this.env.LLM_OPENAI_MODEL,
+            effectiveProvider: "openai",
+            effectiveMode: this.env.LLM_MODE,
+            latencyMs: null,
+            inputTokens: 0,
+            outputTokens: 0,
+            estimatedCostUsd: 0,
+            fallbackUsed: false,
+            reviewRequired: false,
+            sampleSize: 0,
+            trendWindowDays: 7,
+            fallbackRate: 0
+          }
+        }
+      }
+    );
     const weeklyReports = await this.safeCollect(
       "weekly_reports",
       () => this.collectWeeklyReportHealth(),
@@ -610,6 +721,24 @@ export class SystemOperationsService {
         suggestedAction: "Switch composition domain to live mode for production-live posture, or keep explicit emergency override documented."
       });
     }
+    if (llmLaneEvaluation.assist.evaluationCriteria.reviewRequiredRate >= 0.5) {
+      addReason({
+        code: "assist_review_required_rate_high",
+        area: "operational",
+        severity: "warning",
+        summary: "Assist lane review-required rate is elevated.",
+        suggestedAction: "Review assist lane precision and provenance signals before increasing assist throughput."
+      });
+    }
+    if (llmLaneEvaluation.composition.evaluationCriteria.deterministicFallbackRate >= 0.4) {
+      addReason({
+        code: "composition_deterministic_fallback_rate_high",
+        area: "operational",
+        severity: "warning",
+        summary: "Composition lane deterministic fallback rate is elevated.",
+        suggestedAction: "Inspect composition provider failures and structured-output validity drift before scaling send volume."
+      });
+    }
     if (sendingIdentityDns.reasonCodes.includes("dns_identity_verification_failure")) {
       addReason({
         code: "dns_identity_verification_failure",
@@ -771,6 +900,13 @@ export class SystemOperationsService {
           assist: assistPolicy,
           composition: compositionPolicy
         },
+        llmLaneEvaluation,
+        llmLaneObservability: {
+          status: llmLaneEvaluation.status,
+          details: llmLaneEvaluation.details,
+          assist: llmLaneEvaluation.assist.telemetry,
+          composition: llmLaneEvaluation.composition.telemetry
+        },
         sendingIdentityDns,
         runtimeGuardrailIssueCodes: runtimeGuardrailIssues.map((issue) => issue.code),
         lastSuccessfulWeeklyReportAt: weeklyReports.lastScheduledSuccessAt
@@ -778,6 +914,7 @@ export class SystemOperationsService {
       runtimes,
       llmExecution,
       llmControlPlane,
+      llmLaneEvaluation,
       weeklyReports,
       sendingIdentityDns,
       preflightFreshness,
@@ -1418,6 +1555,225 @@ export class SystemOperationsService {
     };
   }
 
+  private async collectLlmLaneEvaluation(): Promise<LlmLaneEvaluationSnapshot> {
+    const observedAt = new Date().toISOString();
+    const trendWindowDays = 7;
+    const windowStart = new Date(Date.now() - trendWindowDays * 24 * 60 * 60 * 1000);
+
+    const [assistExecutions, assistOverrides, compositionRuns, renderedArtifacts] = await Promise.all([
+      this.prismaService.client.llmAssistExecution.findMany({
+        where: { createdAt: { gte: windowStart } },
+        select: {
+          status: true,
+          fallbackUsed: true,
+          latencyMs: true,
+          inputTokens: true,
+          outputTokens: true,
+          totalTokens: true,
+          provider: true,
+          modelResolved: true,
+          promptVersion: true,
+          failureCode: true
+        }
+      }),
+      this.prismaService.client.eventLedgerEntry.count({
+        where: {
+          eventType: "ingestion_llm_assist.llm_assist_override_approved",
+          timestamp: { gte: windowStart }
+        }
+      }),
+      this.prismaService.client.outboundCompositionRun.findMany({
+        where: { createdAt: { gte: windowStart } },
+        select: {
+          status: true,
+          fallbackReason: true,
+          reviewReason: true,
+          providerName: true,
+          providerModel: true
+        }
+      }),
+      this.prismaService.client.renderedOutboundArtifact.findMany({
+        where: { createdAt: { gte: windowStart } },
+        select: {
+          tokenUsagePrompt: true,
+          tokenUsageCompletion: true,
+          latencyMs: true,
+          reviewRequired: true,
+          factUsageSummary: true,
+          sourceRun: {
+            select: {
+              status: true,
+              fallbackReason: true,
+              reviewReason: true,
+              providerName: true,
+              providerModel: true
+            }
+          }
+        }
+      })
+    ]);
+
+    const assistSampleSize = assistExecutions.length;
+    const assistSucceeded = assistExecutions.filter((entry) => entry.status === LlmAssistExecutionStatus.SUCCEEDED).length;
+    const assistReviewRequired = assistExecutions.filter((entry) => entry.status === LlmAssistExecutionStatus.REVIEW_REQUIRED).length;
+    const assistFallbacks = assistExecutions.filter((entry) => entry.fallbackUsed).length;
+    const assistDuplicateOrMismatch = assistExecutions.filter((entry) => {
+      const code = (entry.failureCode ?? "").toLowerCase();
+      return code.includes("duplicate") || code.includes("mismatch");
+    }).length;
+    const assistLatencyMs = this.averageNumber(assistExecutions.map((entry) => entry.latencyMs));
+    const assistInputTokens = assistExecutions.reduce((sum, entry) => sum + Math.max(0, entry.inputTokens ?? 0), 0);
+    const assistOutputTokens = assistExecutions.reduce((sum, entry) => sum + Math.max(0, entry.outputTokens ?? 0), 0);
+    const assistEstimatedCostUsd = assistExecutions.reduce(
+      (sum, entry) =>
+        sum +
+        this.estimateLaneRunCostUsd({
+          llmLane: "ASSIST_RESEARCH",
+          inputTokens: entry.inputTokens ?? 0,
+          outputTokens: entry.outputTokens ?? 0
+        }),
+      0
+    );
+    const assistProvenanceComplete = assistExecutions.filter(
+      (entry) => Boolean(entry.provider?.trim()) && Boolean(entry.modelResolved?.trim()) && Boolean(entry.promptVersion?.trim())
+    ).length;
+
+    const compositionSampleSize = compositionRuns.length;
+    const compositionPassCount = compositionRuns.filter((entry) =>
+      ["COMPOSED", "VALIDATED", "READY_TO_SEND"].includes(String(entry.status))
+    ).length;
+    const compositionFallbackCount = compositionRuns.filter((entry) => Boolean(entry.fallbackReason?.trim())).length;
+    const compositionStructuredInvalidCount = compositionRuns.filter(
+      (entry) => (entry.fallbackReason ?? "").trim() === "llm_structured_output_validation_failed"
+    ).length;
+
+    const compositionLatencyMs = this.averageNumber(renderedArtifacts.map((entry) => entry.latencyMs));
+    const compositionInputTokens = renderedArtifacts.reduce((sum, entry) => sum + Math.max(0, entry.tokenUsagePrompt ?? 0), 0);
+    const compositionOutputTokens = renderedArtifacts.reduce((sum, entry) => sum + Math.max(0, entry.tokenUsageCompletion ?? 0), 0);
+    const compositionEstimatedCostUsd = renderedArtifacts.reduce(
+      (sum, entry) =>
+        sum +
+        this.estimateLaneRunCostUsd({
+          llmLane: "COMPOSITION",
+          inputTokens: entry.tokenUsagePrompt ?? 0,
+          outputTokens: entry.tokenUsageCompletion ?? 0
+        }),
+      0
+    );
+    const compositionReviewRequiredCount = renderedArtifacts.filter(
+      (entry) =>
+        entry.reviewRequired ||
+        Boolean(entry.sourceRun.reviewReason?.trim()) ||
+        Boolean(entry.sourceRun.fallbackReason?.trim())
+    ).length;
+
+    const compositionFactUsageEffectiveModels = renderedArtifacts.map((entry) => {
+      const summary = this.payloadObject(entry.factUsageSummary);
+      return this.readString(summary.effectiveModel);
+    });
+    const compositionFactUsageProviders = renderedArtifacts.map((entry) => {
+      const summary = this.payloadObject(entry.factUsageSummary);
+      return this.readString(summary.provider);
+    });
+
+    const assistTelemetry: LlmLaneRuntimeTelemetry = {
+      llmLane: "ASSIST_RESEARCH",
+      effectiveModel: this.mostCommonString(
+        assistExecutions.map((entry) => entry.modelResolved),
+        this.env.LLM_MODEL_ROUTING_ENABLED ? this.env.LLM_ASSIST_PRIMARY_MODEL : this.env.LLM_OPENAI_MODEL
+      ),
+      effectiveProvider: this.mostCommonString(
+        assistExecutions.map((entry) => entry.provider),
+        "openai"
+      ),
+      effectiveMode: this.env.LLM_MODE,
+      latencyMs: assistLatencyMs,
+      inputTokens: assistSampleSize > 0 ? Math.round(assistInputTokens / assistSampleSize) : 0,
+      outputTokens: assistSampleSize > 0 ? Math.round(assistOutputTokens / assistSampleSize) : 0,
+      estimatedCostUsd: Number(assistEstimatedCostUsd.toFixed(6)),
+      fallbackUsed: assistFallbacks > 0,
+      reviewRequired: assistReviewRequired > 0,
+      sampleSize: assistSampleSize,
+      trendWindowDays,
+      fallbackRate: this.ratio(assistFallbacks, assistSampleSize)
+    };
+
+    const compositionTelemetry: LlmLaneRuntimeTelemetry = {
+      llmLane: "COMPOSITION",
+      effectiveModel: this.mostCommonString(
+        [...compositionFactUsageEffectiveModels, ...compositionRuns.map((entry) => entry.providerModel)],
+        this.env.LLM_MODEL_ROUTING_ENABLED ? this.env.LLM_COMPOSITION_PRIMARY_MODEL : this.env.LLM_OPENAI_MODEL
+      ),
+      effectiveProvider: this.mostCommonString(
+        [...compositionFactUsageProviders, ...compositionRuns.map((entry) => entry.providerName)],
+        "openai"
+      ),
+      effectiveMode: this.env.LLM_MODE,
+      latencyMs: compositionLatencyMs,
+      inputTokens: renderedArtifacts.length > 0 ? Math.round(compositionInputTokens / renderedArtifacts.length) : 0,
+      outputTokens: renderedArtifacts.length > 0 ? Math.round(compositionOutputTokens / renderedArtifacts.length) : 0,
+      estimatedCostUsd: Number(compositionEstimatedCostUsd.toFixed(6)),
+      fallbackUsed: compositionFallbackCount > 0,
+      reviewRequired: compositionReviewRequiredCount > 0,
+      sampleSize: compositionSampleSize,
+      trendWindowDays,
+      fallbackRate: this.ratio(compositionFallbackCount, compositionSampleSize)
+    };
+
+    const assistEvaluation = {
+      candidatePrecisionAfterReview: this.ratio(assistSucceeded, assistSampleSize),
+      provenanceCompletenessRate: this.ratio(assistProvenanceComplete, assistSampleSize),
+      reviewRequiredRate: this.ratio(assistReviewRequired, assistSampleSize),
+      overrideRate: this.ratio(assistOverrides, Math.max(assistReviewRequired, 1)),
+      duplicateOrMismatchRate: this.ratio(assistDuplicateOrMismatch, assistSampleSize),
+      latencyPerRunMs: assistLatencyMs,
+      costPerAcceptedRunUsd:
+        assistSucceeded > 0 ? Number((assistEstimatedCostUsd / assistSucceeded).toFixed(6)) : null
+    };
+
+    const compositionEvaluation = {
+      copyAcceptancePassRate: this.ratio(compositionPassCount, compositionSampleSize),
+      structuredOutputValidityRate: this.ratio(
+        compositionSampleSize - compositionStructuredInvalidCount,
+        compositionSampleSize
+      ),
+      deterministicFallbackRate: this.ratio(compositionFallbackCount, compositionSampleSize),
+      latencyPerRequestMs: compositionLatencyMs,
+      tokenPerMessage:
+        renderedArtifacts.length > 0 ? Math.round((compositionInputTokens + compositionOutputTokens) / renderedArtifacts.length) : null,
+      costPerMessageUsd:
+        renderedArtifacts.length > 0 ? Number((compositionEstimatedCostUsd / renderedArtifacts.length).toFixed(6)) : null,
+      operatorRevisionFrequency: this.ratio(compositionReviewRequiredCount, Math.max(renderedArtifacts.length, 1))
+    };
+
+    const status: "ok" | "degraded" =
+      compositionEvaluation.structuredOutputValidityRate < 0.6 ||
+      compositionEvaluation.deterministicFallbackRate > 0.5 ||
+      assistEvaluation.reviewRequiredRate > 0.6
+        ? "degraded"
+        : "ok";
+
+    return {
+      status,
+      details: [
+        `assistSampleSize=${assistSampleSize}`,
+        `compositionSampleSize=${compositionSampleSize}`,
+        `assistReviewRequiredRate=${assistEvaluation.reviewRequiredRate}`,
+        `compositionFallbackRate=${compositionEvaluation.deterministicFallbackRate}`,
+        `compositionStructuredValidityRate=${compositionEvaluation.structuredOutputValidityRate}`
+      ].join("; "),
+      observedAt,
+      assist: {
+        evaluationCriteria: assistEvaluation,
+        telemetry: assistTelemetry
+      },
+      composition: {
+        evaluationCriteria: compositionEvaluation,
+        telemetry: compositionTelemetry
+      }
+    };
+  }
+
   private async collectWeeklyReportHealth(): Promise<WeeklyReportHealthSnapshot> {
     const observedAt = new Date().toISOString();
     const staleThresholdHours = this.env.WEEKLY_REPORT_STALE_THRESHOLD_HOURS;
@@ -1964,6 +2320,62 @@ export class SystemOperationsService {
 
   private readString(value: unknown): string | null {
     return typeof value === "string" ? value : null;
+  }
+
+  private ratio(numerator: number, denominator: number): number {
+    if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator <= 0) {
+      return 0;
+    }
+    return Number((numerator / denominator).toFixed(4));
+  }
+
+  private averageNumber(values: Array<number | null | undefined>): number | null {
+    const numbers = values.filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+    if (numbers.length === 0) {
+      return null;
+    }
+    const total = numbers.reduce((sum, value) => sum + value, 0);
+    return Number((total / numbers.length).toFixed(2));
+  }
+
+  private estimateLaneRunCostUsd(input: {
+    llmLane: LlmRoutingLane;
+    inputTokens: number;
+    outputTokens: number;
+  }): number {
+    const safeInputTokens = Math.max(0, Math.floor(input.inputTokens));
+    const safeOutputTokens = Math.max(0, Math.floor(input.outputTokens));
+    const perInputToken = input.llmLane === "ASSIST_RESEARCH" ? 0.0000018 : 0.0000012;
+    const perOutputToken = input.llmLane === "ASSIST_RESEARCH" ? 0.0000032 : 0.0000024;
+    const estimated = safeInputTokens * perInputToken + safeOutputTokens * perOutputToken;
+    const maxCostPerRun =
+      input.llmLane === "ASSIST_RESEARCH"
+        ? this.env.LLM_ASSIST_MAX_COST_USD_PER_RUN
+        : this.env.LLM_COMPOSITION_MAX_COST_USD_PER_RUN;
+    return Math.min(maxCostPerRun, Number(estimated.toFixed(6)));
+  }
+
+  private mostCommonString(values: Array<string | null | undefined>, fallback: string): string {
+    const counts = new Map<string, number>();
+    for (const value of values) {
+      if (typeof value !== "string") {
+        continue;
+      }
+      const normalized = value.trim();
+      if (!normalized) {
+        continue;
+      }
+      counts.set(normalized, (counts.get(normalized) ?? 0) + 1);
+    }
+    let best = fallback;
+    let bestCount = 0;
+    for (const [value, count] of counts.entries()) {
+      if (count > bestCount) {
+        best = value;
+        bestCount = count;
+      }
+    }
+    return best;
   }
 
   private isCheckResult(value: unknown): value is PreflightCheckResult {
