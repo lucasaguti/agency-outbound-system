@@ -45,6 +45,9 @@ export interface OutboundCompositionProviderResult {
   provider: "openai";
   providerMode: CompositionProviderMode;
   model: string;
+  effectiveModel?: string;
+  lane?: "COMPOSITION";
+  domain?: "outbound_composition";
   requestId: string;
   responseId?: string;
   latencyMs: number;

@@ -41,6 +41,7 @@ const OUTBOUND_COMPOSITION_SCHEMA = {
 export class OpenAiOutboundCompositionProvider implements OutboundCompositionProvider {
   readonly providerName = "openai" as const;
   private readonly env = loadAppEnv() as OutboundCompositionEnvShape;
+  private readonly compositionLane = "COMPOSITION" as const;
 
   async invoke(input: OutboundCompositionProviderRequest): Promise<OutboundCompositionProviderResult> {
     const requestId = randomUUID();
@@ -132,6 +133,9 @@ export class OpenAiOutboundCompositionProvider implements OutboundCompositionPro
         provider: "openai",
         providerMode: "live",
         model,
+        effectiveModel: model,
+        lane: this.compositionLane,
+        domain: "outbound_composition",
         requestId,
         responseId: this.readOptionalString((response as unknown as Record<string, unknown>).id),
         latencyMs: Math.max(1, Date.now() - startedAt),
@@ -168,6 +172,9 @@ export class OpenAiOutboundCompositionProvider implements OutboundCompositionPro
       provider: "openai",
       providerMode: "mock",
       model: this.resolveModel(),
+      effectiveModel: this.resolveModel(),
+      lane: this.compositionLane,
+      domain: "outbound_composition",
       requestId,
       latencyMs: 1,
       retryCount: 0
@@ -175,6 +182,10 @@ export class OpenAiOutboundCompositionProvider implements OutboundCompositionPro
   }
 
   private resolveModel(): string {
+    const lanePrimary = this.env.LLM_COMPOSITION_PRIMARY_MODEL?.trim();
+    if (lanePrimary) {
+      return lanePrimary;
+    }
     if (this.env.LLM_MODEL_ROUTING_ENABLED) {
       return this.env.LLM_COMPOSITION_PRIMARY_MODEL;
     }

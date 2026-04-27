@@ -28,6 +28,9 @@ export class CandidateCompositionService {
       provider?: string;
       mode?: string;
       model?: string;
+      effectiveModel?: string;
+      lane?: string;
+      domain?: string;
       requestId?: string;
       responseId?: string;
       promptVersion?: string;
@@ -48,6 +51,9 @@ export class CandidateCompositionService {
         provider?: string;
         mode?: string;
         model?: string;
+        effectiveModel?: string;
+        lane?: string;
+        domain?: string;
         requestId?: string;
         responseId?: string;
         promptVersion?: string;
@@ -316,7 +322,12 @@ export class CandidateCompositionService {
       promptVersion: enhanced.providerMetadata?.promptVersion ?? input.envelope.systemContext.promptVersion,
       schemaVersion: input.envelope.systemContext.schemaVersion,
       providerName: enhanced.providerMetadata?.provider ?? (input.mode === "DETERMINISTIC_TEMPLATE" ? "deterministic" : "openai"),
-      providerModel: enhanced.providerMetadata?.model ?? (input.mode === "DETERMINISTIC_TEMPLATE" ? "template" : this.env.LLM_OPENAI_MODEL),
+      providerModel:
+        enhanced.providerMetadata?.effectiveModel ??
+        enhanced.providerMetadata?.model ??
+        (input.mode === "DETERMINISTIC_TEMPLATE"
+          ? "template"
+          : (this.env as typeof this.env & { LLM_COMPOSITION_PRIMARY_MODEL?: string }).LLM_COMPOSITION_PRIMARY_MODEL ?? this.env.LLM_OPENAI_MODEL),
       subjectRendered: input.output.subjectRendered,
       bodyRendered: input.output.bodyRendered,
       plainTextRendered: input.output.bodyRendered,
@@ -340,6 +351,20 @@ export class CandidateCompositionService {
         personalizationSummary: input.output.personalizationSummary,
         confidence: input.output.confidence,
         resolutionSource: input.envelope.stepContext.resolutionSource,
+        lane: enhanced.providerMetadata?.lane ?? "COMPOSITION",
+        domain: enhanced.providerMetadata?.domain ?? "outbound_composition",
+        effectiveModel:
+          enhanced.providerMetadata?.effectiveModel ??
+          enhanced.providerMetadata?.model ??
+          (input.mode === "DETERMINISTIC_TEMPLATE"
+            ? "template"
+            : (this.env as typeof this.env & { LLM_COMPOSITION_PRIMARY_MODEL?: string }).LLM_COMPOSITION_PRIMARY_MODEL ?? this.env.LLM_OPENAI_MODEL),
+        deterministicFallbackUsed:
+          input.mode === "DETERMINISTIC_TEMPLATE" &&
+          ((input.fallbackReason ?? "").trim().length > 0 ||
+            input.envelope.systemContext.compositionMode !== "DETERMINISTIC_TEMPLATE"),
+        failureReasonIfLiveFailed:
+          input.mode === "DETERMINISTIC_TEMPLATE" && input.fallbackReason ? input.fallbackReason : null,
         providerMetadata: enhanced.providerMetadata ?? null
       },
       factsHash: input.factsHash,
