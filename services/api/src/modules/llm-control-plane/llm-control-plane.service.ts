@@ -15,6 +15,21 @@ import { UpdateLlmRuntimeSettingsDto } from "./dto/update-runtime-settings.dto";
 
 type LlmControlPlaneEnvShape = ReturnType<typeof loadAppEnv> & {
   LLM_MODEL_ROUTING_ENABLED: boolean;
+  LLM_TWO_LANE_ROUTING_PHASE:
+    | "phase0_instrument_only"
+    | "phase1_control_plane_split"
+    | "phase2_composition_rollout"
+    | "phase3_assist_rollout";
+  LLM_ASSIST_LANE_ENABLED: boolean;
+  LLM_COMPOSITION_LANE_ENABLED: boolean;
+  LLM_ASSIST_LANE_KILL_SWITCH_ENABLED: boolean;
+  LLM_COMPOSITION_LANE_KILL_SWITCH_ENABLED: boolean;
+  LLM_ASSIST_LANE_ALLOWLIST_CLIENT_IDS: string;
+  LLM_ASSIST_LANE_ALLOWLIST_CAMPAIGN_IDS: string;
+  LLM_COMPOSITION_LANE_ALLOWLIST_CLIENT_IDS: string;
+  LLM_COMPOSITION_LANE_ALLOWLIST_CAMPAIGN_IDS: string;
+  LLM_PROD_ENABLE_ASSIST_LANE: boolean;
+  LLM_PROD_ENABLE_COMPOSITION_LANE: boolean;
   LLM_ASSIST_PRIMARY_MODEL: string;
   LLM_COMPOSITION_PRIMARY_MODEL: string;
   LLM_ASSIST_REASONING_EFFORT: "none" | "low" | "medium" | "high" | "xhigh";
@@ -32,10 +47,20 @@ export type EffectiveLlmRuntimeSettings = {
   mode: "disabled" | "mock" | "live";
   laneRouting: {
     enabled: boolean;
+    rolloutPhase:
+      | "phase0_instrument_only"
+      | "phase1_control_plane_split"
+      | "phase2_composition_rollout"
+      | "phase3_assist_rollout";
+    rolloutPhaseDescription: string;
     lanes: {
       assist: "ASSIST_RESEARCH";
       composition: "COMPOSITION";
     };
+    laneEnabledByEnvironment: Record<LlmRoutingLane, boolean>;
+    laneEnabledByConfig: Record<LlmRoutingLane, boolean>;
+    laneKillSwitchByConfig: Record<LlmRoutingLane, boolean>;
+    laneAllowlistByConfig: Record<LlmRoutingLane, { clientIds: string[]; campaignIds: string[] }>;
     effectiveModelByLane: Record<LlmRoutingLane, string>;
     reasoningEffortByLane: Record<LlmRoutingLane, "none" | "low" | "medium" | "high" | "xhigh">;
     maxCostUsdPerRunByLane: Record<LlmRoutingLane, number>;
@@ -285,6 +310,22 @@ export class LlmControlPlaneService {
     if (settings.killSwitchEnabled) {
       return { allowed: false, reason: "kill_switch_enabled", settings };
     }
+    if (!settings.laneRouting.laneEnabledByEnvironment.ASSIST_RESEARCH) {
+      return { allowed: false, reason: "assist_lane_disabled_in_environment", settings };
+    }
+    if (!settings.laneRouting.laneEnabledByConfig.ASSIST_RESEARCH) {
+      return { allowed: false, reason: "assist_lane_disabled", settings };
+    }
+    if (settings.laneRouting.laneKillSwitchByConfig.ASSIST_RESEARCH) {
+      return { allowed: false, reason: "assist_lane_kill_switch_enabled", settings };
+    }
+    if (
+      settings.laneRouting.rolloutPhase === "phase0_instrument_only" ||
+      settings.laneRouting.rolloutPhase === "phase1_control_plane_split" ||
+      settings.laneRouting.rolloutPhase === "phase2_composition_rollout"
+    ) {
+      return { allowed: false, reason: "assist_lane_rollout_phase_not_active", settings };
+    }
     if (!settings.enabled || settings.mode === "disabled") {
       return { allowed: false, reason: "runtime_disabled", settings };
     }
@@ -300,6 +341,17 @@ export class LlmControlPlaneService {
     }
     if (settings.allowlistCampaignIds.length > 0 && (!input.campaignId || !settings.allowlistCampaignIds.includes(input.campaignId))) {
       return { allowed: false, reason: "campaign_not_allowlisted", settings };
+    }
+
+    const assistLaneAllowlist = settings.laneRouting.laneAllowlistByConfig.ASSIST_RESEARCH;
+    if (assistLaneAllowlist.clientIds.length > 0 && (!input.clientId || !assistLaneAllowlist.clientIds.includes(input.clientId))) {
+      return { allowed: false, reason: "assist_lane_client_not_allowlisted", settings };
+    }
+    if (
+      assistLaneAllowlist.campaignIds.length > 0 &&
+      (!input.campaignId || !assistLaneAllowlist.campaignIds.includes(input.campaignId))
+    ) {
+      return { allowed: false, reason: "assist_lane_campaign_not_allowlisted", settings };
     }
 
     if (settings.perHourRunCap && settings.perHourRunCap > 0) {
@@ -377,16 +429,53 @@ export class LlmControlPlaneService {
       mode
     });
     const effectiveModelByLane = this.resolveEffectiveModelByLane();
+    const rolloutPhase = this.env.LLM_TWO_LANE_ROUTING_PHASE;
+    const rolloutPhaseDescription =
+      rolloutPhase === "phase0_instrument_only"
+        ? "Phase 0 — instrument only: collect effective-model telemetry with compatibility behavior."
+        : rolloutPhase === "phase1_control_plane_split"
+          ? "Phase 1 — control-plane split: lane routing contract is explicit while broad behavior remains stable."
+          : rolloutPhase === "phase2_composition_rollout"
+            ? "Phase 2 — composition rollout: composition lane primary routing is active and fallback is monitored."
+            : "Phase 3 — assist rollout: assist lane primary routing is active with review/override quality monitoring.";
+    const laneEnabledByEnvironment: Record<LlmRoutingLane, boolean> = {
+      ASSIST_RESEARCH: this.env.APP_ENV !== "production" || this.env.LLM_PROD_ENABLE_ASSIST_LANE,
+      COMPOSITION: this.env.APP_ENV !== "production" || this.env.LLM_PROD_ENABLE_COMPOSITION_LANE
+    };
+    const laneEnabledByConfig: Record<LlmRoutingLane, boolean> = {
+      ASSIST_RESEARCH: this.env.LLM_ASSIST_LANE_ENABLED,
+      COMPOSITION: this.env.LLM_COMPOSITION_LANE_ENABLED
+    };
+    const laneKillSwitchByConfig: Record<LlmRoutingLane, boolean> = {
+      ASSIST_RESEARCH: this.env.LLM_ASSIST_LANE_KILL_SWITCH_ENABLED,
+      COMPOSITION: this.env.LLM_COMPOSITION_LANE_KILL_SWITCH_ENABLED
+    };
+    const laneAllowlistByConfig: Record<LlmRoutingLane, { clientIds: string[]; campaignIds: string[] }> = {
+      ASSIST_RESEARCH: {
+        clientIds: this.readCsv(this.env.LLM_ASSIST_LANE_ALLOWLIST_CLIENT_IDS),
+        campaignIds: this.readCsv(this.env.LLM_ASSIST_LANE_ALLOWLIST_CAMPAIGN_IDS)
+      },
+      COMPOSITION: {
+        clientIds: this.readCsv(this.env.LLM_COMPOSITION_LANE_ALLOWLIST_CLIENT_IDS),
+        campaignIds: this.readCsv(this.env.LLM_COMPOSITION_LANE_ALLOWLIST_CAMPAIGN_IDS)
+      }
+    };
 
     return {
       enabled: record.enabled,
       mode,
       laneRouting: {
         enabled: this.env.LLM_MODEL_ROUTING_ENABLED,
+        rolloutPhase,
+        rolloutPhaseDescription,
         lanes: {
           assist: "ASSIST_RESEARCH",
           composition: "COMPOSITION"
         },
+        laneEnabledByEnvironment,
+        laneEnabledByConfig,
+        laneKillSwitchByConfig,
+        laneAllowlistByConfig,
         effectiveModelByLane,
         reasoningEffortByLane: {
           ASSIST_RESEARCH: this.env.LLM_MODEL_ROUTING_ENABLED
@@ -501,6 +590,16 @@ export class LlmControlPlaneService {
 
   private toJsonObject(value: Record<string, unknown>): Prisma.InputJsonValue {
     return value as Prisma.InputJsonValue;
+  }
+
+  private readCsv(raw: string | null | undefined): string[] {
+    if (!raw || typeof raw !== "string") {
+      return [];
+    }
+    return raw
+      .split(",")
+      .map((value) => value.trim())
+      .filter((value) => value.length > 0);
   }
 
   private resolveEffectiveModelByLane(): Record<LlmRoutingLane, string> {

@@ -10,6 +10,12 @@ const booleanFromString = z
 
 const llmModeSchema = z.enum(["mock", "live", "disabled"]);
 const llmReasoningEffortSchema = z.enum(["none", "low", "medium", "high", "xhigh"]);
+const llmRoutingPhaseSchema = z.enum([
+  "phase0_instrument_only",
+  "phase1_control_plane_split",
+  "phase2_composition_rollout",
+  "phase3_assist_rollout"
+]);
 
 export const appEnvSchema = z.object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -64,6 +70,17 @@ export const appEnvSchema = z.object({
     LLM_COMPOSITION_MAX_COST_USD_PER_RUN: z.coerce.number().min(0).max(100).default(0.75),
     LLM_ROUTING_LOG_EFFECTIVE_MODEL: booleanFromString.default(true),
     LLM_ROUTING_EVAL_SAMPLING_RATE: z.coerce.number().min(0).max(1).default(0),
+    LLM_TWO_LANE_ROUTING_PHASE: llmRoutingPhaseSchema.default("phase0_instrument_only"),
+    LLM_ASSIST_LANE_ENABLED: booleanFromString.default(true),
+    LLM_COMPOSITION_LANE_ENABLED: booleanFromString.default(true),
+    LLM_ASSIST_LANE_KILL_SWITCH_ENABLED: booleanFromString.default(false),
+    LLM_COMPOSITION_LANE_KILL_SWITCH_ENABLED: booleanFromString.default(false),
+    LLM_ASSIST_LANE_ALLOWLIST_CLIENT_IDS: z.string().default(""),
+    LLM_ASSIST_LANE_ALLOWLIST_CAMPAIGN_IDS: z.string().default(""),
+    LLM_COMPOSITION_LANE_ALLOWLIST_CLIENT_IDS: z.string().default(""),
+    LLM_COMPOSITION_LANE_ALLOWLIST_CAMPAIGN_IDS: z.string().default(""),
+    LLM_PROD_ENABLE_ASSIST_LANE: booleanFromString.default(true),
+    LLM_PROD_ENABLE_COMPOSITION_LANE: booleanFromString.default(true),
     LLM_OPENAI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(64).max(8192).default(1200),
     LLM_OPENAI_TIMEOUT_MS: z.coerce.number().int().min(5000).max(120000).default(30000),
     LLM_OPENAI_STORE: booleanFromString.default(false),

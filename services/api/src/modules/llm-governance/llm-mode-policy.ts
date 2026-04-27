@@ -7,6 +7,8 @@ type LlmPolicyEnvShape = {
   LLM_PROD_ALLOW_MOCK_ASSIST_REASON?: string;
   LLM_PROD_ALLOW_MOCK_COMPOSITION?: boolean;
   LLM_PROD_ALLOW_MOCK_COMPOSITION_REASON?: string;
+  LLM_PROD_ENABLE_ASSIST_LANE?: boolean;
+  LLM_PROD_ENABLE_COMPOSITION_LANE?: boolean;
 };
 
 export type LlmModePolicyAssessment = {
@@ -44,6 +46,16 @@ function readOverride(env: LlmPolicyEnvShape, domain: LlmGovernanceDomain): { ac
   };
 }
 
+function isLaneEnabledForEnvironment(env: LlmPolicyEnvShape, domain: LlmGovernanceDomain): boolean {
+  if (env.APP_ENV !== "production") {
+    return true;
+  }
+  if (domain === "assist") {
+    return env.LLM_PROD_ENABLE_ASSIST_LANE !== false;
+  }
+  return env.LLM_PROD_ENABLE_COMPOSITION_LANE !== false;
+}
+
 export function resolveAllowedLlmModes(env: LlmPolicyEnvShape, domain: LlmGovernanceDomain): LlmGovernanceMode[] {
   if (env.APP_ENV === "local" || env.APP_ENV === "staging") {
     return ["live", "mock", "disabled"];
@@ -61,6 +73,7 @@ export function evaluateLlmModePolicy(input: {
   const { env, domain, mode } = input;
   const allowedModes = resolveAllowedLlmModes(env, domain);
   const override = readOverride(env, domain);
+  const laneEnabledForEnvironment = isLaneEnabledForEnvironment(env, domain);
   const liveRequired = env.APP_ENV === "production";
   const modeAllowed = allowedModes.includes(mode);
   const violations: string[] = [];
@@ -71,6 +84,9 @@ export function evaluateLlmModePolicy(input: {
 
   if (env.APP_ENV === "production" && mode === "mock" && override.active && !override.reason) {
     violations.push("mock_override_reason_missing");
+  }
+  if (env.APP_ENV === "production" && !laneEnabledForEnvironment && mode !== "disabled") {
+    violations.push("lane_env_disabled_in_production");
   }
 
   const policyCompliant = violations.length === 0;
@@ -90,7 +106,7 @@ export function evaluateLlmModePolicy(input: {
     mockOverrideActive: override.active,
     mockOverrideReason: override.reason,
     violations,
-    summary: `domain=${domain}; env=${env.APP_ENV}; mode=${mode}; allowed=[${allowedModes.join(",")}]; policyCompliant=${String(policyCompliant)}; productionLiveCompliant=${String(productionLiveCompliant)}; overrideActive=${String(override.active)}`
+    summary: `domain=${domain}; env=${env.APP_ENV}; mode=${mode}; allowed=[${allowedModes.join(",")}]; laneEnabledForEnvironment=${String(laneEnabledForEnvironment)}; policyCompliant=${String(policyCompliant)}; productionLiveCompliant=${String(productionLiveCompliant)}; overrideActive=${String(override.active)}`
   };
 }
 
