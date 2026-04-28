@@ -33,7 +33,11 @@ export interface CampaignLaunchPolicyResolverInput {
   campaignType?: CampaignType | null;
   contractOverride?: CampaignLaunchPolicyContractId | null;
   clientId?: string | null;
+  tenantId?: string | null;
   compositionPolicy?: CampaignCompositionPolicy | null;
+  candidateFirstBusinessLaunchEnabled?: boolean;
+  candidateFirstBusinessTenantAllowlist?: string[];
+  candidateFirstBusinessClientAllowlist?: string[];
 }
 
 export interface CampaignLaunchPolicyResolution {
@@ -42,6 +46,15 @@ export interface CampaignLaunchPolicyResolution {
   promotedOptionalCheckKeys: string[];
   requiredCategories: LaunchCheckCategory[];
   optionalCategories: LaunchCheckCategory[];
+  leadReadinessMode: LeadReadinessMode;
+  candidateFirstEligible: boolean;
+  rolloutFlagState:
+    | "disabled"
+    | "enabled_global"
+    | "enabled_allowlist"
+    | "blocked_non_business"
+    | "blocked_allowlist";
+  observabilityTags: string[];
 }
 
 const BASE_REQUIRED_CATEGORIES: LaunchCheckCategory[] = [
@@ -166,9 +179,63 @@ export const CAMPAIGN_LAUNCH_POLICY_CONTRACTS: Record<CampaignLaunchPolicyContra
   }
 };
 
+function normalizeAllowlist(values: string[] | undefined): string[] {
+  if (!values || values.length === 0) {
+    return [];
+  }
+  return values.map((value) => value.trim()).filter((value) => value.length > 0);
+}
+
+function evaluateCandidateFirstEligibility(input: CampaignLaunchPolicyResolverInput): {
+  eligible: boolean;
+  rolloutFlagState: CampaignLaunchPolicyResolution["rolloutFlagState"];
+} {
+  const businessScoped = input.campaignType === "BUSINESS" && input.accountType !== "AGENCY";
+  if (!businessScoped) {
+    return {
+      eligible: false,
+      rolloutFlagState: "blocked_non_business"
+    };
+  }
+
+  if (input.candidateFirstBusinessLaunchEnabled !== true) {
+    return {
+      eligible: false,
+      rolloutFlagState: "disabled"
+    };
+  }
+
+  const tenantAllowlist = normalizeAllowlist(input.candidateFirstBusinessTenantAllowlist);
+  const clientAllowlist = normalizeAllowlist(input.candidateFirstBusinessClientAllowlist);
+  const hasAnyAllowlist = tenantAllowlist.length > 0 || clientAllowlist.length > 0;
+
+  if (!hasAnyAllowlist) {
+    return {
+      eligible: true,
+      rolloutFlagState: "enabled_global"
+    };
+  }
+
+  const tenantMatch = Boolean(input.tenantId && tenantAllowlist.includes(input.tenantId));
+  const clientMatch = Boolean(input.clientId && clientAllowlist.includes(input.clientId));
+  const matched = tenantMatch || clientMatch;
+
+  return {
+    eligible: matched,
+    rolloutFlagState: matched ? "enabled_allowlist" : "blocked_allowlist"
+  };
+}
+
 function resolveContractId(input: CampaignLaunchPolicyResolverInput): CampaignLaunchPolicyContractId {
+  const candidateFirstEligibility = evaluateCandidateFirstEligibility(input);
+
   if (input.contractOverride && CAMPAIGN_LAUNCH_POLICY_CONTRACTS[input.contractOverride]) {
-    return input.contractOverride;
+    if (input.contractOverride !== "CANDIDATE_FIRST_BUSINESS_LAUNCH") {
+      return input.contractOverride;
+    }
+    if (candidateFirstEligibility.eligible) {
+      return "CANDIDATE_FIRST_BUSINESS_LAUNCH";
+    }
   }
 
   const agencyLike =
@@ -178,6 +245,10 @@ function resolveContractId(input: CampaignLaunchPolicyResolverInput): CampaignLa
 
   if (agencyLike) {
     return "GOVERNED_AGENCY_CLIENT_LAUNCH";
+  }
+
+  if (candidateFirstEligibility.eligible) {
+    return "CANDIDATE_FIRST_BUSINESS_LAUNCH";
   }
 
   const guidedBusiness = input.compositionPolicy === "LLM_BOUNDED" || input.compositionPolicy === "LLM_PREMIUM";
@@ -191,15 +262,28 @@ function resolveContractId(input: CampaignLaunchPolicyResolverInput): CampaignLa
 export function resolveCampaignLaunchPolicyContract(
   input: CampaignLaunchPolicyResolverInput
 ): CampaignLaunchPolicyResolution {
+  const candidateFirstEligibility = evaluateCandidateFirstEligibility(input);
   const contractId = resolveContractId(input);
   const contract = CAMPAIGN_LAUNCH_POLICY_CONTRACTS[contractId];
+  const observabilityTags = Array.from(
+    new Set([
+      ...(contract.metadata.observabilityTags ?? []),
+      `policy_contract:${contract.id}`,
+      `lead_readiness_mode:${contract.metadata.leadReadinessMode}`,
+      `rollout_flag_state:${candidateFirstEligibility.rolloutFlagState}`
+    ])
+  );
 
   return {
     contract,
     promotedOptionalCategories: contract.promotedOptionalCategories,
     promotedOptionalCheckKeys: contract.promotedOptionalCheckKeys,
     requiredCategories: contract.requiredCategories,
-    optionalCategories: contract.optionalCategories
+    optionalCategories: contract.optionalCategories,
+    leadReadinessMode: contract.metadata.leadReadinessMode,
+    candidateFirstEligible: candidateFirstEligibility.eligible,
+    rolloutFlagState: candidateFirstEligibility.rolloutFlagState,
+    observabilityTags
   };
 }
 

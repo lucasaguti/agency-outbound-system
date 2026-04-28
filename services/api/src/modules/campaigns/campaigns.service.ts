@@ -48,9 +48,15 @@ import { CreateCampaignDto } from "./dto/create-campaign.dto";
 import { OverrideCampaignProtectedFieldsDto } from "./dto/override-campaign-protected-fields.dto";
 import { UpdateCampaignDto } from "./dto/update-campaign.dto";
 
+type CandidateFirstPhase1EnvShape = ReturnType<typeof loadAppEnv> & {
+  CANDIDATE_FIRST_BUSINESS_LAUNCH_ENABLED: boolean;
+  CANDIDATE_FIRST_BUSINESS_LAUNCH_TENANT_ALLOWLIST: string;
+  CANDIDATE_FIRST_BUSINESS_LAUNCH_CLIENT_ALLOWLIST: string;
+};
+
 @Injectable()
 export class CampaignsService {
-  private readonly env = loadAppEnv();
+  private readonly env = loadAppEnv() as CandidateFirstPhase1EnvShape;
   private readonly logger = new Logger(CampaignsService.name);
 
   constructor(
@@ -142,7 +148,11 @@ export class CampaignsService {
       accountType: context.ownershipAccountType,
       campaignType,
       clientId: dto.clientId,
-      compositionPolicy: null
+      tenantId: context.tenantId,
+      compositionPolicy: null,
+      candidateFirstBusinessLaunchEnabled: this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_ENABLED,
+      candidateFirstBusinessTenantAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_TENANT_ALLOWLIST),
+      candidateFirstBusinessClientAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_CLIENT_ALLOWLIST)
     });
 
     const resolvedAssembly = await resolveCampaignAssembly({
@@ -256,7 +266,11 @@ export class CampaignsService {
       accountType: existing.client?.tenantAccountType ?? context.ownershipAccountType,
       campaignType,
       clientId: nextClientId,
-      compositionPolicy: existing.compositionPolicy
+      tenantId: context.tenantId,
+      compositionPolicy: existing.compositionPolicy,
+      candidateFirstBusinessLaunchEnabled: this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_ENABLED,
+      candidateFirstBusinessTenantAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_TENANT_ALLOWLIST),
+      candidateFirstBusinessClientAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_CLIENT_ALLOWLIST)
     });
 
     const resolvedAssembly = await resolveCampaignAssembly({
@@ -801,7 +815,11 @@ export class CampaignsService {
       accountType: campaign.client?.tenantAccountType ?? null,
       campaignType: campaign.campaignType,
       clientId: campaign.clientId,
-      compositionPolicy: campaign.compositionPolicy
+      tenantId: null,
+      compositionPolicy: campaign.compositionPolicy,
+      candidateFirstBusinessLaunchEnabled: this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_ENABLED,
+      candidateFirstBusinessTenantAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_TENANT_ALLOWLIST),
+      candidateFirstBusinessClientAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_CLIENT_ALLOWLIST)
     });
 
     const taxonomyChecks = checks.map((check) =>
@@ -859,8 +877,22 @@ export class CampaignsService {
         requiredCategories: policyResolution.requiredCategories,
         optionalCategories: policyResolution.optionalCategories,
         metadata: policyResolution.contract.metadata
-      }
+      },
+      leadReadinessMode: policyResolution.leadReadinessMode,
+      candidateFirstEligible: policyResolution.candidateFirstEligible,
+      rolloutFlagState: policyResolution.rolloutFlagState,
+      rolloutObservabilityTags: policyResolution.observabilityTags
     };
+  }
+
+  private readCsv(raw: string | null | undefined): string[] {
+    if (!raw || typeof raw !== "string") {
+      return [];
+    }
+    return raw
+      .split(",")
+      .map((value) => value.trim())
+      .filter((value) => value.length > 0);
   }
 
   async materializeLeadsNow(campaignId: string, context: TenantRequestContext) {

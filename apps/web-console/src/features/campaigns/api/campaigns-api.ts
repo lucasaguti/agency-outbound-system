@@ -82,6 +82,10 @@ export type CampaignLaunchChecksRecord = CampaignCheckRecord & {
   campaignId: string;
   passed: boolean;
   requiredPassed?: boolean;
+  leadReadinessMode?: "CANONICAL_ONLY" | "CANDIDATE_ONLY" | "CANONICAL_OR_CANDIDATE";
+  candidateFirstEligible?: boolean;
+  rolloutFlagState?: "disabled" | "enabled_global" | "enabled_allowlist" | "blocked_non_business" | "blocked_allowlist";
+  rolloutObservabilityTags?: string[];
   checks: CampaignLaunchCheckEvaluation[];
   requiredGroups?: CampaignLaunchCheckGroup[];
   optionalGroups?: CampaignLaunchCheckGroup[];
