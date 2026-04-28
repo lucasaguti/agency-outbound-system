@@ -1176,8 +1176,20 @@ export class CampaignsService {
       duplicateReasonCode: "candidate_duplicate_checks_failed"
     });
 
-    const candidateHandoffPassed =
-      input.candidateItemsCount > 0 && input.materializationComplete && input.materializationReasonCodes.length === 0;
+    const candidateSubstrateReady =
+      input.candidateItemsCount > 0 &&
+      input.candidateProvenanceMissingCount === 0 &&
+      input.candidateSendabilityRatio >= input.minSendabilityScore &&
+      input.candidateConfidenceThresholdMissCount === 0 &&
+      input.candidateConfidenceAverage >= input.minConfidenceScore &&
+      suppressionDuplicateInvariant.passed;
+
+    const canonicalMaterializationDiagnosticCodes =
+      input.materializationComplete || input.materializationReasonCodes.length === 0
+        ? []
+        : this.normalizeReasonCodes(
+            input.materializationReasonCodes.map((code) => `canonical_materialization_diagnostic:${code}`)
+          );
 
     return [
       {
@@ -1243,18 +1255,17 @@ export class CampaignsService {
       },
       {
         key: "candidate_handoff_readiness_complete",
-        passed: candidateHandoffPassed,
-        details: candidateHandoffPassed
-          ? `Candidate handoff readiness complete via materialization status ${input.materializationStatus}`
+        passed: candidateSubstrateReady,
+        details: candidateSubstrateReady
+          ? `Candidate handoff readiness complete from candidate-lane substrate evidence; canonical materialization status=${input.materializationStatus} (diagnostic only)`
           : input.candidateItemsCount === 0
             ? "Candidate handoff readiness incomplete: candidate-lane evidence not found"
-            : "Candidate handoff readiness incomplete: materialization evidence incomplete or blocked",
-        reasonCodes: candidateHandoffPassed
+            : "Candidate handoff readiness incomplete: candidate-lane substrate evidence did not satisfy required provenance/safety/sendability thresholds",
+        reasonCodes: candidateSubstrateReady
           ? []
           : this.normalizeReasonCodes([
-              ...(input.materializationReasonCodes.length > 0
-                ? input.materializationReasonCodes
-                : ["candidate_handoff_readiness_incomplete"])
+              "candidate_handoff_substrate_not_ready",
+              ...canonicalMaterializationDiagnosticCodes
             ]),
         lane: "candidate",
         laneMode: input.laneMode,
