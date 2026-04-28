@@ -581,6 +581,35 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
     const topFailingCheck = failingChecks[0] ?? null;
     const promotedOptionalContributors = (matchedGroup?.checks ?? []).filter((check) => Boolean(check.promotedFromOptional));
 
+    const leadSelectedLane = launchChecks?.leadReadinessAggregation?.selectedLane;
+    const leadLaneMode = launchChecks?.leadReadinessAggregation?.mode;
+    const leadDiagnostics = launchChecks?.leadReadinessDiagnostics;
+    const leadCanonicalTreatment = launchChecks?.canonicalCheckTreatmentWhenCandidateSelected;
+    const leadCanonicalDiagnostics = leadDiagnostics?.canonicalFailuresWhenCandidateSelected ?? [];
+    const candidateSelectedWithSecondaryCanonicalDiagnostics =
+      card.category === "lead_readiness" &&
+      leadSelectedLane === "candidate" &&
+      leadLaneMode === "CANONICAL_OR_CANDIDATE" &&
+      leadCanonicalTreatment === "secondary_diagnostics_only";
+
+    const leadChecksCandidateFirst =
+      card.category === "lead_readiness" && leadSelectedLane === "candidate"
+        ? [
+            ...(matchedGroup?.checks ?? []).filter((check) => check.lane === "candidate"),
+            ...(matchedGroup?.checks ?? []).filter((check) => check.lane !== "candidate")
+          ]
+        : matchedGroup?.checks ?? [];
+
+    const leadCandidateFailingChecks =
+      card.category === "lead_readiness" && leadSelectedLane === "candidate"
+        ? leadChecksCandidateFirst.filter((check) => check.lane === "candidate" && !check.passed)
+        : [];
+
+    const leadCanonicalFailingChecks =
+      card.category === "lead_readiness" && leadSelectedLane === "candidate"
+        ? leadChecksCandidateFirst.filter((check) => check.lane === "canonical" && !check.passed)
+        : [];
+
     const reasonByCategory: Record<string, string> = {
       lead_readiness: "No eligible contacts available yet.",
       message_readiness: "Template path is incomplete.",
@@ -596,15 +625,39 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
     };
 
     const hasBlockingFailures = failingChecks.length > 0;
-    const reason = hasBlockingFailures
-      ? asString(topFailingCheck?.details, reasonByCategory[card.category] ?? "Required readiness has blockers.")
-      : promotedOptionalContributors.length > 0
-        ? "Required readiness passed; promoted optional contributors are visible in evidence."
-        : "All required checks in this card are currently passing.";
+    const reason =
+      card.category !== "lead_readiness"
+        ? hasBlockingFailures
+          ? asString(topFailingCheck?.details, reasonByCategory[card.category] ?? "Required readiness has blockers.")
+          : promotedOptionalContributors.length > 0
+            ? "Required readiness passed; promoted optional contributors are visible in evidence."
+            : "All required checks in this card are currently passing."
+        : leadSelectedLane === "candidate" && leadCandidateFailingChecks.length > 0
+          ? asString(leadCandidateFailingChecks[0]?.details, "Candidate lead evidence has launch blockers.")
+          : leadSelectedLane === "candidate" && hasBlockingFailures
+            ? "Candidate lead lane is selected, but neither lane satisfies required lead readiness."
+            : leadSelectedLane === "none"
+              ? "Neither canonical nor candidate lane currently satisfies required lead readiness."
+              : hasBlockingFailures
+                ? asString(topFailingCheck?.details, reasonByCategory[card.category] ?? "Required readiness has blockers.")
+                : promotedOptionalContributors.length > 0
+                  ? "Required readiness passed; promoted optional contributors are visible in evidence."
+                  : "All required checks in this card are currently passing.";
 
-    const nextAction = hasBlockingFailures
-      ? nextActionByCategory[card.category] ?? "Resolve blockers and rerun launch checks."
-      : "Maintain readiness and rerun launch checks after dependency changes.";
+    const nextAction =
+      card.category !== "lead_readiness"
+        ? hasBlockingFailures
+          ? nextActionByCategory[card.category] ?? "Resolve blockers and rerun launch checks."
+          : "Maintain readiness and rerun launch checks after dependency changes."
+        : leadSelectedLane === "candidate" && leadCandidateFailingChecks.length > 0
+          ? "Fix candidate lead evidence blockers (provenance, sendability, confidence, suppression/duplicates), then rerun launch checks."
+          : leadSelectedLane === "candidate" && hasBlockingFailures
+            ? "Resolve both candidate and canonical lead blockers, then rerun launch checks."
+            : leadSelectedLane === "none"
+              ? "Establish at least one passing lead-readiness lane (canonical or candidate), then rerun launch checks."
+              : hasBlockingFailures
+                ? nextActionByCategory[card.category] ?? "Resolve blockers and rerun launch checks."
+                : "Maintain readiness and rerun launch checks after dependency changes.";
 
     return {
       ...card,
@@ -612,12 +665,15 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
       failed: matchedGroup?.failed ?? 0,
       passed: matchedGroup?.passed ?? 0,
       total: matchedGroup?.total ?? 0,
-      checks: matchedGroup?.checks ?? [],
+      checks: leadChecksCandidateFirst,
       hasData: Boolean(matchedGroup),
       groupPassed: matchedGroup ? matchedGroup.failed === 0 : false,
       reason,
       nextAction,
-      promotedOptionalContributors
+      promotedOptionalContributors,
+      candidateSelectedWithSecondaryCanonicalDiagnostics,
+      leadCanonicalFailingChecks,
+      leadCanonicalDiagnostics
     };
   });
 
@@ -1220,6 +1276,7 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
                               card.checks.map((check, checkIndex) => (
                                 <li key={`${check.key}-${checkIndex}`}>
                                   {check.key} · passed:{String(Boolean(check.passed))}
+                                  {check.lane ? ` · lane:${check.lane}` : ""}
                                   {check.promotedFromOptional ? " · PROMOTED REQUIRED" : ""} · {asString(check.details, "no details")}
                                   {Array.isArray(check.reasonCodes) && check.reasonCodes.length > 0
                                     ? ` · reasonCodes:${check.reasonCodes.join(",")}`
@@ -1230,6 +1287,33 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
                               <li>No required checks were grouped under this category in this run.</li>
                             )}
                           </ul>
+                          {card.category === "lead_readiness" && card.candidateSelectedWithSecondaryCanonicalDiagnostics ? (
+                            <details style={{ marginTop: 8 }}>
+                              <summary>Secondary canonical diagnostics (auditability)</summary>
+                              <ul style={{ marginBottom: 0 }}>
+                                {card.leadCanonicalFailingChecks.length > 0
+                                  ? card.leadCanonicalFailingChecks.map((check, checkIndex) => (
+                                      <li key={`canonical-secondary-${check.key}-${checkIndex}`}>
+                                        {check.key} · passed:{String(Boolean(check.passed))} · {asString(check.details, "no details")}
+                                        {Array.isArray(check.reasonCodes) && check.reasonCodes.length > 0
+                                          ? ` · reasonCodes:${check.reasonCodes.join(",")}`
+                                          : ""}
+                                      </li>
+                                    ))
+                                  : card.leadCanonicalDiagnostics.map((diagnostic, diagnosticIndex) => (
+                                      <li key={`canonical-diagnostic-${diagnostic.key}-${diagnosticIndex}`}>
+                                        {diagnostic.key} · {asString(diagnostic.details, "no details")}
+                                        {Array.isArray(diagnostic.reasonCodes) && diagnostic.reasonCodes.length > 0
+                                          ? ` · reasonCodes:${diagnostic.reasonCodes.join(",")}`
+                                          : ""}
+                                      </li>
+                                    ))}
+                                {card.leadCanonicalFailingChecks.length === 0 && card.leadCanonicalDiagnostics.length === 0 ? (
+                                  <li>No secondary canonical diagnostics were emitted for this run.</li>
+                                ) : null}
+                              </ul>
+                            </details>
+                          ) : null}
                         </details>
                       </article>
                     );
