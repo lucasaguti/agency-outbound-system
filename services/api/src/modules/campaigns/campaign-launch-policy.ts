@@ -4,7 +4,10 @@ import type { LaunchCheckCategory, LaunchCheckEvaluation, LaunchCheckTier } from
 export type CampaignLaunchPolicyContractId =
   | "MINIMAL_BUSINESS_LAUNCH"
   | "GUIDED_BUSINESS_LAUNCH"
+  | "CANDIDATE_FIRST_BUSINESS_LAUNCH"
   | "GOVERNED_AGENCY_CLIENT_LAUNCH";
+
+export type LeadReadinessMode = "CANONICAL_ONLY" | "CANDIDATE_ONLY" | "CANONICAL_OR_CANDIDATE";
 
 export interface CampaignLaunchPolicyContract {
   id: CampaignLaunchPolicyContractId;
@@ -18,6 +21,10 @@ export interface CampaignLaunchPolicyContract {
     evidenceVerbosity: "standard" | "enhanced";
     governanceVisibility: "business_simplified" | "business_guided" | "agency_explicit";
     defaultOptionalGovernanceCheckKeys: string[];
+    leadReadinessMode: LeadReadinessMode;
+    rolloutEligibility?: "default" | "business_opt_in_only";
+    visibilityNotes?: string;
+    observabilityTags?: string[];
   };
 }
 
@@ -65,6 +72,7 @@ export const CAMPAIGN_LAUNCH_POLICY_CONTRACTS: Record<CampaignLaunchPolicyContra
       launchRigor: "minimal",
       evidenceVerbosity: "standard",
       governanceVisibility: "business_simplified",
+      leadReadinessMode: "CANONICAL_ONLY",
       defaultOptionalGovernanceCheckKeys: [
         "approved_playbook_version",
         "approved_sequence_preset",
@@ -86,6 +94,32 @@ export const CAMPAIGN_LAUNCH_POLICY_CONTRACTS: Record<CampaignLaunchPolicyContra
       launchRigor: "guided",
       evidenceVerbosity: "enhanced",
       governanceVisibility: "business_guided",
+      leadReadinessMode: "CANONICAL_ONLY",
+      defaultOptionalGovernanceCheckKeys: [
+        "approved_playbook_version",
+        "approved_sequence_preset",
+        "approved_offer_readiness",
+        "copy_review_status",
+        "composer_policy_configured",
+        "composer_fallback_ready"
+      ]
+    }
+  },
+  CANDIDATE_FIRST_BUSINESS_LAUNCH: {
+    id: "CANDIDATE_FIRST_BUSINESS_LAUNCH",
+    requiredCategories: BASE_REQUIRED_CATEGORIES,
+    optionalCategories: BASE_OPTIONAL_CATEGORIES,
+    promotedOptionalCategories: ["copy_governance"],
+    promotedOptionalCheckKeys: ["copy_review_status"],
+    campaignTypeGuard: "BUSINESS",
+    metadata: {
+      launchRigor: "guided",
+      evidenceVerbosity: "enhanced",
+      governanceVisibility: "business_guided",
+      leadReadinessMode: "CANONICAL_OR_CANDIDATE",
+      rolloutEligibility: "business_opt_in_only",
+      visibilityNotes: "Candidate-first lane-aware readiness contract for opt-in BUSINESS rollouts only.",
+      observabilityTags: ["candidate_first_business", "lane_mode_foundation", "opt_in_rollout"],
       defaultOptionalGovernanceCheckKeys: [
         "approved_playbook_version",
         "approved_sequence_preset",
@@ -119,6 +153,7 @@ export const CAMPAIGN_LAUNCH_POLICY_CONTRACTS: Record<CampaignLaunchPolicyContra
       launchRigor: "governed",
       evidenceVerbosity: "enhanced",
       governanceVisibility: "agency_explicit",
+      leadReadinessMode: "CANONICAL_ONLY",
       defaultOptionalGovernanceCheckKeys: [
         "approved_playbook_version",
         "approved_sequence_preset",

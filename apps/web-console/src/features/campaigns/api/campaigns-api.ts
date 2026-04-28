@@ -46,7 +46,16 @@ export type CampaignLaunchPolicyContract = {
   promotedOptionalCheckKeys: string[];
   requiredCategories: LaunchCheckCategory[];
   optionalCategories: LaunchCheckCategory[];
-  metadata?: Record<string, unknown>;
+  metadata?: {
+    launchRigor?: "minimal" | "guided" | "governed";
+    evidenceVerbosity?: "standard" | "enhanced";
+    governanceVisibility?: "business_simplified" | "business_guided" | "agency_explicit";
+    leadReadinessMode?: "CANONICAL_ONLY" | "CANDIDATE_ONLY" | "CANONICAL_OR_CANDIDATE";
+    rolloutEligibility?: "default" | "business_opt_in_only";
+    visibilityNotes?: string;
+    observabilityTags?: string[];
+    defaultOptionalGovernanceCheckKeys?: string[];
+  };
 };
 
 export type CampaignLaunchDualOutputBridgeContract = {
