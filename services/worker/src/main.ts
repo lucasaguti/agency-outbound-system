@@ -15,6 +15,7 @@ import {
   type ProcessSequenceStepJobData
 } from "@repo/contracts";
 import {
+  CampaignType,
   ClientStatus,
   CampaignStatus,
   EventSource,
@@ -53,6 +54,16 @@ type ComposeSequenceStepJobData = {
   correlationId?: string;
   forceRerun?: boolean;
 };
+
+type RuntimeTenantScope =
+  | {
+      campaignType: "AGENCY";
+      clientId: string;
+    }
+  | {
+      campaignType: "BUSINESS";
+      ownerAccountId: string;
+    };
 
 function log(event: string, payload: Record<string, unknown> = {}) {
   // eslint-disable-next-line no-console
@@ -679,11 +690,17 @@ async function processSequenceStep(enrollmentId: string, correlationId?: string)
     }
   });
 
+  const runtimeTenantScope = resolveRuntimeTenantScope({
+    campaignType: enrollment.campaign.campaignType,
+    campaignClientId: enrollment.campaign.clientId,
+    ownerAccountId: enrollment.contact.accountId
+  });
+
   const thread =
     existingThread ??
     (await prisma.thread.create({
       data: {
-        clientId: enrollment.campaign.clientId,
+        clientId: runtimeTenantScope.campaignType === "AGENCY" ? runtimeTenantScope.clientId : null,
         campaignId: enrollment.campaignId,
         accountId: enrollment.contact.accountId,
         contactId: enrollment.contactId,
@@ -748,7 +765,7 @@ async function processSequenceStep(enrollmentId: string, correlationId?: string)
   const sendResult = await sendViaSendGrid({
     messageId: message.id,
     campaignId: enrollment.campaignId,
-    clientId: enrollment.campaign.clientId,
+    runtimeTenantScope,
     threadId: thread.id,
     enrollmentId: enrollment.id,
     contactId: enrollment.contactId,
@@ -1151,7 +1168,7 @@ async function writeEvent(
 async function sendViaSendGrid(input: {
   messageId: string;
   campaignId: string;
-  clientId: string;
+  runtimeTenantScope: RuntimeTenantScope;
   threadId: string;
   enrollmentId: string;
   contactId: string;
@@ -1277,7 +1294,10 @@ async function sendViaSendGrid(input: {
           custom_args: {
             messageId: input.messageId,
             campaignId: input.campaignId,
-            clientId: input.clientId,
+            campaignType: input.runtimeTenantScope.campaignType,
+            ...(input.runtimeTenantScope.campaignType === "AGENCY"
+              ? { clientId: input.runtimeTenantScope.clientId }
+              : { ownerAccountId: input.runtimeTenantScope.ownerAccountId }),
             threadId: input.threadId,
             enrollmentId: input.enrollmentId,
             contactId: input.contactId
@@ -1341,6 +1361,37 @@ async function sendViaSendGrid(input: {
   });
 
   return { accepted: true };
+}
+
+function resolveRuntimeTenantScope(input: {
+  campaignType: CampaignType | null;
+  campaignClientId: string | null;
+  ownerAccountId: string;
+}): RuntimeTenantScope {
+  if (input.campaignType === CampaignType.AGENCY) {
+    const clientId = input.campaignClientId?.trim();
+    if (!clientId) {
+      throw new Error("agency_campaign_requires_client_context");
+    }
+    return { campaignType: "AGENCY", clientId };
+  }
+
+  if (input.campaignType === CampaignType.BUSINESS) {
+    return {
+      campaignType: "BUSINESS",
+      ownerAccountId: input.ownerAccountId
+    };
+  }
+
+  const inferredAgencyClientId = input.campaignClientId?.trim();
+  if (inferredAgencyClientId) {
+    return { campaignType: "AGENCY", clientId: inferredAgencyClientId };
+  }
+
+  return {
+    campaignType: "BUSINESS",
+    ownerAccountId: input.ownerAccountId
+  };
 }
 
 async function shutdown() {
