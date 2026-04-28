@@ -16,6 +16,7 @@ import {
 import { sendSequenceStepQueue } from "../../common/queues/sequence-step.queue";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { moduleScope } from "../../common/utils/module-scope.util";
+import { CampaignsService } from "../campaigns/campaigns.service";
 import { DedupeService } from "../dedupe/dedupe.service";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
 import { EnrollSequenceContactDto } from "./dto/enroll-sequence-contact.dto";
@@ -24,7 +25,8 @@ import { EnrollSequenceContactDto } from "./dto/enroll-sequence-contact.dto";
 export class SequenceEnrollmentsService {
   constructor(
     private readonly eventLedgerService: EventLedgerService,
-    private readonly dedupeService: DedupeService
+    private readonly dedupeService: DedupeService,
+    private readonly campaignsService: CampaignsService
   ) {}
 
   async listSequenceEnrollments(filter?: {
@@ -114,6 +116,23 @@ export class SequenceEnrollmentsService {
 
     if (campaign.status !== CampaignStatus.ACTIVE) {
       throw new BadRequestException("Campaign must be active for enrollment");
+    }
+
+    const launchChecks = await this.campaignsService.runLaunchChecks(campaign.id);
+    if (launchChecks.requiredPassed !== true) {
+      const failedRequiredChecks = Array.isArray(launchChecks?.taxonomy?.checks)
+        ? launchChecks.taxonomy.checks.filter(
+            (check) => check.tier === "REQUIRED" && !Boolean(check.passed)
+          )
+        : [];
+
+      throw new BadRequestException({
+        message: "Campaign launch checks no longer satisfy required gate semantics for enrollment",
+        requiredPassed: launchChecks.requiredPassed,
+        leadReadinessMode: launchChecks.leadReadinessMode,
+        leadReadinessAggregation: launchChecks.leadReadinessAggregation,
+        failedRequiredCheckKeys: failedRequiredChecks.map((check) => String(check.key ?? ""))
+      });
     }
 
     const contact = await prisma.contact.findUnique({ where: { id: dto.contactId } });

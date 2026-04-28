@@ -186,6 +186,12 @@ export const LAUNCH_CHECK_DEFINITIONS: Record<string, LaunchCheckDefinition> = {
     tier: "REQUIRED",
     category: "launch_authority_readiness"
   },
+  downstream_execution_continuity_ready: {
+    key: "downstream_execution_continuity_ready",
+    label: "Downstream execution continuity ready",
+    tier: "REQUIRED",
+    category: "launch_authority_readiness"
+  },
   composer_policy_configured: {
     key: "composer_policy_configured",
     label: "Composer policy configured",

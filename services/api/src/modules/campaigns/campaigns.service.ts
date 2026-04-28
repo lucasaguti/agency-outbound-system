@@ -67,6 +67,14 @@ type DraftLaunchCheck = {
   laneSource?: string;
 };
 
+type LeadReadinessAggregationResult = {
+  checks: DraftLaunchCheck[];
+  selectedLane: "canonical" | "candidate" | "none";
+  canonicalLanePassed: boolean;
+  candidateLanePassed: boolean;
+  aggregationMode: LeadReadinessLaneMode;
+};
+
 @Injectable()
 export class CampaignsService {
   private readonly env = loadAppEnv() as CandidateFirstPhase1EnvShape;
@@ -752,14 +760,29 @@ export class CampaignsService {
       laneMode: policyResolution.leadReadinessMode
     });
 
-    const leadReadinessChecks = this.aggregateLeadReadinessChecksForLaneMode({
+    const leadReadinessAggregation = this.aggregateLeadReadinessChecksForLaneMode({
       laneMode: policyResolution.leadReadinessMode,
       canonicalChecks: canonicalLeadChecks,
       candidateChecks: candidateLeadChecks
     });
 
+    const downstreamExecutionContinuityReady =
+      leadReadinessAggregation.selectedLane === "canonical"
+        ? selectedContacts.length > 0
+        : leadReadinessAggregation.selectedLane === "candidate"
+          ? selectedContacts.length > 0
+          : false;
+
+    const downstreamExecutionContinuityReasonCodes = downstreamExecutionContinuityReady
+      ? []
+      : this.normalizeReasonCodes([
+          leadReadinessAggregation.selectedLane === "candidate"
+            ? "candidate_lane_ready_but_canonical_dispatch_substrate_unavailable"
+            : "lead_readiness_lane_not_satisfied"
+        ]);
+
     const checks: DraftLaunchCheck[] = [
-      ...leadReadinessChecks,
+      ...leadReadinessAggregation.checks,
       {
         key: "approved_offer_readiness",
         passed: offer?.status === OfferStatus.APPROVED && !!approvedReadiness,
@@ -811,6 +834,16 @@ export class CampaignsService {
           !!campaign.clientProfile.allowedSendWindowEndLocal
             ? "Client profile send controls are configured"
             : "Client profile allowed send days and time window are required"
+      },
+      {
+        key: "downstream_execution_continuity_ready",
+        passed: downstreamExecutionContinuityReady,
+        details: downstreamExecutionContinuityReady
+          ? "Downstream execution continuity ready for selected lead-readiness lane"
+          : leadReadinessAggregation.selectedLane === "candidate"
+            ? "Candidate lane passed readiness, but enrollment/send path still requires canonical contact substrate; launch remains blocked"
+            : "Downstream continuity cannot be verified because no lead-readiness lane satisfied required checks",
+        reasonCodes: downstreamExecutionContinuityReasonCodes
       },
       {
         key: "composer_policy_configured",
@@ -894,6 +927,12 @@ export class CampaignsService {
         metadata: policyResolution.contract.metadata
       },
       leadReadinessMode: policyResolution.leadReadinessMode,
+      leadReadinessAggregation: {
+        mode: leadReadinessAggregation.aggregationMode,
+        selectedLane: leadReadinessAggregation.selectedLane,
+        canonicalLanePassed: leadReadinessAggregation.canonicalLanePassed,
+        candidateLanePassed: leadReadinessAggregation.candidateLanePassed
+      },
       candidateFirstEligible: policyResolution.candidateFirstEligible,
       rolloutFlagState: policyResolution.rolloutFlagState,
       rolloutObservabilityTags: policyResolution.observabilityTags
@@ -904,16 +943,63 @@ export class CampaignsService {
     laneMode: LeadReadinessLaneMode;
     canonicalChecks: DraftLaunchCheck[];
     candidateChecks: DraftLaunchCheck[];
-  }): DraftLaunchCheck[] {
-    // Future lane aggregator seam: lane-specific pass semantics can evolve here
-    // without changing canonical grouped taxonomy as the output source of truth.
+  }): LeadReadinessAggregationResult {
+    const canonicalLanePassed = this.evaluateLaneRequiredChecksPassed(input.canonicalChecks);
+    const candidateLanePassed = this.evaluateLaneRequiredChecksPassed(input.candidateChecks);
+
     if (input.laneMode === "CANONICAL_ONLY") {
-      return input.canonicalChecks;
+      return {
+        checks: input.canonicalChecks,
+        selectedLane: "canonical",
+        canonicalLanePassed,
+        candidateLanePassed,
+        aggregationMode: input.laneMode
+      };
     }
     if (input.laneMode === "CANDIDATE_ONLY") {
-      return input.candidateChecks;
+      return {
+        checks: input.candidateChecks,
+        selectedLane: "candidate",
+        canonicalLanePassed,
+        candidateLanePassed,
+        aggregationMode: input.laneMode
+      };
     }
-    return [...input.canonicalChecks, ...input.candidateChecks];
+
+    // CANONICAL_OR_CANDIDATE semantics:
+    // either lane may satisfy lead-readiness required checks.
+    if (canonicalLanePassed) {
+      return {
+        checks: input.canonicalChecks,
+        selectedLane: "canonical",
+        canonicalLanePassed,
+        candidateLanePassed,
+        aggregationMode: input.laneMode
+      };
+    }
+
+    if (candidateLanePassed) {
+      return {
+        checks: input.candidateChecks,
+        selectedLane: "candidate",
+        canonicalLanePassed,
+        candidateLanePassed,
+        aggregationMode: input.laneMode
+      };
+    }
+
+    // If neither lane passes, keep both lanes in output for transparent failure evidence.
+    return {
+      checks: [...input.canonicalChecks, ...input.candidateChecks],
+      selectedLane: "none",
+      canonicalLanePassed,
+      candidateLanePassed,
+      aggregationMode: input.laneMode
+    };
+  }
+
+  private evaluateLaneRequiredChecksPassed(checks: DraftLaunchCheck[]): boolean {
+    return checks.every((check) => check.passed);
   }
 
   private evaluateCanonicalLeadReadinessChecks(input: {

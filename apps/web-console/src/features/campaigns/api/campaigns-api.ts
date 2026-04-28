@@ -86,6 +86,12 @@ export type CampaignLaunchChecksRecord = CampaignCheckRecord & {
   passed: boolean;
   requiredPassed?: boolean;
   leadReadinessMode?: "CANONICAL_ONLY" | "CANDIDATE_ONLY" | "CANONICAL_OR_CANDIDATE";
+  leadReadinessAggregation?: {
+    mode?: "CANONICAL_ONLY" | "CANDIDATE_ONLY" | "CANONICAL_OR_CANDIDATE";
+    selectedLane?: "canonical" | "candidate" | "none";
+    canonicalLanePassed?: boolean;
+    candidateLanePassed?: boolean;
+  };
   candidateFirstEligible?: boolean;
   rolloutFlagState?: "disabled" | "enabled_global" | "enabled_allowlist" | "blocked_non_business" | "blocked_allowlist";
   rolloutObservabilityTags?: string[];
