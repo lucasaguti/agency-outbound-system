@@ -133,6 +133,9 @@ export const appEnvSchema = z.object({
     CANDIDATE_FIRST_BUSINESS_LAUNCH_ENABLED: booleanFromString.default(false),
     CANDIDATE_FIRST_BUSINESS_LAUNCH_TENANT_ALLOWLIST: z.string().default(""),
     CANDIDATE_FIRST_BUSINESS_LAUNCH_CLIENT_ALLOWLIST: z.string().default(""),
+    CANDIDATE_FIRST_AGENCY_LAUNCH_ENABLED: booleanFromString.default(false),
+    CANDIDATE_FIRST_AGENCY_LAUNCH_TENANT_ALLOWLIST: z.string().default(""),
+    CANDIDATE_FIRST_AGENCY_LAUNCH_CLIENT_ALLOWLIST: z.string().default(""),
 
     AUTO_MATERIALIZATION_ENABLED: booleanFromString.default(true),
     AUTO_MATERIALIZATION_ALLOWED_SURFACES: z.string().default("SANDBOX,LIVE_LAUNCH"),

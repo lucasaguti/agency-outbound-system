@@ -93,7 +93,17 @@ export type CampaignLaunchChecksRecord = CampaignCheckRecord & {
     candidateLanePassed?: boolean;
   };
   candidateFirstEligible?: boolean;
-  rolloutFlagState?: "disabled" | "enabled_global" | "enabled_allowlist" | "blocked_non_business" | "blocked_allowlist";
+  rolloutFlagState?:
+    | "disabled"
+    | "enabled_global"
+    | "enabled_allowlist"
+    | "blocked_non_business"
+    | "blocked_allowlist"
+    | "agency_disabled"
+    | "agency_enabled_global"
+    | "agency_enabled_allowlist"
+    | "agency_blocked_non_agency"
+    | "agency_blocked_allowlist";
   rolloutObservabilityTags?: string[];
   checks: CampaignLaunchCheckEvaluation[];
   requiredGroups?: CampaignLaunchCheckGroup[];

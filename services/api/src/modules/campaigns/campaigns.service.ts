@@ -53,6 +53,9 @@ type CandidateFirstPhase1EnvShape = ReturnType<typeof loadAppEnv> & {
   CANDIDATE_FIRST_BUSINESS_LAUNCH_ENABLED: boolean;
   CANDIDATE_FIRST_BUSINESS_LAUNCH_TENANT_ALLOWLIST: string;
   CANDIDATE_FIRST_BUSINESS_LAUNCH_CLIENT_ALLOWLIST: string;
+  CANDIDATE_FIRST_AGENCY_LAUNCH_ENABLED: boolean;
+  CANDIDATE_FIRST_AGENCY_LAUNCH_TENANT_ALLOWLIST: string;
+  CANDIDATE_FIRST_AGENCY_LAUNCH_CLIENT_ALLOWLIST: string;
 };
 
 type LeadReadinessLaneMode = "CANONICAL_ONLY" | "CANDIDATE_ONLY" | "CANONICAL_OR_CANDIDATE";
@@ -173,7 +176,10 @@ export class CampaignsService {
       compositionPolicy: null,
       candidateFirstBusinessLaunchEnabled: this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_ENABLED,
       candidateFirstBusinessTenantAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_TENANT_ALLOWLIST),
-      candidateFirstBusinessClientAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_CLIENT_ALLOWLIST)
+      candidateFirstBusinessClientAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_CLIENT_ALLOWLIST),
+      candidateFirstAgencyLaunchEnabled: this.env.CANDIDATE_FIRST_AGENCY_LAUNCH_ENABLED,
+      candidateFirstAgencyTenantAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_AGENCY_LAUNCH_TENANT_ALLOWLIST),
+      candidateFirstAgencyClientAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_AGENCY_LAUNCH_CLIENT_ALLOWLIST)
     });
 
     const resolvedAssembly = await resolveCampaignAssembly({
@@ -291,7 +297,10 @@ export class CampaignsService {
       compositionPolicy: existing.compositionPolicy,
       candidateFirstBusinessLaunchEnabled: this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_ENABLED,
       candidateFirstBusinessTenantAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_TENANT_ALLOWLIST),
-      candidateFirstBusinessClientAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_CLIENT_ALLOWLIST)
+      candidateFirstBusinessClientAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_CLIENT_ALLOWLIST),
+      candidateFirstAgencyLaunchEnabled: this.env.CANDIDATE_FIRST_AGENCY_LAUNCH_ENABLED,
+      candidateFirstAgencyTenantAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_AGENCY_LAUNCH_TENANT_ALLOWLIST),
+      candidateFirstAgencyClientAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_AGENCY_LAUNCH_CLIENT_ALLOWLIST)
     });
 
     const resolvedAssembly = await resolveCampaignAssembly({
@@ -666,7 +675,10 @@ export class CampaignsService {
       compositionPolicy: campaign.compositionPolicy,
       candidateFirstBusinessLaunchEnabled: this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_ENABLED,
       candidateFirstBusinessTenantAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_TENANT_ALLOWLIST),
-      candidateFirstBusinessClientAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_CLIENT_ALLOWLIST)
+      candidateFirstBusinessClientAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_CLIENT_ALLOWLIST),
+      candidateFirstAgencyLaunchEnabled: this.env.CANDIDATE_FIRST_AGENCY_LAUNCH_ENABLED,
+      candidateFirstAgencyTenantAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_AGENCY_LAUNCH_TENANT_ALLOWLIST),
+      candidateFirstAgencyClientAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_AGENCY_LAUNCH_CLIENT_ALLOWLIST)
     });
 
     const rawMaterializationItems: Array<{
@@ -1388,7 +1400,27 @@ export class CampaignsService {
     });
 
     await this.writeCampaignEvent(approved.id, "campaign_approved", context, {
-      status: approved.status
+      status: approved.status,
+      lifecycleAudit: {
+        approvedBy: context.principalId ?? null,
+        approvedByType: context.principalType,
+        tenantId: context.tenantId ?? null,
+        clientId: campaign.clientId ?? null,
+        campaignType: campaign.campaignType,
+        policyContractId: launchChecks.policyContract?.id ?? null,
+        leadReadinessMode: launchChecks.leadReadinessMode ?? null,
+        leadReadinessAggregation: launchChecks.leadReadinessAggregation ?? null,
+        requiredPassed: launchChecks.requiredPassed ?? null,
+        requiredGroupCategories: Array.isArray(launchChecks.requiredGroups)
+          ? launchChecks.requiredGroups.map((group: { category?: string }) => group.category ?? "unknown")
+          : [],
+        promotedRequiredCheckKeys: Array.isArray(launchChecks.policyContract?.promotedOptionalCheckKeys)
+          ? launchChecks.policyContract.promotedOptionalCheckKeys
+          : [],
+        rolloutObservabilityTags: Array.isArray(launchChecks.rolloutObservabilityTags)
+          ? launchChecks.rolloutObservabilityTags
+          : []
+      }
     });
 
     return approved;
@@ -1456,7 +1488,27 @@ export class CampaignsService {
 
     await this.writeCampaignEvent(activated.id, "campaign_activated", context, {
       status: activated.status,
-      launchDate: activated.launchDate?.toISOString()
+      launchDate: activated.launchDate?.toISOString(),
+      lifecycleAudit: {
+        activatedBy: context.principalId ?? null,
+        activatedByType: context.principalType,
+        tenantId: context.tenantId ?? null,
+        clientId: campaign.clientId ?? null,
+        campaignType: campaign.campaignType,
+        policyContractId: launchChecks.policyContract?.id ?? null,
+        leadReadinessMode: launchChecks.leadReadinessMode ?? null,
+        leadReadinessAggregation: launchChecks.leadReadinessAggregation ?? null,
+        requiredPassed: launchChecks.requiredPassed ?? null,
+        requiredGroupCategories: Array.isArray(launchChecks.requiredGroups)
+          ? launchChecks.requiredGroups.map((group: { category?: string }) => group.category ?? "unknown")
+          : [],
+        promotedRequiredCheckKeys: Array.isArray(launchChecks.policyContract?.promotedOptionalCheckKeys)
+          ? launchChecks.policyContract.promotedOptionalCheckKeys
+          : [],
+        rolloutObservabilityTags: Array.isArray(launchChecks.rolloutObservabilityTags)
+          ? launchChecks.rolloutObservabilityTags
+          : []
+      }
     });
     await this.writeCampaignEvent(activated.id, "freeze_started", context, {
       freezeUntilAt: windowEnd.toISOString(),

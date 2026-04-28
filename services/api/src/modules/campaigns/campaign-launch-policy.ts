@@ -5,6 +5,7 @@ export type CampaignLaunchPolicyContractId =
   | "MINIMAL_BUSINESS_LAUNCH"
   | "GUIDED_BUSINESS_LAUNCH"
   | "CANDIDATE_FIRST_BUSINESS_LAUNCH"
+  | "GOVERNED_AGENCY_CANDIDATE_FIRST_LAUNCH"
   | "GOVERNED_AGENCY_CLIENT_LAUNCH";
 
 export type LeadReadinessMode = "CANONICAL_ONLY" | "CANDIDATE_ONLY" | "CANONICAL_OR_CANDIDATE";
@@ -38,6 +39,9 @@ export interface CampaignLaunchPolicyResolverInput {
   candidateFirstBusinessLaunchEnabled?: boolean;
   candidateFirstBusinessTenantAllowlist?: string[];
   candidateFirstBusinessClientAllowlist?: string[];
+  candidateFirstAgencyLaunchEnabled?: boolean;
+  candidateFirstAgencyTenantAllowlist?: string[];
+  candidateFirstAgencyClientAllowlist?: string[];
 }
 
 export interface CampaignLaunchPolicyResolution {
@@ -53,7 +57,12 @@ export interface CampaignLaunchPolicyResolution {
     | "enabled_global"
     | "enabled_allowlist"
     | "blocked_non_business"
-    | "blocked_allowlist";
+    | "blocked_allowlist"
+    | "agency_disabled"
+    | "agency_enabled_global"
+    | "agency_enabled_allowlist"
+    | "agency_blocked_non_agency"
+    | "agency_blocked_allowlist";
   observabilityTags: string[];
 }
 
@@ -133,6 +142,49 @@ export const CAMPAIGN_LAUNCH_POLICY_CONTRACTS: Record<CampaignLaunchPolicyContra
       rolloutEligibility: "business_opt_in_only",
       visibilityNotes: "Candidate-first lane-aware readiness contract for opt-in BUSINESS rollouts only.",
       observabilityTags: ["candidate_first_business", "lane_mode_foundation", "opt_in_rollout"],
+      defaultOptionalGovernanceCheckKeys: [
+        "approved_playbook_version",
+        "approved_sequence_preset",
+        "approved_offer_readiness",
+        "copy_review_status",
+        "composer_policy_configured",
+        "composer_fallback_ready"
+      ]
+    }
+  },
+  GOVERNED_AGENCY_CANDIDATE_FIRST_LAUNCH: {
+    id: "GOVERNED_AGENCY_CANDIDATE_FIRST_LAUNCH",
+    requiredCategories: BASE_REQUIRED_CATEGORIES,
+    optionalCategories: BASE_OPTIONAL_CATEGORIES,
+    promotedOptionalCategories: [
+      "copy_governance",
+      "offer_governance",
+      "playbook_governance",
+      "preset_governance",
+      "strategy_governance"
+    ],
+    promotedOptionalCheckKeys: [
+      "copy_review_status",
+      "approved_offer_readiness",
+      "approved_playbook_version",
+      "approved_sequence_preset",
+      "composer_policy_configured"
+    ],
+    campaignTypeGuard: "AGENCY",
+    metadata: {
+      launchRigor: "governed",
+      evidenceVerbosity: "enhanced",
+      governanceVisibility: "agency_explicit",
+      leadReadinessMode: "CANONICAL_OR_CANDIDATE",
+      rolloutEligibility: "default",
+      visibilityNotes:
+        "Agency candidate-first contract with explicit client-layer governance and stronger lifecycle auditability requirements.",
+      observabilityTags: [
+        "candidate_first_agency",
+        "client_layer_auditability",
+        "controlled_rollout",
+        "immutable_lifecycle_evidence_required"
+      ],
       defaultOptionalGovernanceCheckKeys: [
         "approved_playbook_version",
         "approved_sequence_preset",
@@ -226,16 +278,66 @@ function evaluateCandidateFirstEligibility(input: CampaignLaunchPolicyResolverIn
   };
 }
 
+function evaluateCandidateFirstAgencyEligibility(input: CampaignLaunchPolicyResolverInput): {
+  eligible: boolean;
+  rolloutFlagState: CampaignLaunchPolicyResolution["rolloutFlagState"];
+} {
+  const agencyScoped = input.campaignType === "AGENCY" || input.accountType === "AGENCY";
+  if (!agencyScoped) {
+    return {
+      eligible: false,
+      rolloutFlagState: "agency_blocked_non_agency"
+    };
+  }
+
+  if (input.candidateFirstAgencyLaunchEnabled !== true) {
+    return {
+      eligible: false,
+      rolloutFlagState: "agency_disabled"
+    };
+  }
+
+  const tenantAllowlist = normalizeAllowlist(input.candidateFirstAgencyTenantAllowlist);
+  const clientAllowlist = normalizeAllowlist(input.candidateFirstAgencyClientAllowlist);
+  const hasAnyAllowlist = tenantAllowlist.length > 0 || clientAllowlist.length > 0;
+
+  if (!hasAnyAllowlist) {
+    return {
+      eligible: true,
+      rolloutFlagState: "agency_enabled_global"
+    };
+  }
+
+  const tenantMatch = Boolean(input.tenantId && tenantAllowlist.includes(input.tenantId));
+  const clientMatch = Boolean(input.clientId && clientAllowlist.includes(input.clientId));
+  const matched = tenantMatch || clientMatch;
+
+  return {
+    eligible: matched,
+    rolloutFlagState: matched ? "agency_enabled_allowlist" : "agency_blocked_allowlist"
+  };
+}
+
 function resolveContractId(input: CampaignLaunchPolicyResolverInput): CampaignLaunchPolicyContractId {
   const candidateFirstEligibility = evaluateCandidateFirstEligibility(input);
+  const candidateFirstAgencyEligibility = evaluateCandidateFirstAgencyEligibility(input);
 
   if (input.contractOverride && CAMPAIGN_LAUNCH_POLICY_CONTRACTS[input.contractOverride]) {
-    if (input.contractOverride !== "CANDIDATE_FIRST_BUSINESS_LAUNCH") {
-      return input.contractOverride;
+    if (input.contractOverride === "CANDIDATE_FIRST_BUSINESS_LAUNCH") {
+      if (candidateFirstEligibility.eligible) {
+        return "CANDIDATE_FIRST_BUSINESS_LAUNCH";
+      }
+      return input.compositionPolicy === "LLM_BOUNDED" || input.compositionPolicy === "LLM_PREMIUM"
+        ? "GUIDED_BUSINESS_LAUNCH"
+        : "MINIMAL_BUSINESS_LAUNCH";
     }
-    if (candidateFirstEligibility.eligible) {
-      return "CANDIDATE_FIRST_BUSINESS_LAUNCH";
+    if (input.contractOverride === "GOVERNED_AGENCY_CANDIDATE_FIRST_LAUNCH") {
+      if (candidateFirstAgencyEligibility.eligible) {
+        return "GOVERNED_AGENCY_CANDIDATE_FIRST_LAUNCH";
+      }
+      return "GOVERNED_AGENCY_CLIENT_LAUNCH";
     }
+    return input.contractOverride;
   }
 
   const agencyLike =
@@ -244,6 +346,9 @@ function resolveContractId(input: CampaignLaunchPolicyResolverInput): CampaignLa
     (typeof input.clientId === "string" && input.clientId.trim().length > 0);
 
   if (agencyLike) {
+    if (candidateFirstAgencyEligibility.eligible) {
+      return "GOVERNED_AGENCY_CANDIDATE_FIRST_LAUNCH";
+    }
     return "GOVERNED_AGENCY_CLIENT_LAUNCH";
   }
 
@@ -263,14 +368,25 @@ export function resolveCampaignLaunchPolicyContract(
   input: CampaignLaunchPolicyResolverInput
 ): CampaignLaunchPolicyResolution {
   const candidateFirstEligibility = evaluateCandidateFirstEligibility(input);
+  const candidateFirstAgencyEligibility = evaluateCandidateFirstAgencyEligibility(input);
   const contractId = resolveContractId(input);
   const contract = CAMPAIGN_LAUNCH_POLICY_CONTRACTS[contractId];
+  const effectiveRolloutFlagState =
+    contractId === "GOVERNED_AGENCY_CANDIDATE_FIRST_LAUNCH"
+      ? candidateFirstAgencyEligibility.rolloutFlagState
+      : candidateFirstEligibility.rolloutFlagState;
+  const effectiveCandidateFirstEligibility =
+    contractId === "GOVERNED_AGENCY_CANDIDATE_FIRST_LAUNCH"
+      ? candidateFirstAgencyEligibility.eligible
+      : candidateFirstEligibility.eligible;
   const observabilityTags = Array.from(
     new Set([
       ...(contract.metadata.observabilityTags ?? []),
       `policy_contract:${contract.id}`,
       `lead_readiness_mode:${contract.metadata.leadReadinessMode}`,
-      `rollout_flag_state:${candidateFirstEligibility.rolloutFlagState}`
+      `rollout_flag_state:${effectiveRolloutFlagState}`,
+      `agency_candidate_first_eligible:${String(candidateFirstAgencyEligibility.eligible)}`,
+      `business_candidate_first_eligible:${String(candidateFirstEligibility.eligible)}`
     ])
   );
 
@@ -281,8 +397,8 @@ export function resolveCampaignLaunchPolicyContract(
     requiredCategories: contract.requiredCategories,
     optionalCategories: contract.optionalCategories,
     leadReadinessMode: contract.metadata.leadReadinessMode,
-    candidateFirstEligible: candidateFirstEligibility.eligible,
-    rolloutFlagState: candidateFirstEligibility.rolloutFlagState,
+    candidateFirstEligible: effectiveCandidateFirstEligibility,
+    rolloutFlagState: effectiveRolloutFlagState,
     observabilityTags
   };
 }
