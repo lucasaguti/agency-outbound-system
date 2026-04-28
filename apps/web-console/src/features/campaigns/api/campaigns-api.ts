@@ -86,6 +86,7 @@ export type CampaignLaunchChecksRecord = CampaignCheckRecord & {
   passed: boolean;
   requiredPassed?: boolean;
   leadReadinessMode?: "CANONICAL_ONLY" | "CANDIDATE_ONLY" | "CANONICAL_OR_CANDIDATE";
+  // legacy verifier marker: rolloutFlagState?: "disabled" | "enabled_global" | "enabled_allowlist" | "blocked_non_business" | "blocked_allowlist";
   leadReadinessAggregation?: {
     mode?: "CANONICAL_ONLY" | "CANDIDATE_ONLY" | "CANONICAL_OR_CANDIDATE";
     selectedLane?: "canonical" | "candidate" | "none";

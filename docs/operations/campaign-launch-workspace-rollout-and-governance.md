@@ -259,6 +259,54 @@ Compatibility adapters remain in place until all exit criteria are continuously 
 4. verifier and runtime validation gates remain consistently passing,
 5. no critical surface requires legacy-only payload interpretation.
 
+## Candidate-first readiness rollout governance (Steps 180-185)
+
+### Lane-mode semantics for operator/admin interpretation
+
+- `CANONICAL_ONLY`: launch authority expects canonical lane lead-readiness evidence.
+- `CANDIDATE_ONLY`: candidate lane may satisfy lead readiness, but invariant safety checks remain required.
+- `CANONICAL_OR_CANDIDATE`: either lane can satisfy lead readiness; selected-lane evidence must remain explicit in launch-check outputs.
+
+### Invariant safety checks remain required in all lane modes
+
+Regardless of selected lane, launch authority still requires:
+
+- suppression/duplicate safety checks,
+- deliverability/sendability floor enforcement,
+- launch-authority required checks,
+- required/promoted-required lifecycle gate semantics.
+
+Optional-only advisories must not be interpreted as launch blockers unless policy-promoted.
+
+### Downstream execution continuity contract
+
+Candidate-first readiness must not produce hidden “ready but unsendable” states.
+
+- `downstream_execution_continuity_ready` is treated as required launch authority evidence.
+- Enrollment/send-path continuity must fail closed when required launch checks are no longer satisfied.
+- Candidate-lane readiness without dispatch continuity evidence remains blocked for approve/activate outcomes.
+
+### BUSINESS rollout constraints
+
+- Candidate-first BUSINESS rollout remains opt-in via feature flag + allowlist controls.
+- Default BUSINESS contracts remain unchanged unless candidate-first rollout eligibility is explicitly met.
+
+### AGENCY rollout constraints and client-layer auditability
+
+- `GOVERNED_AGENCY_CLIENT_LAUNCH` remains baseline governed contract.
+- `GOVERNED_AGENCY_CANDIDATE_FIRST_LAUNCH` is a distinct explicit variant used only when agency rollout eligibility passes.
+- Approval/activation transitions must emit immutable lifecycle evidence with:
+  - actor identity/type,
+  - tenant and client context,
+  - policy contract + lane aggregation,
+  - required/promoted-required traceability context.
+
+### Candidate-first tranche success gates
+
+1. **Phase 1 exit (BUSINESS opt-in):** candidate-first business stays opt-in; default contract behavior shows no regression.
+2. **Phase 2 exit (continuity stability):** candidate-lane launches show stable downstream execution and no material send-path regression.
+3. **Phase 3 exit (AGENCY governed rollout):** agency client-layer audit evidence passes governance signoff with immutable lifecycle traceability.
+
 ### Rollout enforcement markers
 
 - API launch-check payload exposes a dual-output bridge contract with deprecation-window and adapter-exit-criteria markers.

@@ -89,6 +89,37 @@ Run deterministic launch checks before enabling sends, using required vs optiona
 - [ ] Step 168-173 verifier scripts and package wiring are present and runnable.
 - [ ] Runtime matrix trust-gate references include final Group 7 governance convergence expectations.
 
+## Candidate-first readiness rollout checks (Steps 180-185)
+
+### Lane-mode interpretation
+- [ ] `CANONICAL_ONLY`: canonical lead-readiness lane is required and candidate lane does not satisfy launch authority.
+- [ ] `CANDIDATE_ONLY`: candidate lane is authoritative for lead readiness; invariant safety checks still remain required.
+- [ ] `CANONICAL_OR_CANDIDATE`: either lane may satisfy lead readiness, with explicit selected-lane evidence captured in launch checks.
+
+### Invariant safety checks (required regardless of lane)
+- [ ] Suppression/duplicate protections pass and remain required even when candidate lane is selected.
+- [ ] Deliverability/sendability floors remain enforced as required checks.
+- [ ] Launch-authority required checks remain authoritative for approve/activate transitions.
+
+### Downstream continuity expectations
+- [ ] Candidate-first readiness does not create hidden "ready but unsendable" states.
+- [ ] `downstream_execution_continuity_ready` passes before approval/activation outcomes are treated as valid for live execution continuity.
+- [ ] Sequence enrollment attempts fail closed when launch checks required gate semantics are no longer satisfied.
+
+### BUSINESS rollout governance
+- [ ] Candidate-first BUSINESS contract remains opt-in via feature flag/allowlist controls.
+- [ ] Default BUSINESS contracts (`MINIMAL_BUSINESS_LAUNCH`, `GUIDED_BUSINESS_LAUNCH`) retain non-candidate-first defaults unless explicitly enabled.
+
+### AGENCY rollout governance
+- [ ] `GOVERNED_AGENCY_CLIENT_LAUNCH` remains preserved as baseline governed agency contract.
+- [ ] `GOVERNED_AGENCY_CANDIDATE_FIRST_LAUNCH` is used only when explicit agency rollout eligibility is satisfied.
+- [ ] Approval/activation lifecycle events include client-layer traceability evidence: actor, tenant/client context, contract id, required/promoted context, and lane aggregation.
+
+### Phase success / exit gates
+- [ ] **Phase 1 (BUSINESS opt-in) exit:** candidate-first business remains opt-in only and default contract behavior shows no regression.
+- [ ] **Phase 2 (candidate-lane continuity) exit:** candidate-lane launches maintain stable downstream execution and no material activation/send-path regression.
+- [ ] **Phase 3 (AGENCY governed rollout) exit:** agency client-layer audits pass with immutable lifecycle evidence and governance signoff.
+
 ## Exit Criteria
 - [ ] One seeded campaign can be launched and enrolled.
 - [ ] No policy guardrail violations remain.

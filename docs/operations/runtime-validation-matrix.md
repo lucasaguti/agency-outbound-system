@@ -180,6 +180,12 @@ Step 171 failures are **blocking** when runtime trust gates diverge from v1.5 gr
 
 Step 179 failures are **blocking** when lane-routing governance docs do not clearly define lane workload boundaries and primary models (`gpt-5.4` assist, `gpt-5.4-mini` composition), when lane-based control-plane/guardrail rollout phases are undocumented, or when runtime validation gates omit per-lane effective-model observability, budget/guardrail checks, and fallback/regression monitoring expectations.
 
+### Step 185 candidate-first readiness rollout docs / runbooks / verification / success-gates trust gates
+
+- `pnpm step185:candidate-first-readiness-rollout-docs-runbooks-verification-and-success-gates`
+
+Step 185 failures are **blocking** when rollout guidance does not explicitly cover canonical-only/candidate-only/OR-mode semantics, when invariant safety checks are documented ambiguously as optional under candidate-first contracts, when downstream continuity protections (including `downstream_execution_continuity_ready`) are not represented in verification/runbook guidance, or when agency candidate-first prerequisites and lifecycle audit traceability expectations are missing from operations references.
+
 ## Step 71 harness commands
 
 - Single runtime test:
