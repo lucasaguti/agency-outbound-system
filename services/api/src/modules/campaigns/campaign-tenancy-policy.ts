@@ -12,6 +12,11 @@ export interface CampaignTenancyDecision {
   reasonCodes: string[];
 }
 
+const REASON_OWNER_ACCOUNT_TYPE_REQUIRED = "owner_account_type_required";
+const REASON_BUSINESS_CANNOT_CREATE_AGENCY = "business_account_cannot_create_agency_campaign";
+const REASON_BUSINESS_MUST_NOT_BIND_CLIENT = "business_campaign_must_not_bind_client";
+const REASON_AGENCY_REQUIRES_CLIENT = "agency_campaign_requires_client_context";
+
 export interface ClientLayerAvailabilityInput {
   ownerAccountType?: TenantAccountType | null;
   campaignType?: CampaignType | null;
@@ -27,9 +32,11 @@ export interface ClientLayerAvailabilityDecision {
   allowsWeeklySummaryClientLane: boolean;
 }
 
-function normalizeOwnerAccountType(ownerAccountType?: TenantAccountType | null): TenantAccountType {
-  // Transitional default while Step 132 Phase B backfill classifies owner records explicitly.
-  return ownerAccountType ?? TenantAccountType.AGENCY;
+function normalizeOwnerAccountType(ownerAccountType?: TenantAccountType | null): TenantAccountType | null {
+  if (ownerAccountType === TenantAccountType.BUSINESS || ownerAccountType === TenantAccountType.AGENCY) {
+    return ownerAccountType;
+  }
+  return null;
 }
 
 export function resolveCampaignTypeForPolicy(input: {
@@ -47,16 +54,20 @@ export function evaluateCampaignTenancyDecision(input: CampaignTenancyPolicyInpu
   const reasonCodes: string[] = [];
   const ownerAccountType = normalizeOwnerAccountType(input.ownerAccountType);
 
+  if (!ownerAccountType) {
+    reasonCodes.push(REASON_OWNER_ACCOUNT_TYPE_REQUIRED);
+  }
+
   if (ownerAccountType === TenantAccountType.BUSINESS && input.campaignType === CampaignType.AGENCY) {
-    reasonCodes.push("business_account_cannot_create_agency_campaign");
+    reasonCodes.push(REASON_BUSINESS_CANNOT_CREATE_AGENCY);
   }
 
   if (input.campaignType === CampaignType.BUSINESS && input.clientId) {
-    reasonCodes.push("business_campaign_must_not_bind_client");
+    reasonCodes.push(REASON_BUSINESS_MUST_NOT_BIND_CLIENT);
   }
 
   if (input.campaignType === CampaignType.AGENCY && !input.clientId) {
-    reasonCodes.push("agency_campaign_requires_client_context");
+    reasonCodes.push(REASON_AGENCY_REQUIRES_CLIENT);
   }
 
   return {
@@ -70,8 +81,11 @@ export function assertAllowedCampaignOwnership(input: {
   campaignType: CampaignType;
 }): void {
   const ownerAccountType = normalizeOwnerAccountType(input.ownerAccountType);
+  if (!ownerAccountType) {
+    throw new BadRequestException(REASON_OWNER_ACCOUNT_TYPE_REQUIRED);
+  }
   if (ownerAccountType === TenantAccountType.BUSINESS && input.campaignType === CampaignType.AGENCY) {
-    throw new BadRequestException("business_account_cannot_create_agency_campaign");
+    throw new BadRequestException(REASON_BUSINESS_CANNOT_CREATE_AGENCY);
   }
 }
 
@@ -80,11 +94,11 @@ export function assertCampaignClientBindingRules(input: {
   clientId?: string | null;
 }): void {
   if (input.campaignType === CampaignType.BUSINESS && input.clientId) {
-    throw new BadRequestException("business_campaign_must_not_bind_client");
+    throw new BadRequestException(REASON_BUSINESS_MUST_NOT_BIND_CLIENT);
   }
 
   if (input.campaignType === CampaignType.AGENCY && !input.clientId) {
-    throw new BadRequestException("agency_campaign_requires_client_context");
+    throw new BadRequestException(REASON_AGENCY_REQUIRES_CLIENT);
   }
 }
 
@@ -95,6 +109,9 @@ export function isClientLayerEnabledForCampaignContext(input: ClientLayerAvailab
 export function evaluateClientLayerAvailability(input: ClientLayerAvailabilityInput): ClientLayerAvailabilityDecision {
   const reasonCodes: string[] = [];
   const ownerAccountType = normalizeOwnerAccountType(input.ownerAccountType);
+  if (!ownerAccountType) {
+    reasonCodes.push(REASON_OWNER_ACCOUNT_TYPE_REQUIRED);
+  }
   const normalizedCampaignType =
     input.campaignType ?? (input.clientId ? CampaignType.AGENCY : undefined);
 
@@ -114,7 +131,7 @@ export function evaluateClientLayerAvailability(input: ClientLayerAvailabilityIn
     }
 
     if (normalizedCampaignType === CampaignType.AGENCY && !input.clientId) {
-      reasonCodes.push("agency_campaign_requires_client_context");
+      reasonCodes.push(REASON_AGENCY_REQUIRES_CLIENT);
     }
 
     if (input.principalType === "client" && !input.clientId) {

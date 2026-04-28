@@ -337,6 +337,10 @@ function evaluateCandidateFirstAgencyEligibility(input: CampaignLaunchPolicyReso
 }
 
 function resolveContractId(input: CampaignLaunchPolicyResolverInput): CampaignLaunchPolicyContractId {
+  if (!input.accountType) {
+    return "MINIMAL_BUSINESS_LAUNCH";
+  }
+
   const candidateFirstEligibility = evaluateCandidateFirstEligibility(input);
   const candidateFirstAgencyEligibility = evaluateCandidateFirstAgencyEligibility(input);
 
@@ -358,10 +362,7 @@ function resolveContractId(input: CampaignLaunchPolicyResolverInput): CampaignLa
     return input.contractOverride;
   }
 
-  const agencyLike =
-    input.campaignType === "AGENCY" ||
-    input.accountType === "AGENCY" ||
-    (typeof input.clientId === "string" && input.clientId.trim().length > 0);
+  const agencyLike = input.campaignType === "AGENCY" || input.accountType === "AGENCY";
 
   if (agencyLike) {
     if (candidateFirstAgencyEligibility.eligible) {
