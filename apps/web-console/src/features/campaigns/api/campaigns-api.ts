@@ -86,12 +86,23 @@ export type CampaignLaunchChecksRecord = CampaignCheckRecord & {
   passed: boolean;
   requiredPassed?: boolean;
   leadReadinessMode?: "CANONICAL_ONLY" | "CANDIDATE_ONLY" | "CANONICAL_OR_CANDIDATE";
+  leadReadinessPriority?: "canonical_only" | "candidate_only" | "candidate_first";
+  canonicalCheckTreatmentWhenCandidateSelected?: "primary_required_evidence" | "secondary_diagnostics_only";
   // legacy verifier marker: rolloutFlagState?: "disabled" | "enabled_global" | "enabled_allowlist" | "blocked_non_business" | "blocked_allowlist";
   leadReadinessAggregation?: {
     mode?: "CANONICAL_ONLY" | "CANDIDATE_ONLY" | "CANONICAL_OR_CANDIDATE";
     selectedLane?: "canonical" | "candidate" | "none";
     canonicalLanePassed?: boolean;
     candidateLanePassed?: boolean;
+  };
+  leadReadinessDiagnostics?: {
+    selectedLane?: "canonical" | "candidate" | "none";
+    canonicalFailuresRetainedForAuditability?: boolean;
+    canonicalFailuresWhenCandidateSelected?: Array<{
+      key: string;
+      details?: string;
+      reasonCodes?: string[];
+    }>;
   };
   candidateFirstEligible?: boolean;
   rolloutFlagState?:

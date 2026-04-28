@@ -78,6 +78,10 @@ type LeadReadinessAggregationResult = {
   aggregationMode: LeadReadinessLaneMode;
 };
 
+type LeadReadinessPriority = "canonical_only" | "candidate_only" | "candidate_first";
+
+type CanonicalCheckTreatmentWhenCandidateSelected = "primary_required_evidence" | "secondary_diagnostics_only";
+
 @Injectable()
 export class CampaignsService {
   private readonly env = loadAppEnv() as CandidateFirstPhase1EnvShape;
@@ -778,6 +782,30 @@ export class CampaignsService {
       candidateChecks: candidateLeadChecks
     });
 
+    const leadReadinessPriority: LeadReadinessPriority =
+      policyResolution.leadReadinessMode === "CANONICAL_OR_CANDIDATE"
+        ? "candidate_first"
+        : policyResolution.leadReadinessMode === "CANDIDATE_ONLY"
+          ? "candidate_only"
+          : "canonical_only";
+
+    const canonicalCheckTreatmentWhenCandidateSelected: CanonicalCheckTreatmentWhenCandidateSelected =
+      leadReadinessAggregation.selectedLane === "candidate" &&
+      leadReadinessAggregation.aggregationMode === "CANONICAL_OR_CANDIDATE"
+        ? "secondary_diagnostics_only"
+        : "primary_required_evidence";
+
+    const canonicalFailuresWhenCandidateSelected =
+      canonicalCheckTreatmentWhenCandidateSelected === "secondary_diagnostics_only"
+        ? canonicalLeadChecks
+            .filter((check) => !check.passed)
+            .map((check) => ({
+              key: check.key,
+              details: check.details,
+              reasonCodes: check.reasonCodes ?? []
+            }))
+        : [];
+
     const downstreamExecutionContinuityReady =
       leadReadinessAggregation.selectedLane === "canonical"
         ? selectedContacts.length > 0
@@ -944,6 +972,14 @@ export class CampaignsService {
         selectedLane: leadReadinessAggregation.selectedLane,
         canonicalLanePassed: leadReadinessAggregation.canonicalLanePassed,
         candidateLanePassed: leadReadinessAggregation.candidateLanePassed
+      },
+      leadReadinessPriority,
+      canonicalCheckTreatmentWhenCandidateSelected,
+      leadReadinessDiagnostics: {
+        selectedLane: leadReadinessAggregation.selectedLane,
+        canonicalFailuresRetainedForAuditability:
+          canonicalCheckTreatmentWhenCandidateSelected === "secondary_diagnostics_only",
+        canonicalFailuresWhenCandidateSelected
       },
       candidateFirstEligible: policyResolution.candidateFirstEligible,
       rolloutFlagState: policyResolution.rolloutFlagState,
