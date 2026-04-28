@@ -95,6 +95,7 @@ Run deterministic launch checks before enabling sends, using required vs optiona
 - [ ] `CANONICAL_ONLY`: canonical lead-readiness lane is required and candidate lane does not satisfy launch authority.
 - [ ] `CANDIDATE_ONLY`: candidate lane is authoritative for lead readiness; invariant safety checks still remain required.
 - [ ] `CANONICAL_OR_CANDIDATE`: either lane may satisfy lead readiness, with explicit selected-lane evidence captured in launch checks.
+- [ ] Policy metadata is interpreted directly from launch response: `leadReadinessPriority` and `canonicalCheckTreatmentWhenCandidateSelected`.
 
 ### Invariant safety checks (required regardless of lane)
 - [ ] Suppression/duplicate protections pass and remain required even when candidate lane is selected.
@@ -105,6 +106,13 @@ Run deterministic launch checks before enabling sends, using required vs optiona
 - [ ] Candidate-first readiness does not create hidden "ready but unsendable" states.
 - [ ] `downstream_execution_continuity_ready` passes before approval/activation outcomes are treated as valid for live execution continuity.
 - [ ] Sequence enrollment attempts fail closed when launch checks required gate semantics are no longer satisfied.
+- [ ] Candidate-lane independence from canonical materialization is allowed for readiness evaluation, but dispatch authority still remains blocked without continuity proof.
+
+### Lead-card interpretation and diagnostics guardrails
+- [ ] When selected lane is candidate, lead-card primary Reason and Next action are candidate-lane-derived (not canonical-first wording).
+- [ ] Canonical lead failures may still appear as secondary diagnostics evidence for auditability and post-run review.
+- [ ] In OR mode with candidate selected and policy treatment `hide_from_required`, canonical lead checks are not interpreted as primary required blockers.
+- [ ] In dual-lane failure (`selectedLane=none`), operator guidance explicitly states that neither lane currently satisfies required lead readiness.
 
 ### BUSINESS rollout governance
 - [ ] Candidate-first BUSINESS contract remains opt-in via feature flag/allowlist controls.

@@ -38,11 +38,12 @@ function main() {
     "canonicalFailuresWhenCandidateSelected",
     "backend canonical diagnostic evidence list"
   );
-  ensureContains(
-    campaignsService,
-    "secondary_diagnostics_only",
-    "backend canonical treatment secondary diagnostics mode"
-  );
+  const backendText = read(campaignsService);
+  if (!backendText.includes("secondary_diagnostics_only") && !backendText.includes("hide_from_required")) {
+    throw new Error(
+      `Expected backend canonical treatment secondary diagnostics mode (legacy or policy-driven) in ${campaignsService}`
+    );
+  }
 
   ensureContains(campaignsApi, "leadReadinessPriority", "frontend lane priority contract");
   ensureContains(

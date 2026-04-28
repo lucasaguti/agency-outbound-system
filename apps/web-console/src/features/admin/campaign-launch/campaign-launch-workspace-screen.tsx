@@ -590,7 +590,7 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
       card.category === "lead_readiness" &&
       leadSelectedLane === "candidate" &&
       leadLaneMode === "CANONICAL_OR_CANDIDATE" &&
-      leadCanonicalTreatment === "secondary_diagnostics_only";
+      leadCanonicalTreatment === "hide_from_required";
 
     const leadChecksCandidateFirst =
       card.category === "lead_readiness" && leadSelectedLane === "candidate"

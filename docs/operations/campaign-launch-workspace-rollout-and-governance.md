@@ -307,6 +307,24 @@ Candidate-first readiness must not produce hidden “ready but unsendable” sta
 2. **Phase 2 exit (continuity stability):** candidate-lane launches show stable downstream execution and no material send-path regression.
 3. **Phase 3 exit (AGENCY governed rollout):** agency client-layer audit evidence passes governance signoff with immutable lifecycle traceability.
 
+### Lane-aware required lead-card interpretation (Steps 188-190 alignment)
+
+- Launch-check metadata must be interpreted directly from response contract fields:
+  - `leadReadinessPriority`
+  - `canonicalCheckTreatmentWhenCandidateSelected`
+  - `leadReadinessDiagnostics`
+- In candidate-first OR mode, when selected lane is candidate and treatment is `hide_from_required`, canonical lead failures remain auditable diagnostics but are not interpreted as primary required lead blockers.
+- Required lead-card **Reason** and **Next action** should be selected from candidate-lane failing evidence when candidate lane is selected.
+- Canonical failure detail remains available under secondary/expandable evidence for auditability and post-incident review.
+- When both lanes fail (`selectedLane=none`), operator guidance must explicitly communicate that neither lane satisfies required lead readiness.
+
+### Continuity authority clarification for lane-aware readiness
+
+- Candidate-lane readiness independence from canonical materialization is a readiness-evaluation rule, not an authority bypass.
+- `downstream_execution_continuity_ready` remains launch-critical required evidence.
+- Candidate lane passing without dispatch continuity proof remains blocked for approve/activate outcomes.
+- Launch authority remains anchored to required + promoted-required + continuity guardrails, not lane-selection alone.
+
 ### Rollout enforcement markers
 
 - API launch-check payload exposes a dual-output bridge contract with deprecation-window and adapter-exit-criteria markers.
