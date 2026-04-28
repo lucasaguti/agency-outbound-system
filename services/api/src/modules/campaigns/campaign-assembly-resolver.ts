@@ -46,6 +46,8 @@ export interface CampaignAssemblyResolverOutput {
     resolvedByPolicyContract: string;
     resolvedAt: string;
     defaultAnchorClientId: string | null;
+    defaultBusinessNamespace: string | null;
+    defaultBusinessNamespaceClientId: string | null;
     components: {
       clientProfileId: { value: string; source: ComponentResolutionSource; defaultSource?: string };
       playbookVersionId: { value: string; source: ComponentResolutionSource; defaultSource?: string };
@@ -109,15 +111,21 @@ function resolveAnchorClientId(input: CampaignAssemblyResolverInput): string | n
   if (isNonEmpty(contextClientId)) {
     return contextClientId;
   }
-  if (input.campaignType === CampaignType.BUSINESS) {
-    throw new BadRequestException("Business campaign default binding requires resolvable client context");
-  }
   return null;
 }
 
-async function resolveDefaultPlaybookVersionId(anchorClientId: string): Promise<ResolvedComponent> {
+async function resolveBusinessNamespaceClientId(input: CampaignAssemblyResolverInput): Promise<string | null> {
+  const preferred = input.context.scopedClientId ?? input.context.clientId;
+  if (isNonEmpty(preferred)) {
+    return preferred;
+  }
+
+  return null;
+}
+
+async function resolveDefaultPlaybookVersionId(anchorClientId: string | null): Promise<ResolvedComponent> {
   const anchorClient = await prisma.client.findUnique({
-    where: { id: anchorClientId },
+    where: { id: anchorClientId ?? "" },
     select: { id: true, industryPlaybookId: true }
   });
 
@@ -224,6 +232,37 @@ async function resolveDefaultOfferProfileId(anchorClientId: string): Promise<Res
   };
 }
 
+async function resolveDefaultOfferProfileIdForBusinessNamespace(
+  namespaceClientId: string | null
+): Promise<ResolvedComponent> {
+  if (namespaceClientId) {
+    return resolveDefaultOfferProfileId(namespaceClientId);
+  }
+
+  const approved = await prisma.offerProfile.findFirst({
+    where: { status: OfferStatus.APPROVED },
+    orderBy: [{ updatedAt: "desc" }],
+    select: { id: true }
+  });
+
+  const fallback =
+    approved ??
+    (await prisma.offerProfile.findFirst({
+      orderBy: [{ updatedAt: "desc" }],
+      select: { id: true }
+    }));
+
+  if (!fallback?.id) {
+    throw new BadRequestException("No default offer profile available for business campaign assembly");
+  }
+
+  return {
+    value: fallback.id,
+    source: "AUTO_DEFAULT",
+    defaultSource: approved ? "business_namespace_global_latest_approved_offer" : "business_namespace_global_latest_offer"
+  };
+}
+
 async function resolveDefaultClientProfileId(anchorClientId: string): Promise<ResolvedComponent> {
   const active = await prisma.clientProfile.findFirst({
     where: {
@@ -250,6 +289,37 @@ async function resolveDefaultClientProfileId(anchorClientId: string): Promise<Re
     value: fallback.id,
     source: "AUTO_DEFAULT",
     defaultSource: active ? "client_active_profile" : "client_latest_profile"
+  };
+}
+
+async function resolveDefaultClientProfileIdForBusinessNamespace(
+  namespaceClientId: string | null
+): Promise<ResolvedComponent> {
+  if (namespaceClientId) {
+    return resolveDefaultClientProfileId(namespaceClientId);
+  }
+
+  const active = await prisma.clientProfile.findFirst({
+    where: { activeFlag: true },
+    orderBy: [{ updatedAt: "desc" }],
+    select: { id: true }
+  });
+
+  const fallback =
+    active ??
+    (await prisma.clientProfile.findFirst({
+      orderBy: [{ updatedAt: "desc" }],
+      select: { id: true }
+    }));
+
+  if (!fallback?.id) {
+    throw new BadRequestException("No default client profile available for business campaign assembly");
+  }
+
+  return {
+    value: fallback.id,
+    source: "AUTO_DEFAULT",
+    defaultSource: active ? "business_namespace_global_active_profile" : "business_namespace_global_latest_profile"
   };
 }
 
@@ -300,6 +370,10 @@ export async function resolveCampaignAssembly(
 ): Promise<CampaignAssemblyResolverOutput> {
   const resolvedAt = new Date().toISOString();
   const defaultAnchorClientId = resolveAnchorClientId(input);
+  const defaultBusinessNamespaceClientId =
+    input.campaignType === CampaignType.BUSINESS ? await resolveBusinessNamespaceClientId(input) : null;
+  const defaultBusinessNamespace =
+    input.campaignType === CampaignType.BUSINESS ? `tenant:${input.context.tenantId}` : null;
 
   const currentPrimaryTemplateIds = readPrimaryTemplateIds(input.current?.templateSet);
   const explicitPrimaryTemplateIds = Array.isArray(input.explicit.primaryTemplateIds)
@@ -325,24 +399,24 @@ export async function resolveCampaignAssembly(
     clientProfile = { value: explicitClientProfileId, source: "EXPLICIT_OVERRIDE" };
   } else if (currentClientProfileId) {
     clientProfile = { value: currentClientProfileId, source: "PERSISTED" };
-  } else if (input.campaignType === CampaignType.BUSINESS && defaultAnchorClientId) {
-    clientProfile = await resolveDefaultClientProfileId(defaultAnchorClientId);
+  } else if (input.campaignType === CampaignType.BUSINESS) {
+    clientProfile = await resolveDefaultClientProfileIdForBusinessNamespace(defaultBusinessNamespaceClientId);
   }
 
   if (explicitPlaybookVersionId) {
     playbookVersion = { value: explicitPlaybookVersionId, source: "EXPLICIT_OVERRIDE" };
   } else if (currentPlaybookVersionId) {
     playbookVersion = { value: currentPlaybookVersionId, source: "PERSISTED" };
-  } else if (input.campaignType === CampaignType.BUSINESS && defaultAnchorClientId) {
-    playbookVersion = await resolveDefaultPlaybookVersionId(defaultAnchorClientId);
+  } else if (input.campaignType === CampaignType.BUSINESS) {
+    playbookVersion = await resolveDefaultPlaybookVersionId(defaultBusinessNamespaceClientId);
   }
 
   if (explicitOfferProfileId) {
     offerProfile = { value: explicitOfferProfileId, source: "EXPLICIT_OVERRIDE" };
   } else if (currentOfferProfileId) {
     offerProfile = { value: currentOfferProfileId, source: "PERSISTED" };
-  } else if (input.campaignType === CampaignType.BUSINESS && defaultAnchorClientId) {
-    offerProfile = await resolveDefaultOfferProfileId(defaultAnchorClientId);
+  } else if (input.campaignType === CampaignType.BUSINESS) {
+    offerProfile = await resolveDefaultOfferProfileIdForBusinessNamespace(defaultBusinessNamespaceClientId);
   }
 
   if (explicitSequencePresetId) {
@@ -393,6 +467,8 @@ export async function resolveCampaignAssembly(
     resolvedByPolicyContract: input.resolvedByPolicyContract,
     resolvedAt,
     defaultAnchorClientId,
+    defaultBusinessNamespace,
+    defaultBusinessNamespaceClientId,
     components: {
       clientProfileId: {
         value: clientProfile.value,
