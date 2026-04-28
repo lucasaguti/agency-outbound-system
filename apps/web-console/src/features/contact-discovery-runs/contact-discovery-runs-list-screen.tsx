@@ -5,7 +5,9 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { EmptyStatePanel } from "@/components/data-ops/empty-state-panel";
 import { StatusBadge } from "@/components/data-ops/status-badge";
 import { MutationStatus } from "@/components/workflow/mutation-status";
+import { createClientsApi } from "@/features/admin/clients/api/clients-api";
 import { asArray, asNumber, asObject, asString, isoOrDash } from "@/features/data-ops/shared/value-utils";
+import { createCampaignsApi } from "@/features/campaigns/api/campaigns-api";
 import { createContactDiscoveryRunsApi } from "@/features/contact-discovery-runs/api/contact-discovery-runs-api";
 import { useApi } from "@/providers/api-provider";
 
@@ -16,6 +18,8 @@ export function ContactDiscoveryRunsListScreen({
 }) {
   const api = useApi();
   const discoveryApi = useMemo(() => createContactDiscoveryRunsApi(api), [api]);
+  const clientsApi = useMemo(() => createClientsApi(api), [api]);
+  const campaignsApi = useMemo(() => createCampaignsApi(api), [api]);
 
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(true);
@@ -31,6 +35,10 @@ export function ContactDiscoveryRunsListScreen({
   const [newLimitPerAccount, setNewLimitPerAccount] = useState("3");
   const [newDryRun, setNewDryRun] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  const [clientOptions, setClientOptions] = useState<Record<string, unknown>[]>([]);
+  const [campaignOptions, setCampaignOptions] = useState<Record<string, unknown>[]>([]);
+  const [loadingOptions, setLoadingOptions] = useState(true);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -53,6 +61,41 @@ export function ContactDiscoveryRunsListScreen({
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadOptions() {
+      setLoadingOptions(true);
+      try {
+        const [clients, campaigns] = await Promise.all([clientsApi.list({ includeInactive: true }), campaignsApi.list()]);
+        if (!active) return;
+        setClientOptions(asArray(clients));
+        setCampaignOptions(asArray(campaigns));
+      } catch {
+        if (!active) return;
+        setClientOptions([]);
+        setCampaignOptions([]);
+      } finally {
+        if (active) setLoadingOptions(false);
+      }
+    }
+
+    void loadOptions();
+
+    return () => {
+      active = false;
+    };
+  }, [campaignsApi, clientsApi]);
+
+  const filteredCampaignOptions = useMemo(() => {
+    if (!newClientId) return campaignOptions;
+    return campaignOptions.filter((campaign) => {
+      const clientValue = asString(campaign.clientId, "");
+      if (!clientValue) return true;
+      return clientValue === newClientId;
+    });
+  }, [campaignOptions, newClientId]);
 
   async function onCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -88,14 +131,44 @@ export function ContactDiscoveryRunsListScreen({
         <h2 style={{ margin: 0 }}>Create run</h2>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "end" }}>
           <label>
-            Client ID
+            Client
             <br />
-            <input value={newClientId} onChange={(e) => setNewClientId(e.target.value)} required disabled={submitting} />
+            <select
+              value={newClientId}
+              onChange={(e) => {
+                setNewClientId(e.target.value);
+                setNewCampaignId("");
+              }}
+              required
+              disabled={submitting || loadingOptions}
+            >
+              <option value="">Select client…</option>
+              {clientOptions.map((client, index) => {
+                const id = asString(client.id, `client-${index}`);
+                const label = asString(client.displayName, asString(client.legalName, id));
+                return (
+                  <option key={id} value={id}>
+                    {label} ({id})
+                  </option>
+                );
+              })}
+            </select>
           </label>
           <label>
-            Campaign ID
+            Campaign
             <br />
-            <input value={newCampaignId} onChange={(e) => setNewCampaignId(e.target.value)} required disabled={submitting} />
+            <select value={newCampaignId} onChange={(e) => setNewCampaignId(e.target.value)} required disabled={submitting || loadingOptions}>
+              <option value="">Select campaign…</option>
+              {filteredCampaignOptions.map((campaign, index) => {
+                const id = asString(campaign.id, `campaign-${index}`);
+                const name = asString(campaign.campaignName, id);
+                return (
+                  <option key={id} value={id}>
+                    {name} ({id})
+                  </option>
+                );
+              })}
+            </select>
           </label>
           <label>
             Limit/account
