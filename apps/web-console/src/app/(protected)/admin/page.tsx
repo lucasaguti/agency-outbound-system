@@ -107,6 +107,8 @@ export default function AdminSurfacePage() {
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
             <Link href="/admin/clients">Clients</Link>
             <Link href="/admin/campaigns">Campaigns</Link>
+            <Link href="/admin/ingestion/account-runs">Ingestion account runs</Link>
+            <Link href="/admin/ingestion/contact-runs">Contact discovery runs</Link>
             <Link href="/admin/templates">Templates</Link>
             <Link href="/admin/sequence-presets">Sequence presets</Link>
             <Link href="/admin/system">System operations</Link>

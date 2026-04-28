@@ -41,6 +41,7 @@ export const NAV_ITEMS: NavItem[] = [
   { key: "admin-qualification", label: "Qualification / Lead Pool", href: "/admin/qualification", surface: "admin", group: "Campaigns", supportsRecent: true },
 
   { key: "admin-ingestion-account-runs", label: "Ingestion Runs", href: "/admin/ingestion/account-runs", surface: "admin", group: "Data & Research", supportsRecent: true },
+  { key: "admin-ingestion-contact-runs", label: "Contact Discovery Runs", href: "/admin/ingestion/contact-runs", surface: "admin", group: "Data & Research", supportsRecent: true },
   { key: "admin-ingestion-research-runs", label: "Research Runs", href: "/admin/ingestion/research/runs", surface: "admin", group: "Data & Research", supportsRecent: true },
   { key: "admin-ingestion-exceptions", label: "LLM Exceptions", href: "/admin/ingestion-exceptions", surface: "admin", group: "Data & Research", supportsRecent: true },
   { key: "admin-composition", label: "Composition Workbench", href: "/admin/composition", surface: "admin", group: "Data & Research", supportsRecent: true },
