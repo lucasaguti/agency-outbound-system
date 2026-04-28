@@ -256,7 +256,7 @@ export class ThreadsService {
     };
   }
 
-  private assertThreadAccess(threadClientId: string, context: TenantRequestContext) {
+  private assertThreadAccess(threadClientId: string | null, context: TenantRequestContext) {
     if (context.principalType === "client" && context.clientId && context.clientId !== threadClientId) {
       throw new ForbiddenException("Cross-tenant thread access is forbidden");
     }

@@ -65,18 +65,20 @@ export class MessagesService {
       ? await prisma.sendingIdentity.findFirst({
           where: {
             id: enrollmentSendingIdentityId,
-            clientId: thread.clientId
+            ...(thread.clientId ? { clientId: thread.clientId } : {})
           }
         })
       : null;
 
-    const campaignDefaultIdentity = await prisma.sendingIdentity.findFirst({
-      where: {
-        clientId: thread.clientId,
-        status: SendingIdentityStatus.ACTIVE
-      },
-      orderBy: { updatedAt: "desc" }
-    });
+    const campaignDefaultIdentity = thread.clientId
+      ? await prisma.sendingIdentity.findFirst({
+          where: {
+            clientId: thread.clientId,
+            status: SendingIdentityStatus.ACTIVE
+          },
+          orderBy: { updatedAt: "desc" }
+        })
+      : null;
 
     const eligibleManualIdentity = (identity: {
       status?: string | null;

@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import {
   EventSource,
   HandoffQualificationStatus,
@@ -67,6 +67,10 @@ export class HandoffsService {
     });
     if (!thread) {
       throw new NotFoundException("Thread not found");
+    }
+
+    if (!thread.clientId) {
+      throw new BadRequestException("handoff_requires_client_scoped_thread");
     }
 
     const handoff = await prisma.handoff.create({
@@ -211,7 +215,7 @@ export class HandoffsService {
     return "handoffs.handoff_updated";
   }
 
-  private assertThreadAccess(threadClientId: string, context: TenantRequestContext) {
+  private assertThreadAccess(threadClientId: string | null, context: TenantRequestContext) {
     if (context.principalType === "client" && context.clientId && context.clientId !== threadClientId) {
       throw new ForbiddenException("Cross-tenant thread access is forbidden");
     }
