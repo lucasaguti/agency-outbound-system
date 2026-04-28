@@ -35,6 +35,8 @@ import {
 } from "./campaign-tenancy-policy";
 import {
   applyCampaignLaunchPolicyToChecks,
+  type CanonicalCheckTreatmentWhenCandidateSelected,
+  type LeadReadinessPriority,
   resolveCampaignLaunchPolicyContract
 } from "./campaign-launch-policy";
 import { resolveCampaignAssembly } from "./campaign-assembly-resolver";
@@ -77,10 +79,6 @@ type LeadReadinessAggregationResult = {
   candidateLanePassed: boolean;
   aggregationMode: LeadReadinessLaneMode;
 };
-
-type LeadReadinessPriority = "canonical_only" | "candidate_only" | "candidate_first";
-
-type CanonicalCheckTreatmentWhenCandidateSelected = "primary_required_evidence" | "secondary_diagnostics_only";
 
 @Injectable()
 export class CampaignsService {
@@ -782,21 +780,13 @@ export class CampaignsService {
       candidateChecks: candidateLeadChecks
     });
 
-    const leadReadinessPriority: LeadReadinessPriority =
-      policyResolution.leadReadinessMode === "CANONICAL_OR_CANDIDATE"
-        ? "candidate_first"
-        : policyResolution.leadReadinessMode === "CANDIDATE_ONLY"
-          ? "candidate_only"
-          : "canonical_only";
+    const leadReadinessPriority: LeadReadinessPriority = policyResolution.leadReadinessPriority;
 
     const canonicalCheckTreatmentWhenCandidateSelected: CanonicalCheckTreatmentWhenCandidateSelected =
-      leadReadinessAggregation.selectedLane === "candidate" &&
-      leadReadinessAggregation.aggregationMode === "CANONICAL_OR_CANDIDATE"
-        ? "secondary_diagnostics_only"
-        : "primary_required_evidence";
+      policyResolution.canonicalCheckTreatmentWhenCandidateSelected;
 
     const canonicalFailuresWhenCandidateSelected =
-      canonicalCheckTreatmentWhenCandidateSelected === "secondary_diagnostics_only"
+      canonicalCheckTreatmentWhenCandidateSelected === "hide_from_required"
         ? canonicalLeadChecks
             .filter((check) => !check.passed)
             .map((check) => ({
@@ -920,8 +910,47 @@ export class CampaignsService {
     );
     const policyChecks = applyCampaignLaunchPolicyToChecks(taxonomyChecks, policyResolution);
     const taxonomy = buildLaunchCheckTaxonomyEnvelope(policyChecks);
-    const requiredGroups = taxonomy.groups.filter((group) => group.tier === "REQUIRED");
-    const optionalGroups = taxonomy.groups.filter((group) => group.tier === "OPTIONAL");
+    const hideCanonicalFromRequired =
+      leadReadinessAggregation.selectedLane === "candidate" &&
+      canonicalCheckTreatmentWhenCandidateSelected === "hide_from_required";
+
+    const requiredGroups = taxonomy.groups
+      .filter((group) => group.tier === "REQUIRED")
+      .map((group) => {
+        if (group.category !== "lead_readiness" || !hideCanonicalFromRequired) {
+          return group;
+        }
+        const checksWithoutCanonical = group.checks.filter((check) => check.lane !== "canonical");
+        return {
+          ...group,
+          checks: checksWithoutCanonical,
+          total: checksWithoutCanonical.length,
+          passed: checksWithoutCanonical.filter((check) => check.passed).length,
+          failed: checksWithoutCanonical.filter((check) => !check.passed).length
+        };
+      });
+
+    const optionalGroups = taxonomy.groups
+      .filter((group) => group.tier === "OPTIONAL")
+      .map((group) => {
+        if (group.category !== "lead_readiness" || !hideCanonicalFromRequired) {
+          return group;
+        }
+        const canonicalLeadChecks = policyChecks.filter(
+          (check) => check.category === "lead_readiness" && check.lane === "canonical"
+        );
+        if (canonicalLeadChecks.length === 0) {
+          return group;
+        }
+        const mergedChecks = [...group.checks, ...canonicalLeadChecks.map((check) => ({ ...check, tier: "OPTIONAL" as const }))];
+        return {
+          ...group,
+          checks: mergedChecks,
+          total: mergedChecks.length,
+          passed: mergedChecks.filter((check) => check.passed).length,
+          failed: mergedChecks.filter((check) => !check.passed).length
+        };
+      });
 
     const optionalSummary = {
       totalGroups: optionalGroups.length,
@@ -932,7 +961,7 @@ export class CampaignsService {
       failedChecks: optionalGroups.reduce((acc, group) => acc + group.failed, 0)
     };
 
-    const requiredPassed = taxonomy.requiredPassed;
+    const requiredPassed = requiredGroups.every((group) => group.failed === 0);
 
     return {
       campaignId,
@@ -978,7 +1007,7 @@ export class CampaignsService {
       leadReadinessDiagnostics: {
         selectedLane: leadReadinessAggregation.selectedLane,
         canonicalFailuresRetainedForAuditability:
-          canonicalCheckTreatmentWhenCandidateSelected === "secondary_diagnostics_only",
+          canonicalCheckTreatmentWhenCandidateSelected === "hide_from_required",
         canonicalFailuresWhenCandidateSelected
       },
       candidateFirstEligible: policyResolution.candidateFirstEligible,

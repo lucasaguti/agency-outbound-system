@@ -10,6 +10,10 @@ export type CampaignLaunchPolicyContractId =
 
 export type LeadReadinessMode = "CANONICAL_ONLY" | "CANDIDATE_ONLY" | "CANONICAL_OR_CANDIDATE";
 
+export type LeadReadinessPriority = "candidate_first" | "canonical_first";
+
+export type CanonicalCheckTreatmentWhenCandidateSelected = "optionalize" | "hide_from_required";
+
 export interface CampaignLaunchPolicyContract {
   id: CampaignLaunchPolicyContractId;
   requiredCategories: LaunchCheckCategory[];
@@ -23,6 +27,8 @@ export interface CampaignLaunchPolicyContract {
     governanceVisibility: "business_simplified" | "business_guided" | "agency_explicit";
     defaultOptionalGovernanceCheckKeys: string[];
     leadReadinessMode: LeadReadinessMode;
+    leadReadinessPriority: LeadReadinessPriority;
+    canonicalCheckTreatmentWhenCandidateSelected: CanonicalCheckTreatmentWhenCandidateSelected;
     rolloutEligibility?: "default" | "business_opt_in_only";
     visibilityNotes?: string;
     observabilityTags?: string[];
@@ -51,6 +57,8 @@ export interface CampaignLaunchPolicyResolution {
   requiredCategories: LaunchCheckCategory[];
   optionalCategories: LaunchCheckCategory[];
   leadReadinessMode: LeadReadinessMode;
+  leadReadinessPriority: LeadReadinessPriority;
+  canonicalCheckTreatmentWhenCandidateSelected: CanonicalCheckTreatmentWhenCandidateSelected;
   candidateFirstEligible: boolean;
   rolloutFlagState:
     | "disabled"
@@ -95,6 +103,8 @@ export const CAMPAIGN_LAUNCH_POLICY_CONTRACTS: Record<CampaignLaunchPolicyContra
       evidenceVerbosity: "standard",
       governanceVisibility: "business_simplified",
       leadReadinessMode: "CANONICAL_ONLY",
+      leadReadinessPriority: "canonical_first",
+      canonicalCheckTreatmentWhenCandidateSelected: "optionalize",
       defaultOptionalGovernanceCheckKeys: [
         "approved_playbook_version",
         "approved_sequence_preset",
@@ -117,6 +127,8 @@ export const CAMPAIGN_LAUNCH_POLICY_CONTRACTS: Record<CampaignLaunchPolicyContra
       evidenceVerbosity: "enhanced",
       governanceVisibility: "business_guided",
       leadReadinessMode: "CANONICAL_ONLY",
+      leadReadinessPriority: "canonical_first",
+      canonicalCheckTreatmentWhenCandidateSelected: "optionalize",
       defaultOptionalGovernanceCheckKeys: [
         "approved_playbook_version",
         "approved_sequence_preset",
@@ -139,6 +151,8 @@ export const CAMPAIGN_LAUNCH_POLICY_CONTRACTS: Record<CampaignLaunchPolicyContra
       evidenceVerbosity: "enhanced",
       governanceVisibility: "business_guided",
       leadReadinessMode: "CANONICAL_OR_CANDIDATE",
+      leadReadinessPriority: "candidate_first",
+      canonicalCheckTreatmentWhenCandidateSelected: "hide_from_required",
       rolloutEligibility: "business_opt_in_only",
       visibilityNotes: "Candidate-first lane-aware readiness contract for opt-in BUSINESS rollouts only.",
       observabilityTags: ["candidate_first_business", "lane_mode_foundation", "opt_in_rollout"],
@@ -176,6 +190,8 @@ export const CAMPAIGN_LAUNCH_POLICY_CONTRACTS: Record<CampaignLaunchPolicyContra
       evidenceVerbosity: "enhanced",
       governanceVisibility: "agency_explicit",
       leadReadinessMode: "CANONICAL_OR_CANDIDATE",
+      leadReadinessPriority: "candidate_first",
+      canonicalCheckTreatmentWhenCandidateSelected: "hide_from_required",
       rolloutEligibility: "default",
       visibilityNotes:
         "Agency candidate-first contract with explicit client-layer governance and stronger lifecycle auditability requirements.",
@@ -219,6 +235,8 @@ export const CAMPAIGN_LAUNCH_POLICY_CONTRACTS: Record<CampaignLaunchPolicyContra
       evidenceVerbosity: "enhanced",
       governanceVisibility: "agency_explicit",
       leadReadinessMode: "CANONICAL_ONLY",
+      leadReadinessPriority: "canonical_first",
+      canonicalCheckTreatmentWhenCandidateSelected: "optionalize",
       defaultOptionalGovernanceCheckKeys: [
         "approved_playbook_version",
         "approved_sequence_preset",
@@ -384,6 +402,8 @@ export function resolveCampaignLaunchPolicyContract(
       ...(contract.metadata.observabilityTags ?? []),
       `policy_contract:${contract.id}`,
       `lead_readiness_mode:${contract.metadata.leadReadinessMode}`,
+      `lead_readiness_priority:${contract.metadata.leadReadinessPriority}`,
+      `canonical_treatment_when_candidate_selected:${contract.metadata.canonicalCheckTreatmentWhenCandidateSelected}`,
       `rollout_flag_state:${effectiveRolloutFlagState}`,
       `agency_candidate_first_eligible:${String(candidateFirstAgencyEligibility.eligible)}`,
       `business_candidate_first_eligible:${String(candidateFirstEligibility.eligible)}`
@@ -397,6 +417,8 @@ export function resolveCampaignLaunchPolicyContract(
     requiredCategories: contract.requiredCategories,
     optionalCategories: contract.optionalCategories,
     leadReadinessMode: contract.metadata.leadReadinessMode,
+    leadReadinessPriority: contract.metadata.leadReadinessPriority,
+    canonicalCheckTreatmentWhenCandidateSelected: contract.metadata.canonicalCheckTreatmentWhenCandidateSelected,
     candidateFirstEligible: effectiveCandidateFirstEligibility,
     rolloutFlagState: effectiveRolloutFlagState,
     observabilityTags
