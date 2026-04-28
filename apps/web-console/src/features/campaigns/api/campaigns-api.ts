@@ -24,6 +24,9 @@ export type CampaignLaunchCheckEvaluation = {
   label?: string;
   tier?: LaunchCheckTier;
   category?: LaunchCheckCategory;
+  lane?: "canonical" | "candidate";
+  laneMode?: "CANONICAL_ONLY" | "CANDIDATE_ONLY" | "CANONICAL_OR_CANDIDATE";
+  laneSource?: string;
   passed: boolean;
   details?: string;
   message?: string;

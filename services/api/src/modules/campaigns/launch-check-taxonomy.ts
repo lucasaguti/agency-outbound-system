@@ -24,6 +24,9 @@ export interface LaunchCheckEvaluation {
   label: string;
   tier: LaunchCheckTier;
   category: LaunchCheckCategory;
+  lane?: "canonical" | "candidate";
+  laneMode?: "CANONICAL_ONLY" | "CANDIDATE_ONLY" | "CANONICAL_OR_CANDIDATE";
+  laneSource?: string;
   passed: boolean;
   message: string;
   details: string;
@@ -111,6 +114,36 @@ export const LAUNCH_CHECK_DEFINITIONS: Record<string, LaunchCheckDefinition> = {
     tier: "REQUIRED",
     category: "lead_readiness"
   },
+  candidate_provenance_complete: {
+    key: "candidate_provenance_complete",
+    label: "Candidate provenance complete",
+    tier: "REQUIRED",
+    category: "lead_readiness"
+  },
+  candidate_sendability_threshold_met: {
+    key: "candidate_sendability_threshold_met",
+    label: "Candidate sendability threshold met",
+    tier: "REQUIRED",
+    category: "lead_readiness"
+  },
+  candidate_quality_threshold_met: {
+    key: "candidate_quality_threshold_met",
+    label: "Candidate quality threshold met",
+    tier: "REQUIRED",
+    category: "lead_readiness"
+  },
+  candidate_suppression_duplicate_checks_passed: {
+    key: "candidate_suppression_duplicate_checks_passed",
+    label: "Candidate suppression and duplicate checks passed",
+    tier: "REQUIRED",
+    category: "lead_readiness"
+  },
+  candidate_handoff_readiness_complete: {
+    key: "candidate_handoff_readiness_complete",
+    label: "Candidate handoff readiness complete",
+    tier: "REQUIRED",
+    category: "lead_readiness"
+  },
   lead_materialization_complete: {
     key: "lead_materialization_complete",
     label: "Lead materialization complete",
@@ -192,6 +225,9 @@ export function toLaunchCheckEvaluation(input: {
   passed: boolean;
   details: string;
   reasonCodes?: string[];
+  lane?: "canonical" | "candidate";
+  laneMode?: "CANONICAL_ONLY" | "CANDIDATE_ONLY" | "CANONICAL_OR_CANDIDATE";
+  laneSource?: string;
 }): LaunchCheckEvaluation {
   const definition = resolveLaunchCheckDefinition(input.key);
   return {
@@ -199,6 +235,9 @@ export function toLaunchCheckEvaluation(input: {
     label: definition.label,
     tier: definition.tier,
     category: definition.category,
+    ...(input.lane ? { lane: input.lane } : {}),
+    ...(input.laneMode ? { laneMode: input.laneMode } : {}),
+    ...(input.laneSource ? { laneSource: input.laneSource } : {}),
     passed: input.passed,
     message: input.details,
     details: input.details,

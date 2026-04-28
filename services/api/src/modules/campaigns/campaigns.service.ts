@@ -40,6 +40,7 @@ import {
 import { resolveCampaignAssembly } from "./campaign-assembly-resolver";
 import {
   LAUNCH_CHECK_DUAL_OUTPUT_BRIDGE_CONTRACT,
+  type LaunchCheckEvaluation,
   buildLaunchCheckTaxonomyEnvelope,
   resolveLaunchCheckDefinition,
   toLaunchCheckEvaluation
@@ -52,6 +53,18 @@ type CandidateFirstPhase1EnvShape = ReturnType<typeof loadAppEnv> & {
   CANDIDATE_FIRST_BUSINESS_LAUNCH_ENABLED: boolean;
   CANDIDATE_FIRST_BUSINESS_LAUNCH_TENANT_ALLOWLIST: string;
   CANDIDATE_FIRST_BUSINESS_LAUNCH_CLIENT_ALLOWLIST: string;
+};
+
+type LeadReadinessLaneMode = "CANONICAL_ONLY" | "CANDIDATE_ONLY" | "CANONICAL_OR_CANDIDATE";
+
+type DraftLaunchCheck = {
+  key: string;
+  passed: boolean;
+  details: string;
+  reasonCodes?: string[];
+  lane?: "canonical" | "candidate";
+  laneMode?: LeadReadinessLaneMode;
+  laneSource?: string;
 };
 
 @Injectable()
@@ -637,106 +650,116 @@ export class CampaignsService {
     const materializationComplete =
       !materializationNeeded || latestLiveMaterializationRun?.status === "COMPLETED_CANONICAL";
 
-    const checks = [
-      {
-        key: "contacts_available_via_allowed_source",
-        passed: selectedContacts.length > 0,
-        details:
-          selectedContacts.length > 0
-            ? materializedContactIds.length > 0
-              ? `Contacts available via live materialization evidence (${selectedContacts.length})`
-              : `Contacts available via canonical import substrate (${selectedContacts.length})`
-            : "No contacts available via canonical import or approved live materialization",
-        reasonCodes:
-          selectedContacts.length > 0
-            ? []
-            : this.normalizeReasonCodes([
-                ...(materializationReasonCodes.length > 0
-                  ? materializationReasonCodes
-                  : ["contacts_unavailable_via_allowed_source"]),
-                ...(campaign.status !== CampaignStatus.AWAITING_LAUNCH_CHECKS && materializationNeeded
-                  ? ["materialization_evidence_missing_for_non_awaiting_status"]
-                  : [])
-              ])
-      },
-      {
-        key: "lead_provenance_complete",
-        passed: selectedContacts.length > 0 && provenanceMissingCount === 0,
-        details:
-          selectedContacts.length === 0
-            ? "Cannot evaluate provenance completeness without selected contacts"
-            : provenanceMissingCount === 0
-              ? "Selected contacts have provenance-complete canonical records"
-              : `${provenanceMissingCount} selected contacts are missing canonical provenance`,
-        reasonCodes:
-          selectedContacts.length > 0 && provenanceMissingCount === 0
-            ? []
-            : ["lead_provenance_incomplete"]
-      },
-      {
-        key: "lead_sendability_threshold_met",
-        passed: selectedContacts.length > 0 && sendabilityRatio >= materializationPolicySnapshot.minSendabilityScore,
-        details:
-          selectedContacts.length === 0
-            ? "Cannot evaluate sendability threshold without selected contacts"
-            : `sendabilityRatio=${sendabilityRatio.toFixed(2)} (required>=${materializationPolicySnapshot.minSendabilityScore.toFixed(2)})`,
-        reasonCodes:
-          selectedContacts.length > 0 && sendabilityRatio >= materializationPolicySnapshot.minSendabilityScore
-            ? []
-            : ["minimum_sendability_score_not_met"]
-      },
-      {
-        key: "lead_quality_threshold_met",
-        passed:
-          selectedContacts.length > 0 &&
-          confidenceThresholdMissCount === 0 &&
-          confidenceAverage >= materializationPolicySnapshot.minConfidenceScore,
-        details:
-          selectedContacts.length === 0
-            ? "Cannot evaluate confidence threshold without selected contacts"
-            : `confidenceAverage=${confidenceAverage.toFixed(2)} (required>=${materializationPolicySnapshot.minConfidenceScore.toFixed(2)}); belowThresholdCount=${confidenceThresholdMissCount}`,
-        reasonCodes:
-          selectedContacts.length > 0 &&
-          confidenceThresholdMissCount === 0 &&
-          confidenceAverage >= materializationPolicySnapshot.minConfidenceScore
-            ? []
-            : ["minimum_confidence_score_not_met"]
-      },
-      {
-        key: "lead_suppression_duplicate_checks_passed",
-        passed: selectedContacts.length > 0 && suppressionMatches.length === 0 && duplicateEmailCount === 0,
-        details:
-          selectedContacts.length === 0
-            ? "Cannot evaluate suppression and duplicate checks without selected contacts"
-            : `suppressionMatches=${suppressionMatches.length}; duplicateEmails=${duplicateEmailCount}`,
-        reasonCodes:
-          selectedContacts.length > 0 && suppressionMatches.length === 0 && duplicateEmailCount === 0
-            ? []
-            : this.normalizeReasonCodes([
-                ...(suppressionMatches.length > 0 ? ["suppression_checks_failed"] : []),
-                ...(duplicateEmailCount > 0 ? ["duplicate_checks_failed"] : [])
-              ])
-      },
-      {
-        key: "lead_materialization_complete",
-        passed: materializationComplete,
-        details:
-          materializationComplete
-            ? materializationNeeded
-              ? `Lead readiness materialization complete with status ${String(latestLiveMaterializationRun?.status ?? "unknown")}`
-              : "Lead readiness materialization complete (not required because canonical contacts already exist)"
-            : "Lead readiness blocked: materialization required but incomplete or blocked",
-        reasonCodes: materializationComplete
-          ? []
-          : this.normalizeReasonCodes([
-              ...(materializationReasonCodes.length > 0
-                ? materializationReasonCodes
-                : ["lead_materialization_incomplete"]),
-              ...(campaign.status !== CampaignStatus.AWAITING_LAUNCH_CHECKS && materializationNeeded
-                ? ["materialization_not_invoked_outside_awaiting_launch_checks"]
-                : [])
-            ])
-      },
+    const policyResolution = resolveCampaignLaunchPolicyContract({
+      accountType: campaign.client?.tenantAccountType ?? null,
+      campaignType: campaign.campaignType,
+      clientId: campaign.clientId,
+      tenantId: null,
+      compositionPolicy: campaign.compositionPolicy,
+      candidateFirstBusinessLaunchEnabled: this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_ENABLED,
+      candidateFirstBusinessTenantAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_TENANT_ALLOWLIST),
+      candidateFirstBusinessClientAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_CLIENT_ALLOWLIST)
+    });
+
+    const rawMaterializationItems: Array<{
+      contactId?: string | null;
+      sourcePath?: string | null;
+      confidence?: number | null;
+      sendabilityStatus?: ContactSendableStatus | null;
+      provenanceJson?: unknown;
+    }> = Array.isArray(latestLiveMaterializationRun?.items) ? latestLiveMaterializationRun.items : [];
+
+    const candidateLaneItems = rawMaterializationItems.filter((item) =>
+      String(item.sourcePath ?? "").toLowerCase().includes("candidate")
+    );
+    const candidateContactIdsRaw = candidateLaneItems
+      .map((item) => (typeof item.contactId === "string" ? item.contactId : ""))
+      .filter(Boolean);
+    const candidateContactIds = Array.from(new Set(candidateContactIdsRaw));
+    const candidateDuplicateContactCount = candidateContactIdsRaw.length - candidateContactIds.length;
+
+    const candidateSuppressionMatches = candidateContactIds.length > 0
+      ? await prisma.suppressionRecord.findMany({
+          where: {
+            activeFlag: true,
+            contactId: { in: candidateContactIds },
+            AND: [
+              {
+                OR: [
+                  { scope: SuppressionScope.GLOBAL },
+                  { scope: SuppressionScope.CLIENT, clientId: campaign.clientId },
+                  { scope: SuppressionScope.CAMPAIGN, campaignId }
+                ]
+              }
+            ]
+          },
+          select: {
+            id: true
+          }
+        })
+      : [];
+
+    const candidateSendableCount = candidateLaneItems.filter(
+      (item) => item.sendabilityStatus === ContactSendableStatus.SENDABLE
+    ).length;
+    const candidateSendabilityRatio = candidateLaneItems.length > 0 ? candidateSendableCount / candidateLaneItems.length : 0;
+    const candidateConfidenceValues = candidateLaneItems
+      .map((item) => (typeof item.confidence === "number" ? item.confidence : null))
+      .filter((value): value is number => typeof value === "number");
+    const candidateConfidenceAverage =
+      candidateConfidenceValues.length > 0
+        ? candidateConfidenceValues.reduce((acc, value) => acc + value, 0) / candidateConfidenceValues.length
+        : 0;
+    const candidateConfidenceThresholdMissCount = candidateLaneItems.filter(
+      (item) => (typeof item.confidence === "number" ? item.confidence : 0) < materializationPolicySnapshot.minConfidenceScore
+    ).length;
+    const candidateProvenanceMissingCount = candidateLaneItems.filter(
+      (item) => typeof item.provenanceJson !== "object" || item.provenanceJson === null
+    ).length;
+
+    const canonicalLeadChecks = this.evaluateCanonicalLeadReadinessChecks({
+      selectedContactsCount: selectedContacts.length,
+      materializedContactIdsCount: materializedContactIds.length,
+      materializationReasonCodes,
+      materializationNeeded,
+      campaignStatus: campaign.status,
+      provenanceMissingCount,
+      sendabilityRatio,
+      minSendabilityScore: materializationPolicySnapshot.minSendabilityScore,
+      confidenceThresholdMissCount,
+      confidenceAverage,
+      minConfidenceScore: materializationPolicySnapshot.minConfidenceScore,
+      suppressionMatchesCount: suppressionMatches.length,
+      duplicateEmailCount,
+      materializationComplete,
+      materializationStatus: String(latestLiveMaterializationRun?.status ?? "unknown"),
+      laneMode: policyResolution.leadReadinessMode
+    });
+
+    const candidateLeadChecks = this.evaluateCandidateLeadReadinessChecks({
+      candidateItemsCount: candidateLaneItems.length,
+      candidateProvenanceMissingCount,
+      candidateSendabilityRatio,
+      minSendabilityScore: materializationPolicySnapshot.minSendabilityScore,
+      candidateConfidenceThresholdMissCount,
+      candidateConfidenceAverage,
+      minConfidenceScore: materializationPolicySnapshot.minConfidenceScore,
+      candidateSuppressionMatchesCount: candidateSuppressionMatches.length,
+      candidateDuplicateContactCount,
+      materializationComplete,
+      materializationStatus: String(latestLiveMaterializationRun?.status ?? "unknown"),
+      materializationReasonCodes,
+      laneMode: policyResolution.leadReadinessMode
+    });
+
+    const leadReadinessChecks = this.aggregateLeadReadinessChecksForLaneMode({
+      laneMode: policyResolution.leadReadinessMode,
+      canonicalChecks: canonicalLeadChecks,
+      candidateChecks: candidateLeadChecks
+    });
+
+    const checks: DraftLaunchCheck[] = [
+      ...leadReadinessChecks,
       {
         key: "approved_offer_readiness",
         passed: offer?.status === OfferStatus.APPROVED && !!approvedReadiness,
@@ -811,23 +834,15 @@ export class CampaignsService {
       }
     ];
 
-    const policyResolution = resolveCampaignLaunchPolicyContract({
-      accountType: campaign.client?.tenantAccountType ?? null,
-      campaignType: campaign.campaignType,
-      clientId: campaign.clientId,
-      tenantId: null,
-      compositionPolicy: campaign.compositionPolicy,
-      candidateFirstBusinessLaunchEnabled: this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_ENABLED,
-      candidateFirstBusinessTenantAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_TENANT_ALLOWLIST),
-      candidateFirstBusinessClientAllowlist: this.readCsv(this.env.CANDIDATE_FIRST_BUSINESS_LAUNCH_CLIENT_ALLOWLIST)
-    });
-
     const taxonomyChecks = checks.map((check) =>
       toLaunchCheckEvaluation({
         key: check.key,
         passed: check.passed,
         details: check.details,
-        reasonCodes: check.reasonCodes
+        reasonCodes: check.reasonCodes,
+        lane: check.lane,
+        laneMode: check.laneMode,
+        laneSource: check.laneSource
       })
     );
     const policyChecks = applyCampaignLaunchPolicyToChecks(taxonomyChecks, policyResolution);
@@ -882,6 +897,299 @@ export class CampaignsService {
       candidateFirstEligible: policyResolution.candidateFirstEligible,
       rolloutFlagState: policyResolution.rolloutFlagState,
       rolloutObservabilityTags: policyResolution.observabilityTags
+    };
+  }
+
+  private aggregateLeadReadinessChecksForLaneMode(input: {
+    laneMode: LeadReadinessLaneMode;
+    canonicalChecks: DraftLaunchCheck[];
+    candidateChecks: DraftLaunchCheck[];
+  }): DraftLaunchCheck[] {
+    // Future lane aggregator seam: lane-specific pass semantics can evolve here
+    // without changing canonical grouped taxonomy as the output source of truth.
+    if (input.laneMode === "CANONICAL_ONLY") {
+      return input.canonicalChecks;
+    }
+    if (input.laneMode === "CANDIDATE_ONLY") {
+      return input.candidateChecks;
+    }
+    return [...input.canonicalChecks, ...input.candidateChecks];
+  }
+
+  private evaluateCanonicalLeadReadinessChecks(input: {
+    selectedContactsCount: number;
+    materializedContactIdsCount: number;
+    materializationReasonCodes: string[];
+    materializationNeeded: boolean;
+    campaignStatus: CampaignStatus;
+    provenanceMissingCount: number;
+    sendabilityRatio: number;
+    minSendabilityScore: number;
+    confidenceThresholdMissCount: number;
+    confidenceAverage: number;
+    minConfidenceScore: number;
+    suppressionMatchesCount: number;
+    duplicateEmailCount: number;
+    materializationComplete: boolean;
+    materializationStatus: string;
+    laneMode: LeadReadinessLaneMode;
+  }): DraftLaunchCheck[] {
+    const suppressionDuplicateInvariant = this.evaluateSharedSuppressionDuplicateInvariant({
+      itemCount: input.selectedContactsCount,
+      suppressionMatchesCount: input.suppressionMatchesCount,
+      duplicateCount: input.duplicateEmailCount,
+      emptyEvidenceDetails: "Cannot evaluate suppression and duplicate checks without selected contacts",
+      duplicateReasonCode: "duplicate_checks_failed"
+    });
+
+    return [
+      {
+        key: "contacts_available_via_allowed_source",
+        passed: input.selectedContactsCount > 0,
+        details:
+          input.selectedContactsCount > 0
+            ? input.materializedContactIdsCount > 0
+              ? `Contacts available via live materialization evidence (${input.selectedContactsCount})`
+              : `Contacts available via canonical import substrate (${input.selectedContactsCount})`
+            : "No contacts available via canonical import or approved live materialization",
+        reasonCodes:
+          input.selectedContactsCount > 0
+            ? []
+            : this.normalizeReasonCodes([
+                ...(input.materializationReasonCodes.length > 0
+                  ? input.materializationReasonCodes
+                  : ["contacts_unavailable_via_allowed_source"]),
+                ...(input.campaignStatus !== CampaignStatus.AWAITING_LAUNCH_CHECKS && input.materializationNeeded
+                  ? ["materialization_evidence_missing_for_non_awaiting_status"]
+                  : [])
+              ]),
+        lane: "canonical",
+        laneMode: input.laneMode,
+        laneSource:
+          input.materializedContactIdsCount > 0 ? "live_materialization_selected_contacts" : "canonical_contacts"
+      },
+      {
+        key: "lead_provenance_complete",
+        passed: input.selectedContactsCount > 0 && input.provenanceMissingCount === 0,
+        details:
+          input.selectedContactsCount === 0
+            ? "Cannot evaluate provenance completeness without selected contacts"
+            : input.provenanceMissingCount === 0
+              ? "Selected contacts have provenance-complete canonical records"
+              : `${input.provenanceMissingCount} selected contacts are missing canonical provenance`,
+        reasonCodes:
+          input.selectedContactsCount > 0 && input.provenanceMissingCount === 0
+            ? []
+            : ["lead_provenance_incomplete"],
+        lane: "canonical",
+        laneMode: input.laneMode,
+        laneSource: "canonical_contacts"
+      },
+      {
+        key: "lead_sendability_threshold_met",
+        passed: input.selectedContactsCount > 0 && input.sendabilityRatio >= input.minSendabilityScore,
+        details:
+          input.selectedContactsCount === 0
+            ? "Cannot evaluate sendability threshold without selected contacts"
+            : `sendabilityRatio=${input.sendabilityRatio.toFixed(2)} (required>=${input.minSendabilityScore.toFixed(2)})`,
+        reasonCodes:
+          input.selectedContactsCount > 0 && input.sendabilityRatio >= input.minSendabilityScore
+            ? []
+            : ["minimum_sendability_score_not_met"],
+        lane: "canonical",
+        laneMode: input.laneMode,
+        laneSource: "canonical_contacts"
+      },
+      {
+        key: "lead_quality_threshold_met",
+        passed:
+          input.selectedContactsCount > 0 &&
+          input.confidenceThresholdMissCount === 0 &&
+          input.confidenceAverage >= input.minConfidenceScore,
+        details:
+          input.selectedContactsCount === 0
+            ? "Cannot evaluate confidence threshold without selected contacts"
+            : `confidenceAverage=${input.confidenceAverage.toFixed(2)} (required>=${input.minConfidenceScore.toFixed(2)}); belowThresholdCount=${input.confidenceThresholdMissCount}`,
+        reasonCodes:
+          input.selectedContactsCount > 0 &&
+          input.confidenceThresholdMissCount === 0 &&
+          input.confidenceAverage >= input.minConfidenceScore
+            ? []
+            : ["minimum_confidence_score_not_met"],
+        lane: "canonical",
+        laneMode: input.laneMode,
+        laneSource: "canonical_contacts"
+      },
+      {
+        key: "lead_suppression_duplicate_checks_passed",
+        passed: suppressionDuplicateInvariant.passed,
+        details: suppressionDuplicateInvariant.details,
+        reasonCodes: suppressionDuplicateInvariant.reasonCodes,
+        lane: "canonical",
+        laneMode: input.laneMode,
+        laneSource: "canonical_contacts"
+      },
+      {
+        key: "lead_materialization_complete",
+        passed: input.materializationComplete,
+        details:
+          input.materializationComplete
+            ? input.materializationNeeded
+              ? `Lead readiness materialization complete with status ${input.materializationStatus}`
+              : "Lead readiness materialization complete (not required because canonical contacts already exist)"
+            : "Lead readiness blocked: materialization required but incomplete or blocked",
+        reasonCodes: input.materializationComplete
+          ? []
+          : this.normalizeReasonCodes([
+              ...(input.materializationReasonCodes.length > 0
+                ? input.materializationReasonCodes
+                : ["lead_materialization_incomplete"]),
+              ...(input.campaignStatus !== CampaignStatus.AWAITING_LAUNCH_CHECKS && input.materializationNeeded
+                ? ["materialization_not_invoked_outside_awaiting_launch_checks"]
+                : [])
+            ]),
+        lane: "canonical",
+        laneMode: input.laneMode,
+        laneSource: "lead_materialization_status"
+      }
+    ];
+  }
+
+  private evaluateCandidateLeadReadinessChecks(input: {
+    candidateItemsCount: number;
+    candidateProvenanceMissingCount: number;
+    candidateSendabilityRatio: number;
+    minSendabilityScore: number;
+    candidateConfidenceThresholdMissCount: number;
+    candidateConfidenceAverage: number;
+    minConfidenceScore: number;
+    candidateSuppressionMatchesCount: number;
+    candidateDuplicateContactCount: number;
+    materializationComplete: boolean;
+    materializationStatus: string;
+    materializationReasonCodes: string[];
+    laneMode: LeadReadinessLaneMode;
+  }): DraftLaunchCheck[] {
+    const suppressionDuplicateInvariant = this.evaluateSharedSuppressionDuplicateInvariant({
+      itemCount: input.candidateItemsCount,
+      suppressionMatchesCount: input.candidateSuppressionMatchesCount,
+      duplicateCount: input.candidateDuplicateContactCount,
+      emptyEvidenceDetails: "Cannot evaluate candidate suppression and duplicate checks without candidate-lane evidence",
+      duplicateReasonCode: "candidate_duplicate_checks_failed"
+    });
+
+    const candidateHandoffPassed =
+      input.candidateItemsCount > 0 && input.materializationComplete && input.materializationReasonCodes.length === 0;
+
+    return [
+      {
+        key: "candidate_provenance_complete",
+        passed: input.candidateItemsCount > 0 && input.candidateProvenanceMissingCount === 0,
+        details:
+          input.candidateItemsCount === 0
+            ? "Cannot evaluate candidate provenance completeness without candidate-lane evidence"
+            : input.candidateProvenanceMissingCount === 0
+              ? "Candidate-lane records include provenance-complete evidence"
+              : `${input.candidateProvenanceMissingCount} candidate-lane records are missing provenance evidence`,
+        reasonCodes:
+          input.candidateItemsCount > 0 && input.candidateProvenanceMissingCount === 0
+            ? []
+            : ["candidate_provenance_incomplete"],
+        lane: "candidate",
+        laneMode: input.laneMode,
+        laneSource: "lead_materialization_candidate_source_path"
+      },
+      {
+        key: "candidate_sendability_threshold_met",
+        passed: input.candidateItemsCount > 0 && input.candidateSendabilityRatio >= input.minSendabilityScore,
+        details:
+          input.candidateItemsCount === 0
+            ? "Cannot evaluate candidate sendability threshold without candidate-lane evidence"
+            : `candidateSendabilityRatio=${input.candidateSendabilityRatio.toFixed(2)} (required>=${input.minSendabilityScore.toFixed(2)})`,
+        reasonCodes:
+          input.candidateItemsCount > 0 && input.candidateSendabilityRatio >= input.minSendabilityScore
+            ? []
+            : ["candidate_minimum_sendability_score_not_met"],
+        lane: "candidate",
+        laneMode: input.laneMode,
+        laneSource: "lead_materialization_candidate_source_path"
+      },
+      {
+        key: "candidate_quality_threshold_met",
+        passed:
+          input.candidateItemsCount > 0 &&
+          input.candidateConfidenceThresholdMissCount === 0 &&
+          input.candidateConfidenceAverage >= input.minConfidenceScore,
+        details:
+          input.candidateItemsCount === 0
+            ? "Cannot evaluate candidate quality threshold without candidate-lane evidence"
+            : `candidateConfidenceAverage=${input.candidateConfidenceAverage.toFixed(2)} (required>=${input.minConfidenceScore.toFixed(2)}); belowThresholdCount=${input.candidateConfidenceThresholdMissCount}`,
+        reasonCodes:
+          input.candidateItemsCount > 0 &&
+          input.candidateConfidenceThresholdMissCount === 0 &&
+          input.candidateConfidenceAverage >= input.minConfidenceScore
+            ? []
+            : ["candidate_minimum_confidence_score_not_met"],
+        lane: "candidate",
+        laneMode: input.laneMode,
+        laneSource: "lead_materialization_candidate_source_path"
+      },
+      {
+        key: "candidate_suppression_duplicate_checks_passed",
+        passed: suppressionDuplicateInvariant.passed,
+        details: suppressionDuplicateInvariant.details,
+        reasonCodes: suppressionDuplicateInvariant.reasonCodes,
+        lane: "candidate",
+        laneMode: input.laneMode,
+        laneSource: "lead_materialization_candidate_source_path"
+      },
+      {
+        key: "candidate_handoff_readiness_complete",
+        passed: candidateHandoffPassed,
+        details: candidateHandoffPassed
+          ? `Candidate handoff readiness complete via materialization status ${input.materializationStatus}`
+          : input.candidateItemsCount === 0
+            ? "Candidate handoff readiness incomplete: candidate-lane evidence not found"
+            : "Candidate handoff readiness incomplete: materialization evidence incomplete or blocked",
+        reasonCodes: candidateHandoffPassed
+          ? []
+          : this.normalizeReasonCodes([
+              ...(input.materializationReasonCodes.length > 0
+                ? input.materializationReasonCodes
+                : ["candidate_handoff_readiness_incomplete"])
+            ]),
+        lane: "candidate",
+        laneMode: input.laneMode,
+        laneSource: "candidate_handoff_materialization_evidence"
+      }
+    ];
+  }
+
+  private evaluateSharedSuppressionDuplicateInvariant(input: {
+    itemCount: number;
+    suppressionMatchesCount: number;
+    duplicateCount: number;
+    emptyEvidenceDetails: string;
+    duplicateReasonCode: string;
+  }): Pick<LaunchCheckEvaluation, "passed" | "details" | "reasonCodes"> {
+    if (input.itemCount === 0) {
+      return {
+        passed: false,
+        details: input.emptyEvidenceDetails,
+        reasonCodes: ["suppression_duplicate_evidence_missing"]
+      };
+    }
+
+    return {
+      passed: input.suppressionMatchesCount === 0 && input.duplicateCount === 0,
+      details: `suppressionMatches=${input.suppressionMatchesCount}; duplicates=${input.duplicateCount}`,
+      reasonCodes:
+        input.suppressionMatchesCount === 0 && input.duplicateCount === 0
+          ? []
+          : this.normalizeReasonCodes([
+              ...(input.suppressionMatchesCount > 0 ? ["suppression_checks_failed"] : []),
+              ...(input.duplicateCount > 0 ? [input.duplicateReasonCode] : [])
+            ])
     };
   }
 
