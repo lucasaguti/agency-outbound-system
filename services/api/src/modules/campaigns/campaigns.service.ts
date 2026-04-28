@@ -978,22 +978,23 @@ export class CampaignsService {
       };
     }
 
-    // CANONICAL_OR_CANDIDATE semantics:
-    // either lane may satisfy lead-readiness required checks.
-    if (canonicalLanePassed) {
+    // CANONICAL_OR_CANDIDATE semantics with candidate-first priority:
+    // if candidate lane passes, prefer candidate as effective required evidence
+    // and suppress canonical required-evidence dominance.
+    if (candidateLanePassed) {
       return {
-        checks: input.canonicalChecks,
-        selectedLane: "canonical",
+        checks: input.candidateChecks,
+        selectedLane: "candidate",
         canonicalLanePassed,
         candidateLanePassed,
         aggregationMode: input.laneMode
       };
     }
 
-    if (candidateLanePassed) {
+    if (canonicalLanePassed) {
       return {
-        checks: input.candidateChecks,
-        selectedLane: "candidate",
+        checks: input.canonicalChecks,
+        selectedLane: "canonical",
         canonicalLanePassed,
         candidateLanePassed,
         aggregationMode: input.laneMode
