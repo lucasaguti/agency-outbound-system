@@ -16,6 +16,19 @@ import { useSession } from "@/providers/session-provider";
 const PERSONALIZATION_MODES = ["MINIMAL", "LIGHT", "DEEP"] as const;
 const CAMPAIGN_TYPES = ["BUSINESS", "AGENCY"] as const;
 
+function isReadySendingIdentity(row: Record<string, unknown>): boolean {
+  const status = asString(row.status, "");
+  const warmupState = asString(row.warmupState, "");
+  const reputationStatus = asString(row.reputationStatus, "");
+  const spf = Boolean(row.spfStatus);
+  const dkim = Boolean(row.dkimStatus);
+  const dmarc = Boolean(row.dmarcStatus);
+  const statusReady = status === "AUTHENTICATED" || status === "WARMING" || status === "ACTIVE";
+  const warmupReady = warmupState === "WARMING" || warmupState === "WARMED";
+  const reputationReady = reputationStatus !== "CRITICAL";
+  return statusReady && warmupReady && spf && dkim && dmarc && reputationReady;
+}
+
 export function CampaignCreateScreen() {
   const searchParams = useSearchParams();
   const api = useApi();
@@ -63,19 +76,7 @@ export function CampaignCreateScreen() {
     ownershipAccountType === "BUSINESS" ? ["BUSINESS"] : [...CAMPAIGN_TYPES];
 
   const readySendingIdentities = useMemo(
-    () =>
-      asArray(sendingIdentities).filter((row) => {
-        const status = asString(row.status, "");
-        const warmupState = asString(row.warmupState, "");
-        const reputationStatus = asString(row.reputationStatus, "");
-        const spf = Boolean(row.spfStatus);
-        const dkim = Boolean(row.dkimStatus);
-        const dmarc = Boolean(row.dmarcStatus);
-        const statusReady = status === "AUTHENTICATED" || status === "WARMING" || status === "ACTIVE";
-        const warmupReady = warmupState === "WARMING" || warmupState === "WARMED";
-        const reputationReady = reputationStatus !== "CRITICAL";
-        return statusReady && warmupReady && spf && dkim && dmarc && reputationReady;
-      }),
+    () => asArray(sendingIdentities).filter((row) => isReadySendingIdentity(row)),
     [sendingIdentities]
   );
 
@@ -102,14 +103,16 @@ export function CampaignCreateScreen() {
       setPresets(presetRows);
       setSendingIdentities(sendingIdentityRows);
 
+      const readyIdentityRows = asArray(sendingIdentityRows).filter((row) => isReadySendingIdentity(row));
+
       const nextClientId = clientId || asString(clientRows[0]?.id, "");
       const nextPlaybookId = playbookId || asString(playbookRows[0]?.id, "");
-      setClientId(nextClientId);
-      setPlaybookId(nextPlaybookId);
+      setClientId((prev) => prev || nextClientId);
+      setPlaybookId((prev) => prev || nextPlaybookId);
       setPlaybookIdOverride((prev) => prev || nextPlaybookId);
-      setOfferProfileId(offerProfileId || asString(offerRows[0]?.id, ""));
-      setSequencePresetId(sequencePresetId || asString(presetRows[0]?.id, ""));
-      setSendingIdentityId((prev) => prev || asString(readySendingIdentities[0]?.id, ""));
+      setOfferProfileId((prev) => prev || asString(offerRows[0]?.id, ""));
+      setSequencePresetId((prev) => prev || asString(presetRows[0]?.id, ""));
+      setSendingIdentityId((prev) => prev || asString(readyIdentityRows[0]?.id, ""));
 
       if (nextClientId) {
         const profileRows = await referenceApi.listClientProfiles(nextClientId);
@@ -124,14 +127,9 @@ export function CampaignCreateScreen() {
     }
   }, [
     catalogApi,
-    clientId,
-    offerProfileId,
     offersApi,
-    playbookId,
-    readySendingIdentities,
     referenceApi,
-    sendingIdentitiesApi,
-    sequencePresetId
+    sendingIdentitiesApi
   ]);
 
   useEffect(() => {
