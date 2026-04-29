@@ -22,7 +22,7 @@ export class CompositionContextResolverService {
             clientProfile: true,
             sequencePreset: true,
             offerProfile: true,
-            playbookVersion: true
+            playbook: true
           }
         },
         contact: true

@@ -26,7 +26,7 @@ export class CreateCampaignDto {
 
   @IsOptional()
   @IsString()
-  playbookVersionId?: string;
+  playbookId?: string;
 
   @IsOptional()
   @IsString()
@@ -44,7 +44,7 @@ export class CreateCampaignDto {
   @IsObject()
   advancedOverrides?: {
     clientProfileId?: string;
-    playbookVersionId?: string;
+    playbookId?: string;
     offerProfileId?: string;
     sequencePresetId?: string;
     templateSet?: Record<string, unknown>;

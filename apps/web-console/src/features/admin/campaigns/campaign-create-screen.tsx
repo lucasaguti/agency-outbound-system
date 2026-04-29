@@ -36,7 +36,7 @@ export function CampaignCreateScreen() {
   const [clientProfileId, setClientProfileId] = useState("");
   const [offerProfileId, setOfferProfileId] = useState("");
   const [playbookId, setPlaybookId] = useState("");
-  const [playbookVersionId, setPlaybookVersionId] = useState("");
+  const [playbookIdOverride, setPlaybookIdOverride] = useState("");
   const [sequencePresetId, setSequencePresetId] = useState("");
 
   const [campaignName, setCampaignName] = useState("New Campaign");
@@ -98,7 +98,7 @@ export function CampaignCreateScreen() {
         const versionRows = await catalogApi.listPlaybookVersions(nextPlaybookId);
         setVersions(versionRows);
         const approvedFirst = versionRows.find((entry) => asString(entry.status, "") === "APPROVED");
-        setPlaybookVersionId((prev) => prev || asString(approvedFirst?.id, asString(versionRows[0]?.id, "")));
+        setPlaybookIdOverride((prev) => prev || asString(approvedFirst?.id, asString(versionRows[0]?.id, "")));
         setHasApprovedVersion(versionRows.some((entry) => asString(entry.status, "") === "APPROVED"));
       }
     } catch (err) {
@@ -124,7 +124,7 @@ export function CampaignCreateScreen() {
     const versionRows = await catalogApi.listPlaybookVersions(nextPlaybookId);
     setVersions(versionRows);
     const approvedFirst = versionRows.find((entry) => asString(entry.status, "") === "APPROVED");
-    setPlaybookVersionId(asString(approvedFirst?.id, asString(versionRows[0]?.id, "")));
+    setPlaybookIdOverride(asString(approvedFirst?.id, asString(versionRows[0]?.id, "")));
     setHasApprovedVersion(versionRows.some((entry) => asString(entry.status, "") === "APPROVED"));
   }
 
@@ -145,7 +145,7 @@ export function CampaignCreateScreen() {
         campaignType === "BUSINESS" && showBusinessAdvancedOverrides
           ? {
               clientProfileId: toOptionalId(clientProfileId),
-              playbookVersionId: toOptionalId(playbookVersionId),
+              playbookId: toOptionalId(playbookIdOverride),
               offerProfileId: toOptionalId(offerProfileId),
               sequencePresetId: toOptionalId(sequencePresetId)
             }
@@ -155,7 +155,7 @@ export function CampaignCreateScreen() {
         campaignType,
         clientId: campaignType === "AGENCY" ? clientId : undefined,
         clientProfileId: campaignType === "AGENCY" ? clientProfileId : undefined,
-        playbookVersionId: campaignType === "AGENCY" ? playbookVersionId : undefined,
+        playbookId: campaignType === "AGENCY" ? playbookIdOverride : undefined,
         offerProfileId: campaignType === "AGENCY" ? offerProfileId : undefined,
         sequencePresetId: campaignType === "AGENCY" ? sequencePresetId : undefined,
         autoBindDefaults: campaignType === "BUSINESS",
@@ -272,9 +272,9 @@ export function CampaignCreateScreen() {
                 </small>
               </label>
               <label>
-                Playbook version
-                <select value={playbookVersionId} onChange={(e) => setPlaybookVersionId(e.target.value)} required>
-                  <option value="">Select version</option>
+                Playbook
+                <select value={playbookIdOverride} onChange={(e) => setPlaybookIdOverride(e.target.value)} required>
+                  <option value="">Select playbook</option>
                   {asArray(versions).map((row, index) => (
                     <option key={asString(row.id, `version-${index}`)} value={asString(row.id, "")}>
                       {asString(row.versionLabel, asString(row.versionTag))} ({asString(row.status)})
@@ -409,8 +409,8 @@ export function CampaignCreateScreen() {
                         </select>
                       </label>
                       <label>
-                        Playbook version override
-                        <select value={playbookVersionId} onChange={(e) => setPlaybookVersionId(e.target.value)}>
+                        Playbook override
+                        <select value={playbookIdOverride} onChange={(e) => setPlaybookIdOverride(e.target.value)}>
                           <option value="">Auto default</option>
                           {asArray(versions).map((row, index) => (
                             <option key={asString(row.id, `version-${index}`)} value={asString(row.id, "")}>

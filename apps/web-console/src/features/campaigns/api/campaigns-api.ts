@@ -141,7 +141,7 @@ export type CampaignLaunchChecksRecord = CampaignCheckRecord & {
 
 export type CampaignAdvancedOverridesInput = {
   clientProfileId?: string;
-  playbookVersionId?: string;
+  playbookId?: string;
   offerProfileId?: string;
   sequencePresetId?: string;
   templateSet?: Record<string, unknown>;
@@ -177,7 +177,7 @@ export function createCampaignsApi(request: ApiRequest) {
       campaignType: "BUSINESS" | "AGENCY";
       clientId?: string;
       clientProfileId?: string;
-      playbookVersionId?: string;
+      playbookId?: string;
       offerProfileId?: string;
       sequencePresetId?: string;
       autoBindDefaults?: boolean;

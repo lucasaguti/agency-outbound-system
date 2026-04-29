@@ -99,7 +99,7 @@ export class CampaignSandboxService {
       where: { id: campaignId },
       include: {
         clientProfile: true,
-        playbookVersion: true,
+        playbook: true,
         offerProfile: true,
         sequencePreset: true
       }

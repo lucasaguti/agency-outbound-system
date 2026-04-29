@@ -9,7 +9,7 @@ import {
   EvaluationWindowStatus,
   OfferReadinessStatus,
   OfferStatus,
-  PlaybookVersionStatus,
+  PlaybookStatus,
   Prisma,
   QualificationResult,
   ReputationStatus,
@@ -157,7 +157,7 @@ export class CampaignsService {
   async createCampaign(dto: CreateCampaignDto, context: TenantRequestContext) {
     const advancedOverrides = dto.advancedOverrides ?? {};
     const requestedClientProfileId = advancedOverrides.clientProfileId ?? dto.clientProfileId;
-    const requestedPlaybookVersionId = advancedOverrides.playbookVersionId ?? dto.playbookVersionId;
+    const requestedPlaybookId = advancedOverrides.playbookId ?? dto.playbookId;
     const requestedOfferProfileId = advancedOverrides.offerProfileId ?? dto.offerProfileId;
     const requestedSequencePresetId = advancedOverrides.sequencePresetId ?? dto.sequencePresetId;
     const requestedTemplateSet =
@@ -191,7 +191,7 @@ export class CampaignsService {
       resolvedByPolicyContract: policyResolution.contract.id,
       explicit: {
         clientProfileId: requestedClientProfileId,
-        playbookVersionId: requestedPlaybookVersionId,
+        playbookId: requestedPlaybookId,
         offerProfileId: requestedOfferProfileId,
         sequencePresetId: requestedSequencePresetId,
         templateSet: requestedTemplateSet,
@@ -208,7 +208,7 @@ export class CampaignsService {
       campaignType,
       clientId: dto.clientId,
       clientProfileId: resolvedAssembly.clientProfileId,
-      playbookVersionId: resolvedAssembly.playbookVersionId,
+      playbookId: resolvedAssembly.playbookId,
       offerProfileId: resolvedAssembly.offerProfileId,
       sequencePresetId: resolvedAssembly.sequencePresetId
     });
@@ -228,7 +228,7 @@ export class CampaignsService {
         clientId: dto.clientId,
         campaignType,
         clientProfileId: resolvedAssembly.clientProfileId,
-        playbookVersionId: resolvedAssembly.playbookVersionId,
+        playbookId: resolvedAssembly.playbookId,
         offerProfileId: resolvedAssembly.offerProfileId,
         sequencePresetId: resolvedAssembly.sequencePresetId,
         campaignName: dto.campaignName,
@@ -278,7 +278,7 @@ export class CampaignsService {
     const nextClientId = dto.clientId !== undefined ? dto.clientId : existing.clientId;
     const advancedOverrides = dto.advancedOverrides ?? {};
     const requestedClientProfileId = advancedOverrides.clientProfileId;
-    const requestedPlaybookVersionId = advancedOverrides.playbookVersionId;
+    const requestedPlaybookId = advancedOverrides.playbookId;
     const requestedOfferProfileId = advancedOverrides.offerProfileId ?? dto.offerProfileId;
     const requestedSequencePresetId = advancedOverrides.sequencePresetId ?? dto.sequencePresetId;
     const requestedTemplateSet =
@@ -312,7 +312,7 @@ export class CampaignsService {
       resolvedByPolicyContract: policyResolution.contract.id,
       explicit: {
         clientProfileId: requestedClientProfileId,
-        playbookVersionId: requestedPlaybookVersionId,
+        playbookId: requestedPlaybookId,
         offerProfileId: requestedOfferProfileId,
         sequencePresetId: requestedSequencePresetId,
         templateSet: requestedTemplateSet,
@@ -320,7 +320,7 @@ export class CampaignsService {
       },
       current: {
         clientProfileId: existing.clientProfileId,
-        playbookVersionId: existing.playbookVersionId,
+        playbookId: existing.playbookId,
         offerProfileId: existing.offerProfileId,
         sequencePresetId: existing.sequencePresetId,
         templateSet: existing.templateSet
@@ -331,7 +331,7 @@ export class CampaignsService {
       campaignType,
       clientId: nextClientId ?? undefined,
       clientProfileId: resolvedAssembly.clientProfileId,
-      playbookVersionId: resolvedAssembly.playbookVersionId,
+      playbookId: resolvedAssembly.playbookId,
       offerProfileId: resolvedAssembly.offerProfileId,
       sequencePresetId: resolvedAssembly.sequencePresetId
     });
@@ -361,7 +361,7 @@ export class CampaignsService {
       dto.templateSet !== undefined ||
       advancedOverrides.templateSet !== undefined ||
       advancedOverrides.clientProfileId !== undefined ||
-      advancedOverrides.playbookVersionId !== undefined;
+      advancedOverrides.playbookId !== undefined;
 
     if (existing.evaluationWindow?.status === EvaluationWindowStatus.ACTIVE && hasProtectedFieldMutations) {
       throw new BadRequestException(
@@ -399,7 +399,7 @@ export class CampaignsService {
         handoffType: dto.handoffType,
         personalizationMode: dto.personalizationMode,
         clientProfileId: requestedClientProfileId !== undefined ? resolvedAssembly.clientProfileId : undefined,
-        playbookVersionId: requestedPlaybookVersionId !== undefined ? resolvedAssembly.playbookVersionId : undefined,
+        playbookId: requestedPlaybookId !== undefined ? resolvedAssembly.playbookId : undefined,
         templateSet:
           requestedTemplateSet !== undefined || requestedPrimaryTemplateIds !== undefined
             ? this.toJsonInput(resolvedAssembly.templateSet)
@@ -468,7 +468,7 @@ export class CampaignsService {
       throw new NotFoundException("Campaign not found");
     }
 
-    const [offer, approvedReadiness, playbookVersion, sequencePreset, readySendingIdentity, canonicalContacts] = await Promise.all([
+    const [offer, approvedReadiness, playbook, sequencePreset, readySendingIdentity, canonicalContacts] = await Promise.all([
       prisma.offerProfile.findUnique({ where: { id: campaign.offerProfileId } }),
       prisma.offerReadinessReview.findFirst({
         where: {
@@ -476,7 +476,7 @@ export class CampaignsService {
           reviewStatus: OfferReadinessStatus.APPROVED
         }
       }),
-      prisma.playbookVersion.findUnique({ where: { id: campaign.playbookVersionId } }),
+      prisma.industryPlaybook.findUnique({ where: { id: (campaign as any).playbookId } }),
       prisma.sequencePreset.findUnique({ where: { id: campaign.sequencePresetId } }),
       campaign.clientId
         ? prisma.sendingIdentity.findFirst({
@@ -521,25 +521,25 @@ export class CampaignsService {
     });
 
     const templateResolution =
-      playbookVersion && sequencePreset
+      playbook && sequencePreset
         ? await this.evaluateTemplateResolutionReadiness({
-            playbookId: playbookVersion.playbookId,
+            playbookId: playbook.id,
             templateSet: campaign.templateSet,
             stepDefinitions: sequencePreset.stepDefinitions
           })
         : {
             passed: false,
-            details: "Template resolution cannot run without approved playbook version and sequence preset"
+            details: "Template resolution cannot run without playbook and sequence preset"
           };
 
     const providerReadiness = this.evaluateProviderReadiness(selectedCompositionMode);
     const fallbackReadiness =
-      playbookVersion && campaign.allowDeterministicFallback
-        ? await this.evaluateFallbackTemplateReadiness(playbookVersion.playbookId)
+      playbook && campaign.allowDeterministicFallback
+        ? await this.evaluateFallbackTemplateReadiness(playbook.id)
         : {
             passed: !campaign.allowDeterministicFallback,
             details: campaign.allowDeterministicFallback
-              ? "Deterministic fallback enabled but playbook version is unavailable"
+              ? "Deterministic fallback enabled but playbook is unavailable"
               : "Deterministic fallback disabled by campaign policy"
           };
 
@@ -822,12 +822,12 @@ export class CampaignsService {
             : "Offer must be APPROVED and have an APPROVED readiness review"
       },
       {
-        key: "approved_playbook_version",
-        passed: playbookVersion?.status === PlaybookVersionStatus.APPROVED,
+        key: "playbook_present",
+        passed: Boolean(playbook) && playbook?.status !== PlaybookStatus.ARCHIVED,
         details:
-          playbookVersion?.status === PlaybookVersionStatus.APPROVED
-            ? "Playbook version is approved"
-            : "Campaign must reference an APPROVED playbook version"
+          playbook && playbook.status !== PlaybookStatus.ARCHIVED
+            ? "Campaign references an active playbook"
+            : "Campaign must reference a non-archived playbook"
       },
       {
         key: "approved_sequence_preset",
@@ -1740,15 +1740,15 @@ export class CampaignsService {
     campaignType: CampaignType;
     clientId?: string;
     clientProfileId: string;
-    playbookVersionId: string;
+    playbookId: string;
     offerProfileId: string;
     sequencePresetId: string;
   }): Promise<{ ownerAccountType: TenantAccountType | null }> {
-    const [client, clientProfile, offer, playbookVersion, sequencePreset] = await Promise.all([
+    const [client, clientProfile, offer, playbook, sequencePreset] = await Promise.all([
       input.clientId ? prisma.client.findUnique({ where: { id: input.clientId } }) : Promise.resolve(null),
       prisma.clientProfile.findUnique({ where: { id: input.clientProfileId } }),
       prisma.offerProfile.findUnique({ where: { id: input.offerProfileId } }),
-      prisma.playbookVersion.findUnique({ where: { id: input.playbookVersionId } }),
+      prisma.industryPlaybook.findUnique({ where: { id: input.playbookId } }),
       prisma.sequencePreset.findUnique({ where: { id: input.sequencePresetId } })
     ]);
 
@@ -1786,8 +1786,8 @@ export class CampaignsService {
       }
     }
 
-    if (!playbookVersion) {
-      throw new BadRequestException("Campaign playbook version dependency is invalid");
+    if (!playbook) {
+      throw new BadRequestException("Campaign playbook dependency is invalid");
     }
     if (!sequencePreset) {
       throw new BadRequestException("Campaign sequence preset dependency is invalid");

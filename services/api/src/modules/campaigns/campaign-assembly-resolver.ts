@@ -1,7 +1,6 @@
 import { BadRequestException } from "@nestjs/common";
 import {
   CampaignType,
-  PlaybookVersionStatus,
   SequencePresetStatus,
   OfferStatus,
   TemplateStatus,
@@ -20,7 +19,7 @@ export interface CampaignAssemblyResolverInput {
   resolvedByPolicyContract: string;
   explicit: {
     clientProfileId?: string;
-    playbookVersionId?: string;
+    playbookId?: string;
     offerProfileId?: string;
     sequencePresetId?: string;
     templateSet?: Record<string, unknown>;
@@ -28,7 +27,7 @@ export interface CampaignAssemblyResolverInput {
   };
   current?: {
     clientProfileId?: string;
-    playbookVersionId?: string;
+    playbookId?: string;
     offerProfileId?: string;
     sequencePresetId?: string;
     templateSet?: unknown;
@@ -37,7 +36,7 @@ export interface CampaignAssemblyResolverInput {
 
 export interface CampaignAssemblyResolverOutput {
   clientProfileId: string;
-  playbookVersionId: string;
+  playbookId: string;
   offerProfileId: string;
   sequencePresetId: string;
   templateSet: Record<string, unknown>;
@@ -50,14 +49,14 @@ export interface CampaignAssemblyResolverOutput {
     defaultBusinessNamespaceClientId: string | null;
     components: {
       clientProfileId: { value: string; source: ComponentResolutionSource; defaultSource?: string };
-      playbookVersionId: { value: string; source: ComponentResolutionSource; defaultSource?: string };
+      playbookId: { value: string; source: ComponentResolutionSource; defaultSource?: string };
       offerProfileId: { value: string; source: ComponentResolutionSource; defaultSource?: string };
       sequencePresetId: { value: string; source: ComponentResolutionSource; defaultSource?: string };
       primaryTemplateIds: { value: string[]; source: ComponentResolutionSource; defaultSource?: string };
     };
     resolvedDefaultsSnapshot: {
       clientProfileId: string | null;
-      playbookVersionId: string | null;
+      playbookId: string | null;
       offerProfileId: string | null;
       sequencePresetId: string | null;
       primaryTemplateIds: string[];
@@ -123,69 +122,41 @@ async function resolveBusinessNamespaceClientId(input: CampaignAssemblyResolverI
   return null;
 }
 
-async function resolveDefaultPlaybookVersionId(anchorClientId: string | null): Promise<ResolvedComponent> {
+async function resolveDefaultPlaybookId(anchorClientId: string | null): Promise<ResolvedComponent> {
   const anchorClient = await prisma.client.findUnique({
     where: { id: anchorClientId ?? "" },
     select: { id: true, industryPlaybookId: true }
   });
 
-  const fromClientIndustry = anchorClient?.industryPlaybookId
-    ? await prisma.playbookVersion.findFirst({
-        where: {
-          playbookId: anchorClient.industryPlaybookId,
-          status: PlaybookVersionStatus.APPROVED
-        },
-        orderBy: [{ updatedAt: "desc" }],
-        select: { id: true }
-      })
-    : null;
+  if (isNonEmpty(anchorClient?.industryPlaybookId)) {
+    return {
+      value: anchorClient.industryPlaybookId,
+      source: "AUTO_DEFAULT",
+      defaultSource: "client_industry_playbook"
+    };
+  }
 
-  const fallback =
-    fromClientIndustry ??
-    (await prisma.playbookVersion.findFirst({
-      where: { status: PlaybookVersionStatus.APPROVED },
-      orderBy: [{ updatedAt: "desc" }],
-      select: { id: true }
-    }));
+  const fallback = await prisma.industryPlaybook.findFirst({
+    where: { status: "ACTIVE" },
+    orderBy: [{ updatedAt: "desc" }],
+    select: { id: true }
+  });
 
   if (!fallback?.id) {
-    throw new BadRequestException("No default APPROVED playbook version available for business campaign assembly");
+    throw new BadRequestException("No default ACTIVE playbook available for business campaign assembly");
   }
 
   return {
     value: fallback.id,
     source: "AUTO_DEFAULT",
-    defaultSource: fromClientIndustry ? "client_industry_playbook_version" : "global_latest_approved_playbook_version"
+    defaultSource: "global_latest_active_playbook"
   };
 }
 
-async function resolveDefaultSequencePresetId(playbookVersionId: string): Promise<ResolvedComponent> {
-  const playbookVersion = await prisma.playbookVersion.findUnique({
-    where: { id: playbookVersionId },
-    select: { id: true, playbookId: true, defaultSequencePresetId: true }
-  });
-
-  if (!playbookVersion) {
-    throw new BadRequestException("Cannot resolve default sequence preset without valid playbook version");
-  }
-
-  if (isNonEmpty(playbookVersion.defaultSequencePresetId)) {
-    const seededDefault = await prisma.sequencePreset.findUnique({
-      where: { id: playbookVersion.defaultSequencePresetId },
-      select: { id: true, status: true }
-    });
-    if (seededDefault?.status === SequencePresetStatus.APPROVED) {
-      return {
-        value: seededDefault.id,
-        source: "AUTO_DEFAULT",
-        defaultSource: "playbook_version.defaultSequencePresetId"
-      };
-    }
-  }
-
+async function resolveDefaultSequencePresetId(playbookId: string): Promise<ResolvedComponent> {
   const fallback = await prisma.sequencePreset.findFirst({
     where: {
-      playbookId: playbookVersion.playbookId,
+      playbookId,
       status: SequencePresetStatus.APPROVED
     },
     orderBy: [{ updatedAt: "desc" }],
@@ -193,7 +164,7 @@ async function resolveDefaultSequencePresetId(playbookVersionId: string): Promis
   });
 
   if (!fallback?.id) {
-    throw new BadRequestException("No APPROVED default sequence preset available for resolved playbook version");
+    throw new BadRequestException("No APPROVED default sequence preset available for resolved playbook");
   }
 
   return {
@@ -323,18 +294,10 @@ async function resolveDefaultClientProfileIdForBusinessNamespace(
   };
 }
 
-async function resolveDefaultPrimaryTemplateIds(playbookVersionId: string): Promise<{ value: string[]; defaultSource?: string }> {
-  const playbookVersion = await prisma.playbookVersion.findUnique({
-    where: { id: playbookVersionId },
-    select: { id: true, playbookId: true }
-  });
-  if (!playbookVersion) {
-    return { value: [] };
-  }
-
+async function resolveDefaultPrimaryTemplateIds(playbookId: string): Promise<{ value: string[]; defaultSource?: string }> {
   const approvedTemplates = await prisma.template.findMany({
     where: {
-      playbookId: playbookVersion.playbookId,
+      playbookId,
       status: TemplateStatus.APPROVED
     },
     orderBy: [{ updatedAt: "desc" }],
@@ -381,17 +344,17 @@ export async function resolveCampaignAssembly(
     : undefined;
 
   const explicitClientProfileId = isNonEmpty(input.explicit.clientProfileId) ? input.explicit.clientProfileId : undefined;
-  const explicitPlaybookVersionId = isNonEmpty(input.explicit.playbookVersionId) ? input.explicit.playbookVersionId : undefined;
+  const explicitPlaybookId = isNonEmpty(input.explicit.playbookId) ? input.explicit.playbookId : undefined;
   const explicitOfferProfileId = isNonEmpty(input.explicit.offerProfileId) ? input.explicit.offerProfileId : undefined;
   const explicitSequencePresetId = isNonEmpty(input.explicit.sequencePresetId) ? input.explicit.sequencePresetId : undefined;
 
   const currentClientProfileId = isNonEmpty(input.current?.clientProfileId) ? input.current?.clientProfileId : undefined;
-  const currentPlaybookVersionId = isNonEmpty(input.current?.playbookVersionId) ? input.current?.playbookVersionId : undefined;
+  const currentPlaybookId = isNonEmpty(input.current?.playbookId) ? input.current?.playbookId : undefined;
   const currentOfferProfileId = isNonEmpty(input.current?.offerProfileId) ? input.current?.offerProfileId : undefined;
   const currentSequencePresetId = isNonEmpty(input.current?.sequencePresetId) ? input.current?.sequencePresetId : undefined;
 
   let clientProfile: ResolvedComponent | null = null;
-  let playbookVersion: ResolvedComponent | null = null;
+  let playbook: ResolvedComponent | null = null;
   let offerProfile: ResolvedComponent | null = null;
   let sequencePreset: ResolvedComponent | null = null;
 
@@ -403,12 +366,12 @@ export async function resolveCampaignAssembly(
     clientProfile = await resolveDefaultClientProfileIdForBusinessNamespace(defaultBusinessNamespaceClientId);
   }
 
-  if (explicitPlaybookVersionId) {
-    playbookVersion = { value: explicitPlaybookVersionId, source: "EXPLICIT_OVERRIDE" };
-  } else if (currentPlaybookVersionId) {
-    playbookVersion = { value: currentPlaybookVersionId, source: "PERSISTED" };
+  if (explicitPlaybookId) {
+    playbook = { value: explicitPlaybookId, source: "EXPLICIT_OVERRIDE" };
+  } else if (currentPlaybookId) {
+    playbook = { value: currentPlaybookId, source: "PERSISTED" };
   } else if (input.campaignType === CampaignType.BUSINESS) {
-    playbookVersion = await resolveDefaultPlaybookVersionId(defaultBusinessNamespaceClientId);
+    playbook = await resolveDefaultPlaybookId(defaultBusinessNamespaceClientId);
   }
 
   if (explicitOfferProfileId) {
@@ -423,17 +386,17 @@ export async function resolveCampaignAssembly(
     sequencePreset = { value: explicitSequencePresetId, source: "EXPLICIT_OVERRIDE" };
   } else if (currentSequencePresetId) {
     sequencePreset = { value: currentSequencePresetId, source: "PERSISTED" };
-  } else if (input.campaignType === CampaignType.BUSINESS && playbookVersion?.value) {
-    sequencePreset = await resolveDefaultSequencePresetId(playbookVersion.value);
+  } else if (input.campaignType === CampaignType.BUSINESS && playbook?.value) {
+    sequencePreset = await resolveDefaultSequencePresetId(playbook.value);
   }
 
   if (input.campaignType === CampaignType.AGENCY) {
-    if (!clientProfile?.value || !playbookVersion?.value || !offerProfile?.value || !sequencePreset?.value) {
+    if (!clientProfile?.value || !playbook?.value || !offerProfile?.value || !sequencePreset?.value) {
       throw new BadRequestException("Agency campaign requires explicit assembly dependencies");
     }
   }
 
-  if (!clientProfile?.value || !playbookVersion?.value || !offerProfile?.value || !sequencePreset?.value) {
+  if (!clientProfile?.value || !playbook?.value || !offerProfile?.value || !sequencePreset?.value) {
     throw new BadRequestException("Campaign assembly resolver failed to resolve dependency set");
   }
 
@@ -443,7 +406,7 @@ export async function resolveCampaignAssembly(
   } else if (currentPrimaryTemplateIds.length > 0) {
     primaryTemplateIds = { value: currentPrimaryTemplateIds, source: "PERSISTED" };
   } else if (input.campaignType === CampaignType.BUSINESS) {
-    const defaults = await resolveDefaultPrimaryTemplateIds(playbookVersion.value);
+    const defaults = await resolveDefaultPrimaryTemplateIds(playbook.value);
     primaryTemplateIds = {
       value: defaults.value,
       source: "AUTO_DEFAULT",
@@ -455,7 +418,7 @@ export async function resolveCampaignAssembly(
 
   const assemblySource = chooseAssemblySource([
     clientProfile as ResolvedComponent,
-    playbookVersion as ResolvedComponent,
+    playbook as ResolvedComponent,
     offerProfile as ResolvedComponent,
     sequencePreset as ResolvedComponent
   ]);
@@ -475,10 +438,10 @@ export async function resolveCampaignAssembly(
         source: clientProfile.source,
         ...(clientProfile.defaultSource ? { defaultSource: clientProfile.defaultSource } : {})
       },
-      playbookVersionId: {
-        value: playbookVersion.value,
-        source: playbookVersion.source,
-        ...(playbookVersion.defaultSource ? { defaultSource: playbookVersion.defaultSource } : {})
+      playbookId: {
+        value: playbook.value,
+        source: playbook.source,
+        ...(playbook.defaultSource ? { defaultSource: playbook.defaultSource } : {})
       },
       offerProfileId: {
         value: offerProfile.value,
@@ -498,7 +461,7 @@ export async function resolveCampaignAssembly(
     },
     resolvedDefaultsSnapshot: {
       clientProfileId: clientProfile.source === "AUTO_DEFAULT" ? clientProfile.value : null,
-      playbookVersionId: playbookVersion.source === "AUTO_DEFAULT" ? playbookVersion.value : null,
+      playbookId: playbook.source === "AUTO_DEFAULT" ? playbook.value : null,
       offerProfileId: offerProfile.source === "AUTO_DEFAULT" ? offerProfile.value : null,
       sequencePresetId: sequencePreset.source === "AUTO_DEFAULT" ? sequencePreset.value : null,
       primaryTemplateIds: primaryTemplateIds.source === "AUTO_DEFAULT" ? primaryTemplateIds.value : []
@@ -507,7 +470,7 @@ export async function resolveCampaignAssembly(
 
   return {
     clientProfileId: clientProfile.value,
-    playbookVersionId: playbookVersion.value,
+    playbookId: playbook.value,
     offerProfileId: offerProfile.value,
     sequencePresetId: sequencePreset.value,
     templateSet: {

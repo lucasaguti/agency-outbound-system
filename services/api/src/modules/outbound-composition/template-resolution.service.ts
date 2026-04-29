@@ -44,7 +44,7 @@ export class TemplateResolutionService {
 
   async resolveTemplateForStep(input: {
     campaign: {
-      playbookVersion: { playbookId: string };
+      playbookId: string;
       templateSet: unknown;
     };
     stepNumber: number;
@@ -61,7 +61,7 @@ export class TemplateResolutionService {
       const selected = await prisma.template.findFirst({
         where: {
           id: { in: primaryTemplateIds },
-          playbookId: input.campaign.playbookVersion.playbookId,
+          playbookId: input.campaign.playbookId,
           status: TemplateStatus.APPROVED
         },
         orderBy: [{ updatedAt: "desc" }]
@@ -81,7 +81,7 @@ export class TemplateResolutionService {
     if (recommendedTemplateTypes.length > 0) {
       const selectedByRecommendation = await prisma.template.findFirst({
         where: {
-          playbookId: input.campaign.playbookVersion.playbookId,
+          playbookId: input.campaign.playbookId,
           status: TemplateStatus.APPROVED,
           templateType: { in: recommendedTemplateTypes as TemplateType[] }
         },
@@ -101,7 +101,7 @@ export class TemplateResolutionService {
 
     const approvedPlaybookTemplate = await prisma.template.findFirst({
       where: {
-        playbookId: input.campaign.playbookVersion.playbookId,
+        playbookId: input.campaign.playbookId,
         status: TemplateStatus.APPROVED
       },
       orderBy: [{ updatedAt: "desc" }]
@@ -117,7 +117,7 @@ export class TemplateResolutionService {
       };
     }
 
-    const fallbackTemplate = await this.resolveDeterministicFallbackTemplate(input.campaign.playbookVersion.playbookId);
+    const fallbackTemplate = await this.resolveDeterministicFallbackTemplate(input.campaign.playbookId);
     if (fallbackTemplate) {
       return {
         selectedTemplate: fallbackTemplate,

@@ -1944,9 +1944,9 @@ export class SystemOperationsService {
     const templateDryRunCampaign = await this.prismaService.client.campaign.findFirst({
       select: {
         id: true,
-        playbookVersion: {
+        playbook: {
           select: {
-            playbookId: true,
+            id: true,
             status: true
           }
         }
@@ -1954,10 +1954,10 @@ export class SystemOperationsService {
       orderBy: [{ updatedAt: "desc" }]
     });
     const templateDryRunOk =
-      templateDryRunCampaign?.playbookVersion?.status === "APPROVED"
+      templateDryRunCampaign?.playbook?.status === "ACTIVE"
         ? await this.prismaService.client.template.findFirst({
             where: {
-              playbookId: templateDryRunCampaign.playbookVersion.playbookId,
+              playbookId: templateDryRunCampaign.playbook.id,
               status: TemplateStatus.APPROVED
             },
             select: { id: true }

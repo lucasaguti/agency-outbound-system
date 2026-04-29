@@ -38,7 +38,7 @@ export class UpdateCampaignDto {
   @IsObject()
   advancedOverrides?: {
     clientProfileId?: string;
-    playbookVersionId?: string;
+    playbookId?: string;
     offerProfileId?: string;
     sequencePresetId?: string;
     templateSet?: Record<string, unknown>;

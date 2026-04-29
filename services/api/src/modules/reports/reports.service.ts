@@ -214,9 +214,9 @@ export class ReportsService {
         include: {
           campaigns: {
             include: {
-              playbookVersion: {
+              playbook: {
                 include: {
-                  benchmarkProfile: true
+                  benchmarkProfiles: true
                 }
               },
               evaluationWindow: true
@@ -235,7 +235,7 @@ export class ReportsService {
 
       const campaigns = client.campaigns.map((campaign) => {
         const metrics = aggregate.get(campaign.id) ?? this.emptyCampaignMetrics();
-        const benchmark = campaign.playbookVersion?.benchmarkProfile;
+        const benchmark = campaign.playbook?.benchmarkProfiles?.[0] ?? null;
         const replyRate = metrics.emailsSent > 0 ? metrics.replies / metrics.emailsSent : 0;
         const qualifiedReplyRate = metrics.emailsSent > 0 ? metrics.qualifiedReplies / metrics.emailsSent : 0;
         const handoffRate = metrics.emailsSent > 0 ? metrics.handoffsHeld / metrics.emailsSent : 0;

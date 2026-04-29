@@ -13,12 +13,6 @@ enum PlaybookStatus {
   ARCHIVED
 }
 
-enum PlaybookVersionStatus {
-  DRAFT
-  APPROVED
-  DEPRECATED
-}
-
 enum TemplateStatus {
   DRAFT
   APPROVED
@@ -666,7 +660,7 @@ model IndustryPlaybook {
   createdAt            DateTime                   @default(now())
   updatedAt            DateTime                   @updatedAt
 
-  versions             PlaybookVersion[]
+  campaigns            Campaign[]
   templates            Template[]
   sequencePresets      SequencePreset[]
   benchmarkProfiles    IndustryBenchmarkProfile[]
@@ -674,34 +668,6 @@ model IndustryPlaybook {
   clients              Client[]
 
   @@index([industryName, status])
-}
-
-model PlaybookVersion {
-  id                      String                  @id @default(cuid())
-  playbookId              String
-  versionLabel            String
-  status                  PlaybookVersionStatus
-  handoffType             String
-  qualificationRuleset    Json?
-  exclusionRuleset        Json?
-  sequenceRuleset         Json?
-  replyTaxonomy           Json?
-  reportingDefaults       Json?
-  copyQaRuleset           Json?
-  offerQaRuleset          Json?
-  icpQaRuleset            Json?
-  defaultSequencePresetId String?
-  benchmarkProfileId      String?
-  createdAt               DateTime                @default(now())
-  updatedAt               DateTime                @updatedAt
-
-  playbook                IndustryPlaybook        @relation(fields: [playbookId], references: [id], onDelete: Cascade)
-  defaultSequencePreset   SequencePreset?         @relation("PlaybookVersionDefaultSequencePreset", fields: [defaultSequencePresetId], references: [id])
-  benchmarkProfile        IndustryBenchmarkProfile? @relation("PlaybookVersionBenchmarkProfile", fields: [benchmarkProfileId], references: [id])
-  campaigns               Campaign[]
-
-  @@index([playbookId, status])
-  @@unique([playbookId, versionLabel])
 }
 
 model Template {
@@ -745,7 +711,6 @@ model SequencePreset {
 
   playbook                       IndustryPlaybook @relation(fields: [playbookId], references: [id], onDelete: Cascade)
   campaigns                      Campaign[]
-  playbookVersionsDefaultFor     PlaybookVersion[] @relation("PlaybookVersionDefaultSequencePreset")
 
   @@index([playbookId, status])
   @@unique([playbookId, name])
@@ -769,7 +734,6 @@ model IndustryBenchmarkProfile {
   updatedAt                 DateTime         @updatedAt
 
   playbook                  IndustryPlaybook @relation(fields: [playbookId], references: [id], onDelete: Cascade)
-  playbookVersions          PlaybookVersion[] @relation("PlaybookVersionBenchmarkProfile")
 
   @@index([playbookId])
   @@unique([playbookId, name])
@@ -1043,7 +1007,7 @@ model Campaign {
   // Step 132 Phase A: nullable for additive rollout; Phase B fills legacy rows.
   campaignType               CampaignType?
   clientProfileId            String
-  playbookVersionId          String
+  playbookId                 String
   offerProfileId             String
   sequencePresetId           String
   campaignName               String
@@ -1076,7 +1040,7 @@ model Campaign {
 
   client                     Client?                  @relation(fields: [clientId], references: [id], onDelete: Cascade)
   clientProfile              ClientProfile            @relation(fields: [clientProfileId], references: [id], onDelete: Restrict)
-  playbookVersion            PlaybookVersion          @relation(fields: [playbookVersionId], references: [id], onDelete: Restrict)
+  playbook                   IndustryPlaybook         @relation(fields: [playbookId], references: [id], onDelete: Restrict)
   offerProfile               OfferProfile             @relation(fields: [offerProfileId], references: [id], onDelete: Restrict)
   sequencePreset             SequencePreset           @relation(fields: [sequencePresetId], references: [id], onDelete: Restrict)
   evaluationWindow           CampaignEvaluationWindow?
@@ -1107,6 +1071,7 @@ model Campaign {
   leadMaterializationRuns    LeadMaterializationRun[]
 
   @@index([clientId, status])
+  @@index([playbookId, status])
   @@index([status])
 }
 
