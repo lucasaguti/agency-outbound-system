@@ -1377,21 +1377,17 @@ function resolveRuntimeTenantScope(input: {
   }
 
   if (input.campaignType === CampaignType.BUSINESS) {
+    const ownerAccountId = input.ownerAccountId?.trim();
+    if (!ownerAccountId) {
+      throw new Error("business_campaign_requires_owner_account_context");
+    }
     return {
       campaignType: "BUSINESS",
-      ownerAccountId: input.ownerAccountId
+      ownerAccountId
     };
   }
 
-  const inferredAgencyClientId = input.campaignClientId?.trim();
-  if (inferredAgencyClientId) {
-    return { campaignType: "AGENCY", clientId: inferredAgencyClientId };
-  }
-
-  return {
-    campaignType: "BUSINESS",
-    ownerAccountId: input.ownerAccountId
-  };
+  throw new Error("runtime_tenant_scope_ambiguous_campaign_context");
 }
 
 async function shutdown() {
