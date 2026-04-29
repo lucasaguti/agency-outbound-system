@@ -511,42 +511,11 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
   const fallbackRequiredChecks = checks.filter((check) => check.tier === "REQUIRED");
   const fallbackOptionalChecks = checks.filter((check) => check.tier === "OPTIONAL");
 
-  const requiredGroupsPrimary =
-    requiredGroups.length > 0
-      ? requiredGroups
-      : fallbackRequiredChecks.length > 0
-        ? [
-            {
-              category: "launch_authority_readiness",
-              tier: "REQUIRED",
-              total: fallbackRequiredChecks.length,
-              passed: fallbackRequiredChecks.filter((check) => check.passed).length,
-              failed: fallbackRequiredChecks.filter((check) => !check.passed).length,
-              checks: fallbackRequiredChecks
-            }
-          ]
-        : [];
-
-  const optionalGroupsPrimary =
-    optionalGroups.length > 0
-      ? optionalGroups
-      : fallbackOptionalChecks.length > 0
-        ? [
-            {
-              category: "optimization_signals",
-              tier: "OPTIONAL",
-              total: fallbackOptionalChecks.length,
-              passed: fallbackOptionalChecks.filter((check) => check.passed).length,
-              failed: fallbackOptionalChecks.filter((check) => !check.passed).length,
-              checks: fallbackOptionalChecks
-            }
-          ]
-        : [];
+  const requiredGroupsPrimary = requiredGroups;
+  const optionalGroupsPrimary = optionalGroups;
 
   const dualOutputBridgeContract = launchChecks?.dualOutputBridgeContract;
-  const compatibilityFallbackActive =
-    (requiredGroups.length === 0 && fallbackRequiredChecks.length > 0) ||
-    (optionalGroups.length === 0 && fallbackOptionalChecks.length > 0);
+  const compatibilityFallbackActive = requiredGroups.length === 0 && optionalGroups.length === 0;
 
   const requiredCategoryOrder = ["lead_readiness", "message_readiness", "delivery_readiness", "launch_authority_readiness"];
   const optionalCategoryOrder = [
