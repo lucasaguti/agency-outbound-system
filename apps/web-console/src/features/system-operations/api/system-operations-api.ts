@@ -149,6 +149,8 @@ export type PreflightRunHistoryRecord = {
 export type PreflightFreshness = {
   status: "ok" | "warn";
   stale: boolean;
+  baselineFreshness?: { status: "ok" | "warn"; stale: boolean };
+  guardrailFreshness?: { status: "ok" | "warn"; stale: boolean };
   thresholdHours: number;
   latestCompletedAt: string | null;
   latestRunId: string | null;
@@ -159,9 +161,6 @@ export function createSystemOperationsApi(request: ApiRequest) {
   return {
     getHealth() {
       return request<SystemHealthSnapshot>("/system/health");
-    },
-    runPreflight() {
-      return request<PreflightRunDetail>("/system/preflight/run", { method: "POST" });
     },
     getLatestPreflight() {
       return request<PreflightRunDetail | null>("/system/preflight/latest");

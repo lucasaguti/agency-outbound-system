@@ -1,9 +1,7 @@
-import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
+import { Controller, Get, Param, Query } from "@nestjs/common";
 import { IsOptional, IsString } from "class-validator";
 import { PrincipalTypes } from "../../common/decorators/principal-types.decorator";
 import { Roles } from "../../common/decorators/roles.decorator";
-import { RequestContext } from "../../common/decorators/request-context.decorator";
-import type { TenantRequestContext } from "../../common/types/request-context.type";
 import { SystemOperationsService } from "./system-operations.service";
 
 class PreflightHistoryQueryDto {
@@ -21,12 +19,6 @@ export class SystemOperationsController {
   @Roles("ADMIN", "OPERATOR")
   getHealthSnapshot() {
     return this.systemOperationsService.getHealthSnapshot();
-  }
-
-  @Post("preflight/run")
-  @Roles("ADMIN", "OPERATOR")
-  runPreflight(@RequestContext() context: TenantRequestContext) {
-    return this.systemOperationsService.runPreflight(context);
   }
 
   @Get("preflight/latest")
@@ -58,12 +50,6 @@ export class SystemOperationsController {
   @Roles("ADMIN", "OPERATOR")
   getHealthSnapshotAlias() {
     return this.systemOperationsService.getHealthSnapshot();
-  }
-
-  @Post("operations/preflight/run")
-  @Roles("ADMIN", "OPERATOR")
-  runPreflightAlias(@RequestContext() context: TenantRequestContext) {
-    return this.systemOperationsService.runPreflight(context);
   }
 
   @Get("operations/preflight/latest")

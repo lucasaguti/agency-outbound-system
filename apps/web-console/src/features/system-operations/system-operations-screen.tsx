@@ -43,8 +43,7 @@ export function SystemOperationsScreen({ surface }: { surface: "admin" | "operat
   const [freshness, setFreshness] = useState<PreflightFreshness | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [running, setRunning] = useState(false);
-  const [runError, setRunError] = useState<string | null>(null);
+  const [runError] = useState<string | null>(null);
   const [timelineRows, setTimelineRows] = useState<TimelineEventRecord[]>([]);
   const [timelineLoading, setTimelineLoading] = useState(false);
   const [timelineError, setTimelineError] = useState<string | null>(null);
@@ -175,20 +174,6 @@ export function SystemOperationsScreen({ surface }: { surface: "admin" | "operat
     [systemApi]
   );
 
-  const runPreflight = useCallback(async () => {
-    setRunning(true);
-    setRunError(null);
-    try {
-      const result = await systemApi.runPreflight();
-      setSelectedRun(result);
-      await load();
-    } catch (err) {
-      setRunError(err instanceof Error ? err.message : "Failed to run preflight");
-    } finally {
-      setRunning(false);
-    }
-  }, [load, systemApi]);
-
   const onOpenRelatedPanel = useCallback((anchor: string) => {
     if (typeof window !== "undefined") {
       window.location.hash = anchor;
@@ -204,7 +189,7 @@ export function SystemOperationsScreen({ surface }: { surface: "admin" | "operat
             Runtime health, preflight execution, recent run history, and evidence timeline.
           </p>
         </div>
-        <button type="button" onClick={() => void livePolling.manualRefresh()} disabled={loading || running || livePolling.running}>
+        <button type="button" onClick={() => void livePolling.manualRefresh()} disabled={loading || livePolling.running}>
           {loading ? "Refreshing…" : "Refresh"}
         </button>
       </header>
@@ -292,7 +277,7 @@ export function SystemOperationsScreen({ surface }: { surface: "admin" | "operat
         </article>
       ) : null}
       <div id="preflight-execution">
-        <PreflightRunPanel latest={selectedRun} running={running} runError={runError} onRun={() => void runPreflight()} />
+        <PreflightRunPanel latest={selectedRun} running={false} runError={runError} />
       </div>
       {freshness ? (
         <article id="preflight-freshness" style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 6 }}>

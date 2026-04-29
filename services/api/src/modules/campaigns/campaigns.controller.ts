@@ -4,6 +4,7 @@ import { RequestContext } from "../../common/decorators/request-context.decorato
 import { Roles } from "../../common/decorators/roles.decorator";
 import { TenantScoped } from "../../common/decorators/tenant-scoped.decorator";
 import type { TenantRequestContext } from "../../common/types/request-context.type";
+import { SystemOperationsService } from "../system-operations/system-operations.service";
 import { CreateCampaignDto } from "./dto/create-campaign.dto";
 import { OverrideCampaignProtectedFieldsDto } from "./dto/override-campaign-protected-fields.dto";
 import { UpdateCampaignDto } from "./dto/update-campaign.dto";
@@ -14,7 +15,10 @@ import { CampaignsService } from "./campaigns.service";
 @Roles("ADMIN")
 @Controller("campaigns")
 export class CampaignsController {
-  constructor(private readonly campaignsService: CampaignsService) {}
+  constructor(
+    private readonly campaignsService: CampaignsService,
+    private readonly systemOperationsService: SystemOperationsService
+  ) {}
 
   @Get()
   listCampaigns() {
@@ -67,12 +71,24 @@ export class CampaignsController {
   }
 
   @Post(":campaignId/approve")
-  approveCampaign(@Param("campaignId") campaignId: string, @RequestContext() context: TenantRequestContext) {
+  async approveCampaign(@Param("campaignId") campaignId: string, @RequestContext() context: TenantRequestContext) {
+    await this.systemOperationsService.assertPreflightGate({
+      context,
+      actionKey: "campaign.approve",
+      entityId: campaignId,
+      warnHandling: "allow"
+    });
     return this.campaignsService.approveCampaign(campaignId, context);
   }
 
   @Post(":campaignId/activate")
-  activateCampaign(@Param("campaignId") campaignId: string, @RequestContext() context: TenantRequestContext) {
+  async activateCampaign(@Param("campaignId") campaignId: string, @RequestContext() context: TenantRequestContext) {
+    await this.systemOperationsService.assertPreflightGate({
+      context,
+      actionKey: "campaign.activate",
+      entityId: campaignId,
+      warnHandling: "allow"
+    });
     return this.campaignsService.activateCampaign(campaignId, context);
   }
 

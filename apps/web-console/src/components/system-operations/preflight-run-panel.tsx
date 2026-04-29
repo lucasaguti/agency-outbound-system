@@ -34,24 +34,20 @@ function badge(status: string) {
 export function PreflightRunPanel({
   latest,
   running,
-  runError,
-  onRun
+  runError
 }: {
   latest: PreflightRunDetail | null;
   running: boolean;
   runError: string | null;
-  onRun: () => void;
 }) {
   return (
     <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 10 }}>
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
         <div>
           <h2 style={{ margin: 0 }}>Preflight execution</h2>
-          <small>Run deterministic, side-effect-free readiness checks.</small>
+          <small>Preflight is auto-executed by baseline, trigger, and transactional guardrail policy.</small>
         </div>
-        <button type="button" onClick={onRun} disabled={running}>
-          {running ? "Running…" : "Run preflight"}
-        </button>
+        <small>{running ? "Executing…" : "Auto mode active"}</small>
       </header>
 
       {runError ? (
@@ -65,7 +61,7 @@ export function PreflightRunPanel({
           state="awaiting_first_run"
           title="No completed preflight run yet"
           description="Operational readiness checks have not produced a completed run on this surface yet."
-          whyNow="Preflight runs are operator/admin-triggered and this panel remains read-only until first completion."
+          whyNow="Preflight runs are automatically executed by scheduler, trigger hooks, and high-impact transactional guardrails."
           whatChangesNext="After the first completed run, status, request metadata, and warning/failure counts will appear here."
         />
       ) : null}

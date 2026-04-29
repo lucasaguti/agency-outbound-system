@@ -59,11 +59,6 @@ export class LlmControlPlaneController {
     return this.llmControlPlaneService.selectPromptVersion(dto.promptVersion, context);
   }
 
-  @Post("run-preflight")
-  runPreflight(@RequestContext() context: TenantRequestContext) {
-    return this.systemOperationsService.runPreflight(context);
-  }
-
   @Get("health")
   async getHealth() {
     const [runtime, systemHealth] = await Promise.all([

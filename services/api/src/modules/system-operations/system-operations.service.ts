@@ -1,4 +1,4 @@
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import { QUEUE_NAMES } from "@repo/contracts";
 import { loadAppEnv } from "@repo/config";
 import {
@@ -17,6 +17,12 @@ import type { TenantRequestContext } from "../../common/types/request-context.ty
 
 type PreflightCheckStatus = "passed" | "warn" | "failed";
 type PreflightRunStatus = "passed" | "warn" | "failed";
+type PreflightRunOrigin =
+  | "SCHEDULED_BASELINE"
+  | "AUTO_TRIGGER_MUTATION"
+  | "AUTO_TRIGGER_DEPLOY_HOOK"
+  | "TRANSACTIONAL_GUARDRAIL";
+type PreflightWarnHandling = "allow" | "block" | "allow_with_override_reason";
 type OperationalHealthStatus = "ok" | "warning" | "degraded" | "down";
 type OperationalHealthArea = "dependencies" | "runtime" | "queues" | "operational";
 
@@ -197,12 +203,26 @@ type LlmPreflightEnvShape = ReturnType<typeof loadAppEnv> & {
 };
 
 @Injectable()
-export class SystemOperationsService {
+export class SystemOperationsService implements OnModuleInit, OnModuleDestroy {
   private readonly env = loadAppEnv() as LlmPreflightEnvShape;
   private readonly logger = new Logger(SystemOperationsService.name);
   private readonly runtimeStaleAfterMs = 15 * 60 * 1000;
   private readonly weeklyBacklogSourceFreshnessMs = 6 * 60 * 60 * 1000;
   private readonly weeklyBacklogLookbackMs = 14 * 24 * 60 * 60 * 1000;
+  private baselineIntervalHandle: NodeJS.Timeout | null = null;
+  private preflightRunning = false;
+  private readonly preflightGatePolicy = {
+    blockOnFailed: true,
+    warnHandling: "allow" as PreflightWarnHandling,
+    maxAgeSecondsForGuardrailUse: 120,
+    cooldownSecondsByOrigin: {
+      SCHEDULED_BASELINE: 15 * 60,
+      AUTO_TRIGGER_MUTATION: 60,
+      AUTO_TRIGGER_DEPLOY_HOOK: 60,
+      TRANSACTIONAL_GUARDRAIL: 10
+    } as Record<PreflightRunOrigin, number>
+  };
+  private readonly lastRunByOrigin = new Map<PreflightRunOrigin, number>();
   private readonly llmAssistQueue = new Queue(QUEUE_NAMES.INGESTION_LLM_ASSIST, {
     connection: {
       url: this.env.REDIS_URL
@@ -223,6 +243,88 @@ export class SystemOperationsService {
     private readonly prismaService: PrismaService,
     private readonly eventLedgerService: EventLedgerService
   ) {}
+
+  onModuleInit() {
+    const every30MinMs = 30 * 60 * 1000;
+    this.baselineIntervalHandle = setInterval(() => {
+      void this.runScheduledBaselinePreflight();
+    }, every30MinMs);
+  }
+
+  onModuleDestroy() {
+    if (this.baselineIntervalHandle) {
+      clearInterval(this.baselineIntervalHandle);
+      this.baselineIntervalHandle = null;
+    }
+  }
+
+  private async runScheduledBaselinePreflight() {
+    await this.runPreflightWithOrigin(
+      {
+        principalId: "system:scheduler",
+        principalEmail: null as unknown as string,
+        principalType: "operator",
+        role: "SYSTEM",
+        requestedFromSurface: "unknown"
+      },
+      "SCHEDULED_BASELINE"
+    );
+  }
+
+  async runPreflightWithOrigin(context: TenantRequestContext, origin: PreflightRunOrigin) {
+    const now = Date.now();
+    const cooldownMs = this.preflightGatePolicy.cooldownSecondsByOrigin[origin] * 1000;
+    const last = this.lastRunByOrigin.get(origin) ?? 0;
+    if (now - last < cooldownMs) {
+      return {
+        skipped: true,
+        reason: "cooldown_active",
+        origin
+      } as const;
+    }
+    if (this.preflightRunning) {
+      return {
+        skipped: true,
+        reason: "run_in_progress",
+        origin
+      } as const;
+    }
+    this.preflightRunning = true;
+    this.lastRunByOrigin.set(origin, now);
+    try {
+      return await this.runPreflight(context, origin);
+    } finally {
+      this.preflightRunning = false;
+    }
+  }
+
+  async assertPreflightGate(input: {
+    context: TenantRequestContext;
+    actionKey: string;
+    entityId?: string;
+    warnHandling?: PreflightWarnHandling;
+  }) {
+    const gateRun = await this.runPreflightWithOrigin(input.context, "TRANSACTIONAL_GUARDRAIL");
+    if ("skipped" in gateRun) {
+      return;
+    }
+    const warnHandling = input.warnHandling ?? this.preflightGatePolicy.warnHandling;
+    const failedChecks = gateRun.checks.filter((check) => check.status === "failed");
+    const warnedChecks = gateRun.checks.filter((check) => check.status === "warn");
+    const blockedByWarn = warnHandling === "block" && warnedChecks.length > 0;
+    const blocked = (this.preflightGatePolicy.blockOnFailed && failedChecks.length > 0) || blockedByWarn;
+    if (blocked) {
+      const reasonCodes = [...failedChecks.map((row) => row.checkKey), ...warnedChecks.map((row) => row.checkKey)].slice(0, 10);
+      const error = new Error("preflight_guardrail_blocked");
+      (error as any).code = "preflight_guardrail_blocked";
+      (error as any).runId = gateRun.runId;
+      (error as any).status = gateRun.status;
+      (error as any).reasonCodes = reasonCodes;
+      (error as any).actionKey = input.actionKey;
+      (error as any).entityId = input.entityId ?? null;
+      throw error;
+    }
+  }
 
   async getPublicHealthSnapshot() {
     const dependencies = await this.safeCollect(
@@ -513,6 +615,14 @@ export class SystemOperationsService {
       {
         status: "warn",
         stale: true,
+        baselineFreshness: {
+          status: "warn",
+          stale: true
+        },
+        guardrailFreshness: {
+          status: "warn",
+          stale: true
+        },
         thresholdHours: this.env.PREFLIGHT_STALE_THRESHOLD_HOURS,
         latestCompletedAt: null,
         latestRunId: null,
@@ -669,11 +779,11 @@ export class SystemOperationsService {
     ]);
     if (preflightFreshness.stale) {
       addReason({
-        code: "preflight_stale",
+        code: "preflight_baseline_stale",
         area: "operational",
         severity: "warning",
         summary: "Latest preflight run is stale.",
-        suggestedAction: "Run preflight and capture evidence before operational changes this shift."
+        suggestedAction: "Automated preflight baseline is stale; verify scheduler + trigger policy health and review latest guardrail-linked preflight evidence."
       });
     }
     if (!timelineRecentEventsAvailable) {
@@ -927,7 +1037,7 @@ export class SystemOperationsService {
     };
   }
 
-  async runPreflight(context: TenantRequestContext) {
+  async runPreflight(context: TenantRequestContext, origin: PreflightRunOrigin = "TRANSACTIONAL_GUARDRAIL") {
     const runId = this.createRunId();
     const startedAt = new Date().toISOString();
 
@@ -938,6 +1048,7 @@ export class SystemOperationsService {
       principalType: context.principalType ?? null,
       role: context.role ?? null,
       requestedFromSurface: context.requestedFromSurface ?? "unknown",
+      origin,
       ipAddress: context.ipAddress ?? null,
       userAgent: context.userAgent ?? null,
       environment: this.env.APP_ENV,
@@ -964,6 +1075,7 @@ export class SystemOperationsService {
       await this.safeWritePreflightEvent(runId, "system.preflight.run_completed", {
         ...baseContext,
         status,
+        origin,
         startedAt,
         completedAt,
         warningCount: checks.filter((check) => check.status === "warn").length,
@@ -1008,6 +1120,7 @@ export class SystemOperationsService {
       await this.safeWritePreflightEvent(runId, "system.preflight.run_completed", {
         ...baseContext,
         status: "failed",
+        origin,
         startedAt,
         completedAt,
         warningCount: 0,
@@ -1052,6 +1165,14 @@ export class SystemOperationsService {
     return {
       status: stale ? "warn" : "ok",
       stale,
+      baselineFreshness: {
+        status: stale ? "warn" : "ok",
+        stale
+      },
+      guardrailFreshness: {
+        status: stale ? "warn" : "ok",
+        stale
+      },
       thresholdHours,
       latestCompletedAt: latest?.completedAt ?? null,
       latestRunId: latest?.runId ?? null,
