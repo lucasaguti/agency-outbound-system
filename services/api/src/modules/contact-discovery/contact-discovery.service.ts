@@ -112,7 +112,22 @@ export class ContactDiscoveryService {
       });
 
       if (accounts.length === 0) {
-        throw new BadRequestException("No eligible canonical accounts found");
+        await prisma.contactDiscoveryRun.update({
+          where: { id: run.id },
+          data: {
+            status: ContactDiscoveryRunStatus.COMPLETED,
+            completedAt: new Date(),
+            countersSummary: this.toJsonInput(counters),
+            errorSummary: null
+          }
+        });
+
+        await this.writeRunEvent(run.id, "contact_discovery_run_completed", context, {
+          ...counters,
+          info: "no_eligible_accounts"
+        });
+
+        return this.getRun(run.id);
       }
 
       for (const account of accounts) {
