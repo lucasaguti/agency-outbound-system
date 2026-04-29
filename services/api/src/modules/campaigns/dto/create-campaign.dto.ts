@@ -75,6 +75,11 @@ export class CreateCampaignDto {
   @IsObject()
   geographyScope?: Record<string, unknown>;
 
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  sendingIdentityId?: string;
+
   @IsString()
   @IsNotEmpty()
   handoffType!: string;

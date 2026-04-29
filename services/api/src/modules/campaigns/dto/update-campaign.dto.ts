@@ -71,6 +71,10 @@ export class UpdateCampaignDto {
 
   @IsOptional()
   @IsString()
+  sendingIdentityId?: string;
+
+  @IsOptional()
+  @IsString()
   handoffType?: string;
 
   @IsOptional()

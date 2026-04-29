@@ -7,6 +7,7 @@ import { MutationStatus } from "@/components/workflow/mutation-status";
 import { createAdminCatalogApi } from "@/features/admin/catalog/api/admin-catalog-api";
 import { createOffersApi } from "@/features/admin/offers/api/offers-api";
 import { createAdminReferenceApi } from "@/features/admin/reference/api/admin-reference-api";
+import { createSendingIdentitiesApi } from "@/features/admin/sending-identities/api/sending-identities-api";
 import { asArray, asString } from "@/features/admin/shared/value-utils";
 import { createCampaignsApi } from "@/features/campaigns/api/campaigns-api";
 import { useApi } from "@/providers/api-provider";
@@ -23,12 +24,14 @@ export function CampaignCreateScreen() {
   const offersApi = useMemo(() => createOffersApi(api), [api]);
   const catalogApi = useMemo(() => createAdminCatalogApi(api), [api]);
   const referenceApi = useMemo(() => createAdminReferenceApi(api), [api]);
+  const sendingIdentitiesApi = useMemo(() => createSendingIdentitiesApi(api), [api]);
 
   const [clients, setClients] = useState<Record<string, unknown>[]>([]);
   const [profiles, setProfiles] = useState<Record<string, unknown>[]>([]);
   const [offers, setOffers] = useState<Record<string, unknown>[]>([]);
   const [playbooks, setPlaybooks] = useState<Record<string, unknown>[]>([]);
   const [presets, setPresets] = useState<Record<string, unknown>[]>([]);
+  const [sendingIdentities, setSendingIdentities] = useState<Record<string, unknown>[]>([]);
 
   const [clientId, setClientId] = useState("");
   const [clientProfileId, setClientProfileId] = useState("");
@@ -36,11 +39,12 @@ export function CampaignCreateScreen() {
   const [playbookId, setPlaybookId] = useState("");
   const [playbookIdOverride, setPlaybookIdOverride] = useState("");
   const [sequencePresetId, setSequencePresetId] = useState("");
+  const [sendingIdentityId, setSendingIdentityId] = useState("");
 
   const [campaignName, setCampaignName] = useState("New Campaign");
   const [campaignType, setCampaignType] = useState<(typeof CAMPAIGN_TYPES)[number]>("AGENCY");
   const [icpSummary, setIcpSummary] = useState("");
-  const [handoffType, setHandoffType] = useState("CALL");
+  const [handoffType, setHandoffType] = useState("EMAIL");
   const [personalizationMode, setPersonalizationMode] = useState<(typeof PERSONALIZATION_MODES)[number]>("MINIMAL");
   const [launchHypothesis, setLaunchHypothesis] = useState("");
   const [successMetricDefinition, setSuccessMetricDefinition] = useState("");
@@ -58,6 +62,23 @@ export function CampaignCreateScreen() {
   const allowedCampaignTypes: Array<(typeof CAMPAIGN_TYPES)[number]> =
     ownershipAccountType === "BUSINESS" ? ["BUSINESS"] : [...CAMPAIGN_TYPES];
 
+  const readySendingIdentities = useMemo(
+    () =>
+      asArray(sendingIdentities).filter((row) => {
+        const status = asString(row.status, "");
+        const warmupState = asString(row.warmupState, "");
+        const reputationStatus = asString(row.reputationStatus, "");
+        const spf = Boolean(row.spfStatus);
+        const dkim = Boolean(row.dkimStatus);
+        const dmarc = Boolean(row.dmarcStatus);
+        const statusReady = status === "AUTHENTICATED" || status === "WARMING" || status === "ACTIVE";
+        const warmupReady = warmupState === "WARMING" || warmupState === "WARMED";
+        const reputationReady = reputationStatus !== "CRITICAL";
+        return statusReady && warmupReady && spf && dkim && dmarc && reputationReady;
+      }),
+    [sendingIdentities]
+  );
+
   useEffect(() => {
     if (!allowedCampaignTypes.includes(campaignType)) {
       setCampaignType(allowedCampaignTypes[0] ?? "BUSINESS");
@@ -68,16 +89,18 @@ export function CampaignCreateScreen() {
     setLoading(true);
     setError(null);
     try {
-      const [clientRows, offerRows, playbookRows, presetRows] = await Promise.all([
+      const [clientRows, offerRows, playbookRows, presetRows, sendingIdentityRows] = await Promise.all([
         referenceApi.listClients(),
         offersApi.list(),
         catalogApi.listPlaybooks(),
-        catalogApi.listSequencePresets()
+        catalogApi.listSequencePresets(),
+        sendingIdentitiesApi.list()
       ]);
       setClients(clientRows);
       setOffers(offerRows);
       setPlaybooks(playbookRows);
       setPresets(presetRows);
+      setSendingIdentities(sendingIdentityRows);
 
       const nextClientId = clientId || asString(clientRows[0]?.id, "");
       const nextPlaybookId = playbookId || asString(playbookRows[0]?.id, "");
@@ -86,6 +109,7 @@ export function CampaignCreateScreen() {
       setPlaybookIdOverride((prev) => prev || nextPlaybookId);
       setOfferProfileId(offerProfileId || asString(offerRows[0]?.id, ""));
       setSequencePresetId(sequencePresetId || asString(presetRows[0]?.id, ""));
+      setSendingIdentityId((prev) => prev || asString(readySendingIdentities[0]?.id, ""));
 
       if (nextClientId) {
         const profileRows = await referenceApi.listClientProfiles(nextClientId);
@@ -98,7 +122,17 @@ export function CampaignCreateScreen() {
     } finally {
       setLoading(false);
     }
-  }, [catalogApi, clientId, offerProfileId, offersApi, playbookId, referenceApi, sequencePresetId]);
+  }, [
+    catalogApi,
+    clientId,
+    offerProfileId,
+    offersApi,
+    playbookId,
+    readySendingIdentities,
+    referenceApi,
+    sendingIdentitiesApi,
+    sequencePresetId
+  ]);
 
   useEffect(() => {
     void loadBase();
@@ -142,6 +176,7 @@ export function CampaignCreateScreen() {
       const created = await campaignsApi.create({
         campaignType,
         clientId: campaignType === "AGENCY" ? clientId : undefined,
+        sendingIdentityId,
         clientProfileId: campaignType === "AGENCY" ? clientProfileId : undefined,
         playbookId: campaignType === "AGENCY" ? playbookIdOverride : undefined,
         offerProfileId: campaignType === "AGENCY" ? offerProfileId : undefined,
@@ -314,12 +349,18 @@ export function CampaignCreateScreen() {
                 />
               </label>
               <label>
-                Sending identity
-                <select value={handoffType} onChange={(e) => setHandoffType(e.target.value)} required={campaignType === "BUSINESS"}>
-                  <option value="EMAIL">EMAIL</option>
-                  <option value="CALL">CALL</option>
-                  <option value="LINKEDIN">LINKEDIN</option>
+                Sending identity (DNS-ready domain)
+                <select value={sendingIdentityId} onChange={(e) => setSendingIdentityId(e.target.value)} required={campaignType === "BUSINESS"}>
+                  <option value="">Select ready identity</option>
+                  {readySendingIdentities.map((row, index) => (
+                    <option key={asString(row.id, `identity-${index}`)} value={asString(row.id, "")}>
+                      {asString(row.domainName, "unknown-domain")} · {asString(row.fromEmail, "")}
+                    </option>
+                  ))}
                 </select>
+                <small style={{ display: "block", marginTop: 4 }}>
+                  Campaign dispatch uses this DNS-authenticated identity. Non-ready identities are hidden.
+                </small>
               </label>
               <label>
                 Schedule / send rules
@@ -468,4 +509,3 @@ export function CampaignCreateScreen() {
     </section>
   );
 }
-

@@ -1055,6 +1055,7 @@ model Campaign {
   geographyScope             Json?
   geographyVerificationThreshold Float                 @default(0.85)
   handoffType                String
+  sendingIdentityId          String?
   personalizationMode        PersonalizationMode      @default(LIGHT)
   compositionPolicy          CampaignCompositionPolicy @default(TEMPLATE_ONLY)
   allowDeterministicFallback Boolean                   @default(true)
@@ -1076,6 +1077,7 @@ model Campaign {
   updatedAt                  DateTime                 @updatedAt
 
   client                     Client?                  @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  sendingIdentity            SendingIdentity?         @relation(fields: [sendingIdentityId], references: [id], onDelete: SetNull)
   clientProfile              ClientProfile            @relation(fields: [clientProfileId], references: [id], onDelete: Restrict)
   playbook                   IndustryPlaybook         @relation(fields: [playbookId], references: [id], onDelete: Restrict)
   offerProfile               OfferProfile             @relation(fields: [offerProfileId], references: [id], onDelete: Restrict)
@@ -1109,6 +1111,7 @@ model Campaign {
   candidateIdentificationRuns CampaignCandidateIdentificationRun[]
 
   @@index([clientId, status])
+  @@index([sendingIdentityId, status])
   @@index([playbookId, status])
   @@index([status])
 }

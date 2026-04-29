@@ -223,6 +223,17 @@ export class CampaignsService {
       context
     });
 
+    if (!dto.sendingIdentityId) {
+      throw new BadRequestException("A DNS-ready sending identity must be selected");
+    }
+
+    const selectedSendingIdentity = await this.resolveSendingIdentityForMutation({
+      sendingIdentityId: dto.sendingIdentityId,
+      campaignType,
+      campaignClientId: dto.clientId,
+      context
+    });
+
     const created = await prisma.campaign.create({
       data: {
         clientId: dto.clientId,
@@ -237,7 +248,8 @@ export class CampaignsService {
         icpSummary: dto.icpSummary,
         offerDefinitionSnapshot: this.toJsonInput(dto.offerDefinitionSnapshot),
         geographyScope: this.toJsonInput(dto.geographyScope),
-        handoffType: dto.handoffType,
+        handoffType: "EMAIL",
+        sendingIdentityId: selectedSendingIdentity.id,
         personalizationMode: dto.personalizationMode,
         templateSet: this.toJsonInput(resolvedAssembly.templateSet),
         dailySendCap: dto.dailySendCap,
@@ -245,7 +257,7 @@ export class CampaignsService {
         minimumEvaluationSentCount: dto.minimumEvaluationSentCount,
         launchHypothesis: dto.launchHypothesis,
         successMetricDefinition: dto.successMetricDefinition
-      },
+      } as any,
       include: {
         evaluationWindow: true
       }
@@ -350,6 +362,16 @@ export class CampaignsService {
       context
     });
 
+    const nextSendingIdentity =
+      dto.sendingIdentityId !== undefined
+        ? await this.resolveSendingIdentityForMutation({
+            sendingIdentityId: dto.sendingIdentityId,
+            campaignType,
+            campaignClientId: nextClientId ?? undefined,
+            context
+          })
+        : null;
+
     const hasProtectedFieldMutations =
       dto.icpDefinition !== undefined ||
       dto.offerProfileId !== undefined ||
@@ -396,7 +418,8 @@ export class CampaignsService {
         icpSummary: dto.icpSummary,
         offerDefinitionSnapshot: this.toJsonInput(dto.offerDefinitionSnapshot),
         geographyScope: this.toJsonInput(dto.geographyScope),
-        handoffType: dto.handoffType,
+        handoffType: "EMAIL",
+        sendingIdentityId: nextSendingIdentity ? nextSendingIdentity.id : undefined,
         personalizationMode: dto.personalizationMode,
         clientProfileId: requestedClientProfileId !== undefined ? resolvedAssembly.clientProfileId : undefined,
         playbookId: requestedPlaybookId !== undefined ? resolvedAssembly.playbookId : undefined,
@@ -411,7 +434,7 @@ export class CampaignsService {
         successMetricDefinition: dto.successMetricDefinition,
         offerProfileId: requestedOfferProfileId !== undefined ? resolvedAssembly.offerProfileId : undefined,
         sequencePresetId: requestedSequencePresetId !== undefined ? resolvedAssembly.sequencePresetId : undefined
-      },
+      } as any,
       include: {
         evaluationWindow: true
       }
@@ -478,25 +501,7 @@ export class CampaignsService {
       }),
       prisma.industryPlaybook.findUnique({ where: { id: (campaign as any).playbookId } }),
       prisma.sequencePreset.findUnique({ where: { id: campaign.sequencePresetId } }),
-      campaign.clientId
-        ? prisma.sendingIdentity.findFirst({
-            where: {
-              clientId: campaign.clientId,
-              status: {
-                in: [
-                  SendingIdentityStatus.AUTHENTICATED,
-                  SendingIdentityStatus.WARMING,
-                  SendingIdentityStatus.ACTIVE
-                ]
-              },
-              spfStatus: true,
-              dkimStatus: true,
-              dmarcStatus: true,
-              warmupState: { in: [WarmupState.WARMING, WarmupState.WARMED] },
-              reputationStatus: { not: ReputationStatus.CRITICAL }
-            }
-          })
-        : Promise.resolve(null),
+      this.resolveReadySendingIdentityForLaunch(campaign as any),
       campaign.clientId
         ? prisma.contact.findMany({
             where: {
@@ -848,8 +853,8 @@ export class CampaignsService {
         key: "sending_identity_ready",
         passed: !!readySendingIdentity,
         details: readySendingIdentity
-          ? "A launch-ready sending identity is available"
-          : "No launch-ready sending identity is available"
+          ? `Selected sending identity is launch-ready (${readySendingIdentity.domainName})`
+          : "Selected sending identity is missing or not launch-ready"
       },
       {
         key: "copy_review_status",
@@ -1810,6 +1815,73 @@ export class CampaignsService {
     return {
       ownerAccountType: client?.tenantAccountType ?? null
     };
+  }
+
+  private async resolveSendingIdentityForMutation(input: {
+    sendingIdentityId: string;
+    campaignType: CampaignType;
+    campaignClientId?: string;
+    context: TenantRequestContext;
+  }) {
+    const sendingIdentity = await prisma.sendingIdentity.findUnique({ where: { id: input.sendingIdentityId } });
+    if (!sendingIdentity) {
+      throw new BadRequestException("Selected sending identity was not found");
+    }
+
+    const scopedClientId = input.context.scopedClientId ?? input.context.clientId ?? null;
+    if (scopedClientId && sendingIdentity.clientId !== scopedClientId) {
+      throw new ForbiddenException("Selected sending identity is outside scoped client boundary");
+    }
+
+    if (input.campaignClientId && sendingIdentity.clientId !== input.campaignClientId) {
+      throw new BadRequestException("Selected sending identity must belong to the campaign client");
+    }
+
+    const ready = this.isSendingIdentityLaunchReady(sendingIdentity);
+    if (!ready) {
+      throw new BadRequestException("Selected sending identity is not DNS/operationally ready for launch");
+    }
+
+    return sendingIdentity;
+  }
+
+  private isSendingIdentityLaunchReady(identity: {
+    status: SendingIdentityStatus;
+    spfStatus: boolean;
+    dkimStatus: boolean;
+    dmarcStatus: boolean;
+    warmupState: WarmupState;
+    reputationStatus: ReputationStatus;
+  }): boolean {
+    const statusReady =
+      identity.status === SendingIdentityStatus.AUTHENTICATED ||
+      identity.status === SendingIdentityStatus.WARMING ||
+      identity.status === SendingIdentityStatus.ACTIVE;
+    return (
+      statusReady &&
+      identity.spfStatus &&
+      identity.dkimStatus &&
+      identity.dmarcStatus &&
+      (identity.warmupState === WarmupState.WARMING || identity.warmupState === WarmupState.WARMED) &&
+      identity.reputationStatus !== ReputationStatus.CRITICAL
+    );
+  }
+
+  private async resolveReadySendingIdentityForLaunch(campaign: {
+    sendingIdentityId: string | null;
+    clientId: string | null;
+  }) {
+    if (!campaign.sendingIdentityId) {
+      return null;
+    }
+    const sendingIdentity = await prisma.sendingIdentity.findUnique({ where: { id: campaign.sendingIdentityId } });
+    if (!sendingIdentity) {
+      return null;
+    }
+    if (campaign.clientId && sendingIdentity.clientId !== campaign.clientId) {
+      return null;
+    }
+    return this.isSendingIdentityLaunchReady(sendingIdentity) ? sendingIdentity : null;
   }
 
   private assertCampaignClientScopeRules(input: {

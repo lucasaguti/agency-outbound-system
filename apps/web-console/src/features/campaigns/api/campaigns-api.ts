@@ -176,6 +176,7 @@ export function createCampaignsApi(request: ApiRequest) {
     create(input: {
       campaignType: "BUSINESS" | "AGENCY";
       clientId?: string;
+      sendingIdentityId?: string;
       clientProfileId?: string;
       playbookId?: string;
       offerProfileId?: string;
