@@ -4,6 +4,18 @@
 
 Define the canonical operator runbook for live runtime validation, including shared harness contracts, evidence conventions, grouped execution, and blocking/non-blocking failure policy.
 
+## Canon traceability and drift governance (Step 198)
+
+- Desired-state architecture source of truth is `desired-state-canon-v1_5.md`.
+- Runtime validation and ops guidance must classify behavior using explicit status labels:
+  - **desired-state compliant**
+  - **transitional compatibility**
+  - **known drift**
+- Transitional compatibility paths are temporary operating allowances and must not be interpreted as desired-state truth.
+- Known drift is implementation lag against canon and must be tracked as remediation work, not normalized architecture.
+- Any rollout/refactor updates in this matrix must map affected checks/policies back to canon clauses and document intentional temporary exceptions.
+- Silent expansion of fallback behavior is disallowed; fallback retention requires verifier coverage and explicit exit criteria.
+
 ## Target safety defaults
 
 - Default evidence environment: `local`
@@ -185,6 +197,12 @@ Step 179 failures are **blocking** when lane-routing governance docs do not clea
 - `pnpm step185:candidate-first-readiness-rollout-docs-runbooks-verification-and-success-gates`
 
 Step 185 failures are **blocking** when rollout guidance does not explicitly cover canonical-only/candidate-only/OR-mode semantics, when invariant safety checks are documented ambiguously as optional under candidate-first contracts, when downstream continuity protections (including `downstream_execution_continuity_ready`) are not represented in verification/runbook guidance, or when agency candidate-first prerequisites and lifecycle audit traceability expectations are missing from operations references.
+
+### Step 198 canon traceability / drift governance / compatibility labeling trust gates
+
+- `pnpm step198:canon-traceability-and-drift-governance-update`
+
+Step 198 failures are **blocking** when operations/runtime governance docs do not explicitly anchor desired-state truth to `desired-state-canon-v1_5.md`, when compatibility behavior is not labeled as transitional, when drift is not classified as implementation lag, or when governance guidance fails to prohibit silent fallback expansion without explicit verifier-gated exit criteria.
 
 ## Step 71 harness commands
 

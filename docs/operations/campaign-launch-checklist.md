@@ -3,6 +3,13 @@
 ## Purpose
 Run deterministic launch checks before enabling sends, using required vs optional grouped readiness and campaign-policy promotion semantics.
 
+## Canon traceability and drift governance (Step 198)
+- Desired-state architectural truth is defined in `desired-state-canon-v1_5.md`.
+- Compatibility behavior in launch surfaces must be labeled **transitional compatibility**, not desired-state primary behavior.
+- Any mismatch between current behavior and the canon is treated as **known drift** (implementation lag), not as architecture truth.
+- Rollout/refactor changes must map back to canon clauses and explicitly call out any intentional temporary exceptions.
+- Silent expansion of fallback behavior is prohibited; fallback paths require explicit governance labeling and exit criteria.
+
 ## Step 117 workspace governance
 - Primary orchestration guidance: [Campaign Launch Workspace Rollout and Governance (Step 117)](./campaign-launch-workspace-rollout-and-governance.md)
 - Use this checklist as concise launch preflight tracking; use the Step 117 guide for stage-model workflow, branch/return authoring rules, and command-center governance.

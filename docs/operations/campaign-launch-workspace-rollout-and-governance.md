@@ -4,6 +4,14 @@
 
 Define the campaign launch workspace as the primary orchestration surface for launch readiness while preserving reusable asset governance and backend enforcement authority.
 
+## Canon traceability and drift governance (Step 198)
+
+- Desired-state architectural source of truth is `desired-state-canon-v1_5.md`.
+- Transitional behavior retained for migration or compatibility must be labeled **transitional compatibility** and never reframed as desired-state primary behavior.
+- Any mismatch between implementation and canon is **known drift** (implementation lag) unless an explicitly approved newer canon supersedes v1.5.
+- Refactor/rollout work must map operational changes back to canon clauses and document intentional temporary exceptions.
+- Fallback scope must not expand silently; any retained fallback behavior requires explicit ownership, verification coverage, and exit criteria.
+
 ## Why the system does not use one giant master launch form
 
 The launch workflow spans reusable objects with different lifecycles and approval boundaries:
