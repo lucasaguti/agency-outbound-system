@@ -82,10 +82,7 @@ const BASE_REQUIRED_CATEGORIES: LaunchCheckCategory[] = [
 ];
 
 const BASE_OPTIONAL_CATEGORIES: LaunchCheckCategory[] = [
-  "copy_governance",
-  "offer_governance",
   "playbook_governance",
-  "preset_governance",
   "strategy_governance",
   "optimization_signals"
 ];
@@ -105,22 +102,15 @@ export const CAMPAIGN_LAUNCH_POLICY_CONTRACTS: Record<CampaignLaunchPolicyContra
       leadReadinessMode: "CANONICAL_ONLY",
       leadReadinessPriority: "canonical_first",
       canonicalCheckTreatmentWhenCandidateSelected: "optionalize",
-      defaultOptionalGovernanceCheckKeys: [
-        "approved_playbook_version",
-        "approved_sequence_preset",
-        "approved_offer_readiness",
-        "copy_review_status",
-        "composer_policy_configured",
-        "composer_fallback_ready"
-      ]
+      defaultOptionalGovernanceCheckKeys: ["playbook_present", "composer_policy_configured", "composer_fallback_ready", "candidate_identification_run_recent"]
     }
   },
   GUIDED_BUSINESS_LAUNCH: {
     id: "GUIDED_BUSINESS_LAUNCH",
     requiredCategories: BASE_REQUIRED_CATEGORIES,
     optionalCategories: BASE_OPTIONAL_CATEGORIES,
-    promotedOptionalCategories: ["copy_governance"],
-    promotedOptionalCheckKeys: ["copy_review_status"],
+    promotedOptionalCategories: [],
+    promotedOptionalCheckKeys: [],
     campaignTypeGuard: "BUSINESS",
     metadata: {
       launchRigor: "guided",
@@ -129,22 +119,15 @@ export const CAMPAIGN_LAUNCH_POLICY_CONTRACTS: Record<CampaignLaunchPolicyContra
       leadReadinessMode: "CANONICAL_ONLY",
       leadReadinessPriority: "canonical_first",
       canonicalCheckTreatmentWhenCandidateSelected: "optionalize",
-      defaultOptionalGovernanceCheckKeys: [
-        "approved_playbook_version",
-        "approved_sequence_preset",
-        "approved_offer_readiness",
-        "copy_review_status",
-        "composer_policy_configured",
-        "composer_fallback_ready"
-      ]
+      defaultOptionalGovernanceCheckKeys: ["playbook_present", "composer_policy_configured", "composer_fallback_ready", "candidate_identification_run_recent"]
     }
   },
   CANDIDATE_FIRST_BUSINESS_LAUNCH: {
     id: "CANDIDATE_FIRST_BUSINESS_LAUNCH",
     requiredCategories: BASE_REQUIRED_CATEGORIES,
     optionalCategories: BASE_OPTIONAL_CATEGORIES,
-    promotedOptionalCategories: ["copy_governance"],
-    promotedOptionalCheckKeys: ["copy_review_status"],
+    promotedOptionalCategories: [],
+    promotedOptionalCheckKeys: [],
     campaignTypeGuard: "BUSINESS",
     metadata: {
       launchRigor: "guided",
@@ -156,34 +139,15 @@ export const CAMPAIGN_LAUNCH_POLICY_CONTRACTS: Record<CampaignLaunchPolicyContra
       rolloutEligibility: "business_opt_in_only",
       visibilityNotes: "Candidate-first lane-aware readiness contract for opt-in BUSINESS rollouts only.",
       observabilityTags: ["candidate_first_business", "lane_mode_foundation", "opt_in_rollout"],
-      defaultOptionalGovernanceCheckKeys: [
-        "approved_playbook_version",
-        "approved_sequence_preset",
-        "approved_offer_readiness",
-        "copy_review_status",
-        "composer_policy_configured",
-        "composer_fallback_ready"
-      ]
+      defaultOptionalGovernanceCheckKeys: ["playbook_present", "composer_policy_configured", "composer_fallback_ready", "candidate_identification_run_recent"]
     }
   },
   GOVERNED_AGENCY_CANDIDATE_FIRST_LAUNCH: {
     id: "GOVERNED_AGENCY_CANDIDATE_FIRST_LAUNCH",
     requiredCategories: BASE_REQUIRED_CATEGORIES,
     optionalCategories: BASE_OPTIONAL_CATEGORIES,
-    promotedOptionalCategories: [
-      "copy_governance",
-      "offer_governance",
-      "playbook_governance",
-      "preset_governance",
-      "strategy_governance"
-    ],
-    promotedOptionalCheckKeys: [
-      "copy_review_status",
-      "approved_offer_readiness",
-      "approved_playbook_version",
-      "approved_sequence_preset",
-      "composer_policy_configured"
-    ],
+    promotedOptionalCategories: ["playbook_governance", "strategy_governance"],
+    promotedOptionalCheckKeys: ["playbook_present", "composer_policy_configured"],
     campaignTypeGuard: "AGENCY",
     metadata: {
       launchRigor: "governed",
@@ -201,34 +165,15 @@ export const CAMPAIGN_LAUNCH_POLICY_CONTRACTS: Record<CampaignLaunchPolicyContra
         "controlled_rollout",
         "immutable_lifecycle_evidence_required"
       ],
-      defaultOptionalGovernanceCheckKeys: [
-        "approved_playbook_version",
-        "approved_sequence_preset",
-        "approved_offer_readiness",
-        "copy_review_status",
-        "composer_policy_configured",
-        "composer_fallback_ready"
-      ]
+      defaultOptionalGovernanceCheckKeys: ["playbook_present", "composer_policy_configured", "composer_fallback_ready", "candidate_identification_run_recent"]
     }
   },
   GOVERNED_AGENCY_CLIENT_LAUNCH: {
     id: "GOVERNED_AGENCY_CLIENT_LAUNCH",
     requiredCategories: BASE_REQUIRED_CATEGORIES,
     optionalCategories: BASE_OPTIONAL_CATEGORIES,
-    promotedOptionalCategories: [
-      "copy_governance",
-      "offer_governance",
-      "playbook_governance",
-      "preset_governance",
-      "strategy_governance"
-    ],
-    promotedOptionalCheckKeys: [
-      "copy_review_status",
-      "approved_offer_readiness",
-      "approved_playbook_version",
-      "approved_sequence_preset",
-      "composer_policy_configured"
-    ],
+    promotedOptionalCategories: ["playbook_governance", "strategy_governance"],
+    promotedOptionalCheckKeys: ["playbook_present", "composer_policy_configured"],
     campaignTypeGuard: "AGENCY",
     metadata: {
       launchRigor: "governed",
@@ -237,14 +182,7 @@ export const CAMPAIGN_LAUNCH_POLICY_CONTRACTS: Record<CampaignLaunchPolicyContra
       leadReadinessMode: "CANONICAL_ONLY",
       leadReadinessPriority: "canonical_first",
       canonicalCheckTreatmentWhenCandidateSelected: "optionalize",
-      defaultOptionalGovernanceCheckKeys: [
-        "approved_playbook_version",
-        "approved_sequence_preset",
-        "approved_offer_readiness",
-        "copy_review_status",
-        "composer_policy_configured",
-        "composer_fallback_ready"
-      ]
+      defaultOptionalGovernanceCheckKeys: ["playbook_present", "composer_policy_configured", "composer_fallback_ready", "candidate_identification_run_recent"]
     }
   }
 };

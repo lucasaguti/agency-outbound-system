@@ -557,6 +557,23 @@ enum ResearchRunStatus {
   DISCARDED
 }
 
+enum CandidateIdentificationRunLane {
+  LANE_A
+  LANE_B
+}
+
+enum CandidateIdentificationRunStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELED
+}
+
+enum CandidateIdentificationExecutionBoundary {
+  ISOLATED_NO_RUNTIME_WRITES
+}
+
 enum HypothesisPipelineStatus {
   HYPOTHESIS_CREATED
   CANONICALIZATION_PENDING
@@ -829,8 +846,28 @@ model Client {
   researchEvidence             ResearchEvidence[]
   fieldProvenance             FieldProvenance[]
   candidateMergeDecisions     CandidateMergeDecision[]
+  candidateIdentificationPolicies CandidateIdentificationPolicy[]
+  candidateIdentificationRuns CampaignCandidateIdentificationRun[]
 
   @@index([status])
+}
+
+model CandidateIdentificationPolicy {
+  id                         String   @id @default(cuid())
+  tenantId                   String?
+  clientId                   String?
+  enabled                    Boolean  @default(true)
+  maxCandidatesPerRun        Int      @default(10)
+  maxRunsPerDay              Int      @default(20)
+  maxTokenBudgetPerRun       Int?
+  maxUsdBudgetPerRun         Decimal? @db.Decimal(10, 2)
+  cooldownMinutesBetweenRuns Int      @default(5)
+  createdAt                  DateTime @default(now())
+  updatedAt                  DateTime @updatedAt
+
+  client                     Client?  @relation(fields: [clientId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, clientId, enabled])
 }
 
 model ClientProfile {
@@ -1069,10 +1106,69 @@ model Campaign {
   candidateMergeDecisions    CandidateMergeDecision[]
   sandboxSessions            CampaignSandboxSession[]
   leadMaterializationRuns    LeadMaterializationRun[]
+  candidateIdentificationRuns CampaignCandidateIdentificationRun[]
 
   @@index([clientId, status])
   @@index([playbookId, status])
   @@index([status])
+}
+
+model CampaignCandidateIdentificationRun {
+  id                        String                                  @id @default(cuid())
+  campaignId                String
+  clientId                  String?
+  lane                      CandidateIdentificationRunLane
+  status                    CandidateIdentificationRunStatus        @default(QUEUED)
+  executionBoundary         CandidateIdentificationExecutionBoundary @default(ISOLATED_NO_RUNTIME_WRITES)
+  playbookId                String
+  sequencePresetId          String
+  offerProfileId            String
+  templateCoverageSatisfied Boolean
+  requestedCandidateCount   Int
+  effectiveCandidateLimit   Int                                     @default(10)
+  tokenBudgetLimit          Int?
+  usdBudgetLimit            Decimal?                                @db.Decimal(10, 2)
+  reasonCodes               String[]                                @default([])
+  policySnapshot            Json
+  diagnostics               Json?
+  failureReason             String?
+  runtimeWriteCount         Int                                     @default(0)
+  artifactStoreWriteCount   Int                                     @default(0)
+  queuedAt                  DateTime                                @default(now())
+  startedAt                 DateTime?
+  finishedAt                DateTime?
+  createdBy                 String?
+  createdAt                 DateTime                                @default(now())
+  updatedAt                 DateTime                                @updatedAt
+
+  campaign                  Campaign                                @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  client                    Client?                                 @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  items                     CampaignCandidateIdentificationRunItem[]
+
+  @@index([campaignId, createdAt])
+  @@index([status, queuedAt])
+  @@index([lane, status])
+}
+
+model CampaignCandidateIdentificationRunItem {
+  id               String                             @id @default(cuid())
+  runId            String
+  rank             Int
+  accountName      String?
+  domain           String?
+  contactFullName  String?
+  contactEmail     String?
+  title            String?
+  geography        String?
+  confidenceScore  Float?
+  sendabilityScore Float?
+  evidenceSummary  String?
+  evidencePayload  Json?
+  createdAt        DateTime                           @default(now())
+
+  run              CampaignCandidateIdentificationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId, rank])
 }
 
 model LeadMaterializationRun {

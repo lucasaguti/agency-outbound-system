@@ -215,6 +215,12 @@ export const LAUNCH_CHECK_DEFINITIONS: Record<string, LaunchCheckDefinition> = {
     label: "Composer fallback readiness",
     tier: "OPTIONAL",
     category: "optimization_signals"
+  },
+  candidate_identification_run_recent: {
+    key: "candidate_identification_run_recent",
+    label: "Recent candidate-identification run available",
+    tier: "OPTIONAL",
+    category: "optimization_signals"
   }
 };
 

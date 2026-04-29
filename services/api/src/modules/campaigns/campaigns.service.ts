@@ -468,7 +468,7 @@ export class CampaignsService {
       throw new NotFoundException("Campaign not found");
     }
 
-    const [offer, approvedReadiness, playbook, sequencePreset, readySendingIdentity, canonicalContacts] = await Promise.all([
+    const [offer, approvedReadiness, playbook, sequencePreset, readySendingIdentity, canonicalContacts, latestCandidateRun] = await Promise.all([
       prisma.offerProfile.findUnique({ where: { id: campaign.offerProfileId } }),
       prisma.offerReadinessReview.findFirst({
         where: {
@@ -511,7 +511,14 @@ export class CampaignsService {
             },
             orderBy: [{ updatedAt: "desc" }]
           })
-        : Promise.resolve([])
+        : Promise.resolve([]),
+      (prisma as any).campaignCandidateIdentificationRun.findFirst({
+        where: {
+          campaignId,
+          status: "COMPLETED"
+        },
+        orderBy: [{ createdAt: "desc" }]
+      })
     ]);
 
     const latestCopyReview = campaign.copyReviews[0];
@@ -894,6 +901,13 @@ export class CampaignsService {
         key: "composer_fallback_ready",
         passed: fallbackReadiness.passed,
         details: fallbackReadiness.details
+      },
+      {
+        key: "candidate_identification_run_recent",
+        passed: Boolean(latestCandidateRun),
+        details: latestCandidateRun
+          ? "A completed candidate-identification run is available for optional launch diagnostics"
+          : "No completed candidate-identification run is available; run is optional and does not block launch"
       }
     ];
 

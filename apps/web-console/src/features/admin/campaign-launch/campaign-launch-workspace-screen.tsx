@@ -4,6 +4,11 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { MutationStatus } from "@/components/workflow/mutation-status";
+import {
+  createCandidateIdentificationRunsApi,
+  type CandidateIdentificationRunLane,
+  type CandidateIdentificationRunRecord
+} from "@/features/admin/campaign-launch/api/candidate-identification-runs-api";
 import { createAdminCatalogApi } from "@/features/admin/catalog/api/admin-catalog-api";
 import { createOffersApi } from "@/features/admin/offers/api/offers-api";
 import { asArray, asString } from "@/features/admin/shared/value-utils";
@@ -27,7 +32,7 @@ const STAGES = [
   {
     key: "strategy",
     title: "Strategy",
-    includes: ["Playbook", "Playbook Version", "Offer"]
+    includes: ["Playbook", "Offer"]
   },
   {
     key: "sequence-copy",
@@ -51,7 +56,6 @@ const TEMPLATE_TYPES = ["FIRST_TOUCH", "FOLLOW_UP_1", "FOLLOW_UP_2", "FOLLOW_UP_
 type WorkspaceDraft = {
   stage: string;
   playbookId: string;
-  playbookVersionId: string;
   offerProfileId: string;
   sequencePresetId: string;
   sandboxSessionId: string;
@@ -115,6 +119,7 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
   const campaignsApi = useMemo(() => createCampaignsApi(api), [api]);
   const catalogApi = useMemo(() => createAdminCatalogApi(api), [api]);
   const offersApi = useMemo(() => createOffersApi(api), [api]);
+  const candidateIdentificationRunsApi = useMemo(() => createCandidateIdentificationRunsApi(api), [api]);
   const sandboxApi = useMemo(() => createCampaignSandboxApi(api), [api]);
   const presetsApi = useMemo(() => createSequencePresetsApi(api), [api]);
   const templatesApi = useMemo(() => createTemplatesApi(api), [api]);
@@ -123,7 +128,6 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
   const [launchChecks, setLaunchChecks] = useState<CampaignLaunchChecksRecord | null>(null);
   const [materializationSummary, setMaterializationSummary] = useState<Record<string, unknown> | null>(null);
   const [playbook, setPlaybook] = useState<Record<string, unknown> | null>(null);
-  const [playbookVersion, setPlaybookVersion] = useState<Record<string, unknown> | null>(null);
   const [offer, setOffer] = useState<Record<string, unknown> | null>(null);
   const [sequencePreset, setSequencePreset] = useState<Record<string, unknown> | null>(null);
   const [copyReviews, setCopyReviews] = useState<Record<string, unknown>[]>([]);
@@ -147,6 +151,9 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
   const [sandboxManualContactIdsText, setSandboxManualContactIdsText] = useState("");
   const [sandboxSyntheticLeadsText, setSandboxSyntheticLeadsText] = useState("");
   const [sandboxStartReason, setSandboxStartReason] = useState("Pre-launch rehearsal run from launch workspace");
+  const [candidateRuns, setCandidateRuns] = useState<CandidateIdentificationRunRecord[]>([]);
+  const [candidateRunLane, setCandidateRunLane] = useState<CandidateIdentificationRunLane>("LANE_A");
+  const [candidateRequestedCount, setCandidateRequestedCount] = useState("10");
   const [loading, setLoading] = useState(true);
   const [mutating, setMutating] = useState(false);
   const [materializing, setMaterializing] = useState(false);
@@ -166,7 +173,6 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
         : {
             stage: selectedStage,
             playbookId: "",
-            playbookVersionId: "",
             offerProfileId: "",
             sequencePresetId: "",
             sandboxSessionId: "",
@@ -188,23 +194,10 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
       setOptionalSectionExpanded(asString(detail.campaignType, "AGENCY") !== "BUSINESS");
       setMaterializationSummary(await campaignsApi.getMaterializationSummary(campaignId).catch(() => null));
 
-      const playbookVersionId = asString(detail.playbookVersionId, "");
       const offerProfileId = asString(detail.offerProfileId, "");
       const sequencePresetId = asString(detail.sequencePresetId, "");
 
-      let versionRecord: Record<string, unknown> | null = null;
       let playbookRecord: Record<string, unknown> | null = null;
-
-      if (playbookVersionId) {
-        const versions = await catalogApi.listPlaybookVersions(asString(detail.playbookId, "")).catch(() => []);
-        versionRecord = asArray(versions).find((row) => asString(row.id, "") === playbookVersionId) ?? null;
-        setPlaybookVersion(versionRecord);
-
-        const playbookIdFromVersion = asString(versionRecord?.playbookId, asString(detail.playbookId, ""));
-        if (playbookIdFromVersion) {
-          playbookRecord = await catalogApi.getPlaybook(playbookIdFromVersion).catch(() => null);
-        }
-      }
 
       if (!playbookRecord) {
         const fallbackPlaybookId = asString(detail.playbookId, "");
@@ -231,6 +224,8 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
 
       const sessions = await sandboxApi.listSessions({ campaignId, limit: 5 }).catch(() => []);
       setSandboxSessions(asArray(sessions));
+      const runRows = await candidateIdentificationRunsApi.list({ campaignId, limit: 10 }).catch(() => []);
+      setCandidateRuns(asArray(runRows));
       const latestSessionId = asString(sessions[0]?.id, "");
       setSelectedSandboxSessionId((prev) => prev || latestSessionId);
 
@@ -269,7 +264,6 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
       saveDraft({
         stage: selectedStage,
         playbookId: currentPlaybookId,
-        playbookVersionId,
         offerProfileId,
         sequencePresetId,
         sandboxSessionId: selectedSandboxSessionId || latestSessionId,
@@ -284,6 +278,7 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
   }, [
     campaignId,
     campaignsApi,
+    candidateIdentificationRunsApi,
     catalogApi,
     offersApi,
     presetsApi,
@@ -444,6 +439,30 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to start sandbox session");
+    } finally {
+      setSandboxMutating(false);
+    }
+  }
+
+  async function onCreateCandidateIdentificationRun() {
+    setSandboxMutating(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const parsedCount = Number(candidateRequestedCount);
+      if (!Number.isFinite(parsedCount) || parsedCount < 1 || parsedCount > 10) {
+        throw new Error("Candidate count must be between 1 and 10.");
+      }
+
+      const created = await candidateIdentificationRunsApi.create({
+        campaignId,
+        lane: candidateRunLane,
+        requestedCandidateCount: Math.trunc(parsedCount)
+      });
+      setNotice(`Candidate-identification run created: ${asString(created.id, "n/a")}`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create candidate-identification run");
     } finally {
       setSandboxMutating(false);
     }
@@ -805,10 +824,6 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
             <ul style={{ margin: 0, paddingLeft: 18 }}>
               <li>Playbook: {asString(playbook?.name, "(missing)")}</li>
               <li>
-                Approved playbook version: {asString(playbookVersion?.versionLabel, "(missing)")} · status:{asString(playbookVersion?.status, "n/a")}
-                {asString(playbookVersion?.status, "") !== "APPROVED" ? " (missing approved version)" : ""}
-              </li>
-              <li>
                 Offer: {asString(offer?.offerName, "(missing)")} · status:{asString(offer?.status, "n/a")}
                 {asString(offer?.status, "") !== "APPROVED" ? " (missing approved offer)" : ""}
               </li>
@@ -821,11 +836,7 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
               <Link href={`/admin/offers/new?returnTo=${encodeURIComponent(returnTo)}&stage=strategy&campaignId=${encodeURIComponent(campaignId)}`}>Create missing offer</Link>
               <Link href={`/admin/offers?returnTo=${encodeURIComponent(returnTo)}&stage=strategy&campaignId=${encodeURIComponent(campaignId)}`}>Replace offer selection</Link>
             </div>
-            {asString(playbookVersion?.status, "") !== "APPROVED" ? (
-              <small style={{ display: "block", marginTop: 6, color: "#7f1d1d" }}>
-                Missing approved playbook version. Create/approve version, then return to this workspace stage.
-              </small>
-            ) : null}
+
           </section>
 
           <section style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
@@ -1001,7 +1012,48 @@ export function CampaignLaunchWorkspaceScreen({ campaignId }: { campaignId: stri
         </section>
 
         <section style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10, marginTop: 10 }}>
-          <h3 style={{ marginTop: 0 }}>Sandbox rehearsal</h3>
+          <h3 style={{ marginTop: 0 }}>Candidate-identification run (optional)</h3>
+          <article style={{ border: "1px solid #bbf7d0", background: "#f0fdf4", borderRadius: 8, padding: 10, marginBottom: 10 }}>
+            <strong>Isolated advisory surface</strong>
+            <div style={{ marginTop: 4 }}>
+              Runs are capped to 10 candidates and remain isolated from runtime/artifact-write paths used by launch execution.
+            </div>
+          </article>
+          <div style={{ display: "grid", gap: 8, marginBottom: 10 }}>
+            <label>
+              Lane
+              <select value={candidateRunLane} onChange={(event) => setCandidateRunLane(event.target.value as CandidateIdentificationRunLane)}>
+                <option value="LANE_A">LANE_A</option>
+                <option value="LANE_B">LANE_B</option>
+              </select>
+            </label>
+            <label>
+              Requested candidate count (1-10)
+              <input type="number" min={1} max={10} value={candidateRequestedCount} onChange={(event) => setCandidateRequestedCount(event.target.value)} />
+            </label>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button type="button" disabled={loading || sandboxMutating} onClick={() => void onCreateCandidateIdentificationRun()}>
+                {sandboxMutating ? "Creating…" : "Create candidate-identification run"}
+              </button>
+            </div>
+            <section style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10 }}>
+              <h4 style={{ marginTop: 0 }}>Recent candidate-identification runs</h4>
+              {candidateRuns.length === 0 ? <p style={{ margin: 0 }}>No candidate-identification runs yet for this campaign.</p> : null}
+              {candidateRuns.length > 0 ? (
+                <ul style={{ margin: 0, paddingLeft: 18 }}>
+                  {candidateRuns.map((run, index) => (
+                    <li key={asString(run.id, `candidate-run-${index}`)}>
+                      {asString(run.id, "n/a")} · lane:{asString(run.lane, "n/a")} · status:{asString(run.status, "n/a")} · limit:
+                      {asString(run.effectiveCandidateLimit, "n/a")} · runtimeWrites:{asString(run.runtimeWriteCount, "0")} · artifactWrites:
+                      {asString(run.artifactStoreWriteCount, "0")}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </section>
+          </div>
+
+          <h4 style={{ marginTop: 12 }}>Sandbox rehearsal (read-only compatibility)</h4>
           <article style={{ border: "1px solid #f59e0b", background: "#fffbeb", borderRadius: 8, padding: 10, marginBottom: 10 }}>
             <strong>Sandbox only — no live dispatch</strong>
             <div style={{ marginTop: 4 }}>
