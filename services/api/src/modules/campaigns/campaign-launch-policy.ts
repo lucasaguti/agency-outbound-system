@@ -343,8 +343,20 @@ function resolveContractId(input: CampaignLaunchPolicyResolverInput): CampaignLa
 
   const candidateFirstEligibility = evaluateCandidateFirstEligibility(input);
   const candidateFirstAgencyEligibility = evaluateCandidateFirstAgencyEligibility(input);
+  const campaignContext = input.campaignType;
+
+  const canApplyOverrideForCampaignContext = (override: CampaignLaunchPolicyContractId): boolean => {
+    if (!campaignContext) {
+      return true;
+    }
+    const guard = CAMPAIGN_LAUNCH_POLICY_CONTRACTS[override]?.campaignTypeGuard;
+    return !guard || guard === campaignContext;
+  };
 
   if (input.contractOverride && CAMPAIGN_LAUNCH_POLICY_CONTRACTS[input.contractOverride]) {
+    if (!canApplyOverrideForCampaignContext(input.contractOverride)) {
+      return campaignContext === "AGENCY" ? "GOVERNED_AGENCY_CLIENT_LAUNCH" : "MINIMAL_BUSINESS_LAUNCH";
+    }
     if (input.contractOverride === "CANDIDATE_FIRST_BUSINESS_LAUNCH") {
       if (candidateFirstEligibility.eligible) {
         return "CANDIDATE_FIRST_BUSINESS_LAUNCH";
@@ -362,9 +374,27 @@ function resolveContractId(input: CampaignLaunchPolicyResolverInput): CampaignLa
     return input.contractOverride;
   }
 
-  const agencyLike = input.campaignType === "AGENCY" || input.accountType === "AGENCY";
+  // Campaign-context-first routing:
+  // 1) campaign context
+  // 2) explicit override (validated above)
+  // 3) account governance overlay only when campaign context is missing.
+  if (campaignContext === "AGENCY") {
+    if (candidateFirstAgencyEligibility.eligible) {
+      return "GOVERNED_AGENCY_CANDIDATE_FIRST_LAUNCH";
+    }
+    return "GOVERNED_AGENCY_CLIENT_LAUNCH";
+  }
 
-  if (agencyLike) {
+  if (campaignContext === "BUSINESS") {
+    if (candidateFirstEligibility.eligible) {
+      return "CANDIDATE_FIRST_BUSINESS_LAUNCH";
+    }
+
+    const guidedBusiness = input.compositionPolicy === "LLM_BOUNDED" || input.compositionPolicy === "LLM_PREMIUM";
+    return guidedBusiness ? "GUIDED_BUSINESS_LAUNCH" : "MINIMAL_BUSINESS_LAUNCH";
+  }
+
+  if (input.accountType === "AGENCY") {
     if (candidateFirstAgencyEligibility.eligible) {
       return "GOVERNED_AGENCY_CANDIDATE_FIRST_LAUNCH";
     }
