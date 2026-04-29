@@ -28,9 +28,7 @@ export function CampaignCreateScreen() {
   const [profiles, setProfiles] = useState<Record<string, unknown>[]>([]);
   const [offers, setOffers] = useState<Record<string, unknown>[]>([]);
   const [playbooks, setPlaybooks] = useState<Record<string, unknown>[]>([]);
-  const [versions, setVersions] = useState<Record<string, unknown>[]>([]);
   const [presets, setPresets] = useState<Record<string, unknown>[]>([]);
-  const [hasApprovedVersion, setHasApprovedVersion] = useState(true);
 
   const [clientId, setClientId] = useState("");
   const [clientProfileId, setClientProfileId] = useState("");
@@ -85,6 +83,7 @@ export function CampaignCreateScreen() {
       const nextPlaybookId = playbookId || asString(playbookRows[0]?.id, "");
       setClientId(nextClientId);
       setPlaybookId(nextPlaybookId);
+      setPlaybookIdOverride((prev) => prev || nextPlaybookId);
       setOfferProfileId(offerProfileId || asString(offerRows[0]?.id, ""));
       setSequencePresetId(sequencePresetId || asString(presetRows[0]?.id, ""));
 
@@ -94,13 +93,6 @@ export function CampaignCreateScreen() {
         setClientProfileId((prev) => prev || asString(profileRows[0]?.id, ""));
       }
 
-      if (nextPlaybookId) {
-        const versionRows = await catalogApi.listPlaybookVersions(nextPlaybookId);
-        setVersions(versionRows);
-        const approvedFirst = versionRows.find((entry) => asString(entry.status, "") === "APPROVED");
-        setPlaybookIdOverride((prev) => prev || asString(approvedFirst?.id, asString(versionRows[0]?.id, "")));
-        setHasApprovedVersion(versionRows.some((entry) => asString(entry.status, "") === "APPROVED"));
-      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load campaign dependencies");
     } finally {
@@ -121,11 +113,7 @@ export function CampaignCreateScreen() {
 
   async function onPlaybookChange(nextPlaybookId: string) {
     setPlaybookId(nextPlaybookId);
-    const versionRows = await catalogApi.listPlaybookVersions(nextPlaybookId);
-    setVersions(versionRows);
-    const approvedFirst = versionRows.find((entry) => asString(entry.status, "") === "APPROVED");
-    setPlaybookIdOverride(asString(approvedFirst?.id, asString(versionRows[0]?.id, "")));
-    setHasApprovedVersion(versionRows.some((entry) => asString(entry.status, "") === "APPROVED"));
+    setPlaybookIdOverride(nextPlaybookId);
   }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -275,25 +263,13 @@ export function CampaignCreateScreen() {
                 Playbook
                 <select value={playbookIdOverride} onChange={(e) => setPlaybookIdOverride(e.target.value)} required>
                   <option value="">Select playbook</option>
-                  {asArray(versions).map((row, index) => (
-                    <option key={asString(row.id, `version-${index}`)} value={asString(row.id, "")}>
-                      {asString(row.versionLabel, asString(row.versionTag))} ({asString(row.status)})
-                      {asString(row.status, "") === "APPROVED" ? " ★ approved" : ""}
+                  {asArray(playbooks).map((row, index) => (
+                    <option key={asString(row.id, `playbook-override-${index}`)} value={asString(row.id, "")}>
+                      {asString(row.name)} ({asString(row.status)})
                     </option>
                   ))}
                 </select>
-                {!hasApprovedVersion ? (
-                  <small style={{ display: "block", marginTop: 4, color: "#7f1d1d" }}>
-                    No approved version exists for this playbook. Create/approve a version before launch readiness.{" "}
-                    <Link href={playbookId ? `/admin/playbooks/${encodeURIComponent(playbookId)}#step107-version-management` : "/admin/playbooks"}>
-                      Open version management
-                    </Link>
-                  </small>
-                ) : (
-                  <small style={{ display: "block", marginTop: 4 }}>
-                    Approved versions are marked with <strong>★ approved</strong>.
-                  </small>
-                )}
+                <small style={{ display: "block", marginTop: 4 }}>Select the playbook to bind for this campaign.</small>
               </label>
               <label>
                 Sequence preset
@@ -412,10 +388,9 @@ export function CampaignCreateScreen() {
                         Playbook override
                         <select value={playbookIdOverride} onChange={(e) => setPlaybookIdOverride(e.target.value)}>
                           <option value="">Auto default</option>
-                          {asArray(versions).map((row, index) => (
-                            <option key={asString(row.id, `version-${index}`)} value={asString(row.id, "")}>
-                              {asString(row.versionLabel, asString(row.versionTag))} ({asString(row.status)})
-                              {asString(row.status, "") === "APPROVED" ? " ★ approved" : ""}
+                          {asArray(playbooks).map((row, index) => (
+                            <option key={asString(row.id, `playbook-override-${index}`)} value={asString(row.id, "")}>
+                              {asString(row.name)} ({asString(row.status)})
                             </option>
                           ))}
                         </select>
@@ -431,11 +406,6 @@ export function CampaignCreateScreen() {
                           ))}
                         </select>
                       </label>
-                      {!hasApprovedVersion ? (
-                        <small style={{ color: "#7f1d1d" }}>
-                          No approved playbook version is currently visible for the selected playbook.
-                        </small>
-                      ) : null}
                     </>
                   ) : null}
                 </div>
