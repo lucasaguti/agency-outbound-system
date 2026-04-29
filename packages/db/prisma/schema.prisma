@@ -939,6 +939,7 @@ model SendingIdentity {
   updatedAt                  DateTime                 @updatedAt
 
   client                     Client                   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaigns                  Campaign[]
   sequenceEnrollments        SequenceEnrollment[]
   messages                   Message[]
   dnsRecords                 SendingIdentityDnsRecord[]
