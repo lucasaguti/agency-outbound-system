@@ -1,4 +1,4 @@
-# Phase 3 Build Step 02 — Data Model and Migrations
+# Phase 4 Build Step 02 — Data Model and Migrations
 
 ## Code changes expected?
 
@@ -6,13 +6,13 @@ Yes.
 
 ## Purpose
 
-Add the Phase 3 launch/readiness/lane-input data model on top of the existing Phase 1/Phase 2 schema.
+Add the Phase 4 candidate pipeline, dedupe, pool population, and pool summary data model on top of the existing Phase 1/2/3 schema.
 
 ## Prerequisites
 
 - Step 00 complete
 - Step 01 baseline verification passed
-- Phase 2 campaign substrate schema exists
+- Phase 3 launch/readiness schema exists
 
 ## Supporting reference
 
@@ -23,84 +23,100 @@ Use:
 
 Make actual repo code changes using the repo's ORM and migration conventions.
 
-### Add or confirm enums
+### Add enums
 
 Add these if they do not already exist:
-- `LaunchReadinessGroupKey`
-- `LaunchReadinessStatus`
-- `CampaignLaunchRecordStatus`
+- `CandidateSourceLane` with `A`, `B`
+- `SourceRunType` with `LAUNCH`, `TEST`, `WEEKLY_REPLENISHMENT`
+- `SourceRunStatus` with `QUEUED`, `RUNNING`, `SUCCEEDED`, `FAILED`, `PARTIAL`
+- `CandidatePoolStatus` with `PENDING`, `READY`, `REJECTED`, `SUPPRESSED`, `DISPATCHED`, `REPLIED`
 
-Do not remove or narrow existing `CampaignStatus` or `CampaignLaneMode` if already present.
-
-### Extend Campaign
-
-Add nullable launch/readiness fields:
-- `lastReadinessSnapshotId`
-- `latestLaunchRecordId`
-- `launchedAt`
-- `activatedAt`
-- `pausedAt`
-- `completedAt`
-
-Use nullable fields to avoid breaking existing Phase 2 campaigns.
+Do not make `TEST`, `WEEKLY_REPLENISHMENT`, `DISPATCHED`, or `REPLIED` operational yet.
 
 ### Add models/tables
 
 Add:
-- `CampaignCsvUpload`
-- `CampaignCandidateDiscoveryConfig`
-- `ProviderCapabilityState` or a safe extension of existing provider capability/config model
-- `CampaignReadinessSnapshot`
-- `CampaignReadinessCheck`
-- `CampaignLaunchRecord`
-- `LaunchRecordEvent`
+- `CandidateSourceRun`
+- `CandidateNormalizationRun`
+- `RawCandidateInput`
+- `OutboundCandidate`
+- `CandidateDedupeDecision`
+- `CandidatePoolPopulationRecord`
+- `CampaignCandidatePoolSummary`
+- `CampaignPoolTarget`
 
-### Relationships and indexes
+### Relationships
 
 Add safe foreign keys/relations where supported:
-- campaign to CSV uploads
-- campaign to discovery config
-- campaign to readiness snapshots
-- readiness snapshot to readiness checks
-- campaign to launch records
-- launch record to launch events
-- launch record to user
-- CSV upload to uploaded user
+- campaign to source runs
+- campaign to normalization runs
+- campaign to raw inputs
+- campaign to outbound candidates
+- campaign to dedupe decisions
+- campaign to population records
+- campaign to pool summary
+- campaign to pool target
+- source run to normalization runs
+- source run to raw inputs
+- source run to dedupe decisions
+- source run to outbound candidates
+- normalization run to outbound candidates
+- population record to launch record
+- source run to initiated user if available
 
-Add indexes for common access patterns:
-- by campaign id
-- by computed/created/uploaded timestamp
-- by latest launch/readiness references where appropriate
+### Indexes and uniqueness
+
+Add indexes for:
+- `campaignId`
+- `candidateSourceRunId`
+- `candidateNormalizationRunId`
+- `campaignLaunchRecordId`
+- source run status
+- candidate status
+- lane source
+- dedupe fingerprint
+- created/updated timestamps where useful
+
+Add uniqueness where safe:
+- one current `CampaignCandidatePoolSummary` per campaign
+- one `CampaignPoolTarget` per campaign unless historical targets are needed
+- `OutboundCandidate(campaignId, dedupeFingerprint)` if supported and aligned with repo dedupe policy
 
 ### Migration safety rules
 
 - Preserve all Phase 1 auth/session tables.
-- Preserve all Phase 2 substrate models and data.
+- Preserve all Phase 2 substrate models/data.
+- Preserve all Phase 3 launch/readiness models/data.
 - Use additive migrations.
 - Do not drop or rename existing columns unless absolutely required and justified.
-- Do not seed candidate/pool/dispatch runtime data.
+- Use nullable fields where needed to avoid breaking existing launched campaigns.
+
+## Out-of-scope guardrails
+
+Do not implement:
+- services
+- API routes
+- UI
+- actual OpenAI calls
+- CSV parsing
+- candidate insertion logic
 
 ## Verification
 
-Run repo-native migration generation and checks.
-
-Minimum expected verification:
-- ORM schema format/validate command if available
-- migration generated or applied against local dev DB according to repo conventions
+Run:
+- migration generation/check
 - typecheck
-- tests/build if feasible
+- build or schema generation commands required by repo
 
 ## Stop point
 
-Stop after data model and migration implementation.
-
-Do not implement validation schemas, services, APIs, or UI yet.
+Stop after data model and migration are implemented and verified.
 
 ## Final response requirements
 
 Final response must include:
 - files changed
 - migration name/path
-- models/enums added or extended
+- enums/models added
 - verification commands run and results
 - blockers/deviations
