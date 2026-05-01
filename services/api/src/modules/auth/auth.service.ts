@@ -1,26 +1,17 @@
 import { HttpException, HttpStatus, Injectable, OnModuleInit, UnauthorizedException } from "@nestjs/common";
 import { loadAppEnv } from "@repo/config";
 import { compareSync, hashSync } from "bcryptjs";
-import { randomUUID } from "node:crypto";
 import type { Response } from "express";
 import * as jwt from "jsonwebtoken";
+import type { Prisma } from "@repo/db";
 import { PrismaService } from "../../infrastructure/prisma/prisma.service";
 import type { SessionLoginDto } from "./dto/session-login.dto";
 import type { AuthTokenPayload } from "./auth.types";
 import type { RequestContext } from "./session-auth.types";
 
-type SessionRecord = {
-  id: string;
-  userId: string;
-  role: "ADMIN";
-  expiresAt: Date;
-  revokedAt: Date | null;
-};
-
 @Injectable()
 export class AuthService implements OnModuleInit {
   private readonly env = loadAppEnv();
-  private readonly sessionStore = new Map<string, SessionRecord>();
   private readonly rateLimitStore = new Map<string, { count: number; firstAt: number }>();
 
   constructor(private readonly prismaService: PrismaService) {}
@@ -83,32 +74,50 @@ export class AuthService implements OnModuleInit {
     const user = await this.prismaService.client.operatorUser.findUnique({ where: { email } });
 
     if (!user || user.status !== "ACTIVE" || user.role !== "ADMIN" || !compareSync(dto.password, user.passwordHash)) {
-      this.recordAudit("login_failure", { email });
+      await this.writeAuthAuditEvent({
+        eventType: "LOGIN_FAILED",
+        userId: user?.id,
+        payload: { email }
+      });
       throw new UnauthorizedException("Invalid credentials");
     }
 
-    const sessionId = randomUUID();
     const now = Date.now();
     const expiresAt = new Date(now + this.sessionTtlHours * 60 * 60 * 1000);
-    this.sessionStore.set(sessionId, {
-      id: sessionId,
-      userId: user.id,
-      role: "ADMIN",
-      expiresAt,
-      revokedAt: null
+    const session = await this.prismaService.client.authSession.create({
+      data: {
+        userId: user.id,
+        status: "ACTIVE",
+        expiresAt,
+        requestMeta: {
+          source: "login"
+        }
+      }
     });
 
-    this.setSessionCookie(res, sessionId, expiresAt);
-    this.recordAudit("login_success", { userId: user.id, email: user.email, sessionId });
+    await this.prismaService.client.operatorUser.update({
+      where: { id: user.id },
+      data: { updatedAt: new Date() }
+    });
+
+    this.setSessionCookie(res, session.id, expiresAt);
+    await this.writeAuthAuditEvent({
+      eventType: "LOGIN_SUCCEEDED",
+      userId: user.id,
+      sessionId: session.id,
+      payload: { email: user.email }
+    });
 
     return {
-      authenticated: true,
-      context: {
-        userId: user.id,
-        role: "ADMIN",
-        sessionId
+      session: {
+        id: session.id,
+        expiresAt: expiresAt.toISOString()
       },
-      expiresAt: expiresAt.toISOString()
+      user: {
+        id: user.id,
+        email: user.email,
+        role: "ADMIN"
+      }
     };
   }
 
@@ -124,14 +133,28 @@ export class AuthService implements OnModuleInit {
     };
   }
 
-  logout(res: Response, context?: RequestContext) {
+  getMe(context?: RequestContext) {
+    if (!context) {
+      throw new UnauthorizedException("Unauthorized");
+    }
+    return {
+      id: context.userId,
+      role: context.role,
+      sessionId: context.sessionId
+    };
+  }
+
+  async logout(res: Response, context?: RequestContext) {
     if (context?.sessionId) {
-      const current = this.sessionStore.get(context.sessionId);
-      if (current) {
-        current.revokedAt = new Date();
-        this.sessionStore.set(context.sessionId, current);
-      }
-      this.recordAudit("logout", { userId: context.userId, sessionId: context.sessionId });
+      await this.prismaService.client.authSession.updateMany({
+        where: { id: context.sessionId, status: "ACTIVE" },
+        data: { status: "REVOKED", revokedAt: new Date() }
+      });
+      await this.writeAuthAuditEvent({
+        eventType: "LOGOUT",
+        userId: context.userId,
+        sessionId: context.sessionId
+      });
     }
 
     this.clearSessionCookie(res);
@@ -146,17 +169,38 @@ export class AuthService implements OnModuleInit {
     }
   }
 
-  resolveContextFromSessionId(sessionId: string | undefined): RequestContext | null {
+  async resolveContextFromSessionId(sessionId: string | undefined): Promise<RequestContext | null> {
     if (!sessionId) return null;
-    const row = this.sessionStore.get(sessionId);
+    const row = await this.prismaService.client.authSession.findUnique({
+      where: { id: sessionId },
+      include: { user: true }
+    });
     if (!row) return null;
+    if (row.status !== "ACTIVE") return null;
     if (row.revokedAt) return null;
     if (row.expiresAt.getTime() <= Date.now()) return null;
+    if (row.user.status !== "ACTIVE" || row.user.role !== "ADMIN") return null;
     return {
       userId: row.userId,
-      role: row.role,
+      role: "ADMIN",
       sessionId: row.id
     };
+  }
+
+  async writeAuthAuditEvent(input: {
+    eventType: string;
+    userId?: string;
+    sessionId?: string;
+    payload?: Record<string, unknown>;
+  }): Promise<void> {
+    await this.prismaService.client.authAuditEvent.create({
+      data: {
+        eventType: input.eventType,
+        userId: input.userId,
+        sessionId: input.sessionId,
+        payload: (input.payload ?? undefined) as Prisma.InputJsonValue | undefined
+      }
+    });
   }
 
   private enforceRateLimit(email: string): void {
@@ -196,16 +240,4 @@ export class AuthService implements OnModuleInit {
     });
   }
 
-  private recordAudit(event: string, payload: Record<string, unknown>): void {
-    // eslint-disable-next-line no-console
-    console.log(
-      JSON.stringify({
-        service: "api",
-        event,
-        category: "auth_audit",
-        payload,
-        timestamp: new Date().toISOString()
-      })
-    );
-  }
 }

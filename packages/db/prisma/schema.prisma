@@ -477,6 +477,18 @@ enum OperatorStatus {
   INACTIVE
 }
 
+enum AuthSessionStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
+enum PreflightStatus {
+  HEALTHY
+  DEGRADED
+  FAILED
+}
+
 enum ClientUserRole {
   VIEWER
   APPROVER
@@ -667,97 +679,97 @@ enum LlmRuntimeMode {
 }
 
 model IndustryPlaybook {
-  id                   String                     @id @default(cuid())
-  name                 String
-  slug                 String                     @unique
-  industryName         String
-  status               PlaybookStatus
-  defaultHandoffType   String
-  description          String?
-  createdAt            DateTime                   @default(now())
-  updatedAt            DateTime                   @updatedAt
+  id                 String         @id @default(cuid())
+  name               String
+  slug               String         @unique
+  industryName       String
+  status             PlaybookStatus
+  defaultHandoffType String
+  description        String?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
 
-  campaigns            Campaign[]
-  templates            Template[]
-  sequencePresets      SequencePreset[]
-  benchmarkProfiles    IndustryBenchmarkProfile[]
-  offers               OfferProfile[]
-  clients              Client[]
+  campaigns         Campaign[]
+  templates         Template[]
+  sequencePresets   SequencePreset[]
+  benchmarkProfiles IndustryBenchmarkProfile[]
+  offers            OfferProfile[]
+  clients           Client[]
 
   @@index([industryName, status])
 }
 
 model Template {
-  id                            String          @id @default(cuid())
-  playbookId                    String
-  templateName                  String
-  templateType                  TemplateType
-  status                        TemplateStatus
-  subjectFramework              String?
-  bodyFramework                 String
-  usageNotes                    String?
-  offerAngle                    String?
-  personaAngle                  String?
-  industryContext               String?
-  recommendedWordCountMin       Int?
-  recommendedWordCountMax       Int?
-  lowercaseSubjectRecommended   Boolean         @default(true)
-  maxIdeasAllowed               Int             @default(1)
-  ctaStyle                      String?
-  personalizationModeSupported  PersonalizationMode?
-  createdAt                     DateTime        @default(now())
-  updatedAt                     DateTime        @updatedAt
+  id                           String               @id @default(cuid())
+  playbookId                   String
+  templateName                 String
+  templateType                 TemplateType
+  status                       TemplateStatus
+  subjectFramework             String?
+  bodyFramework                String
+  usageNotes                   String?
+  offerAngle                   String?
+  personaAngle                 String?
+  industryContext              String?
+  recommendedWordCountMin      Int?
+  recommendedWordCountMax      Int?
+  lowercaseSubjectRecommended  Boolean              @default(true)
+  maxIdeasAllowed              Int                  @default(1)
+  ctaStyle                     String?
+  personalizationModeSupported PersonalizationMode?
+  createdAt                    DateTime             @default(now())
+  updatedAt                    DateTime             @updatedAt
 
-  playbook                      IndustryPlaybook @relation(fields: [playbookId], references: [id], onDelete: Cascade)
-  campaignCopyReviews           CampaignCopyReview[]
-  outboundCompositionRuns       OutboundCompositionRun[]
-  messages                      Message[]
+  playbook                IndustryPlaybook         @relation(fields: [playbookId], references: [id], onDelete: Cascade)
+  campaignCopyReviews     CampaignCopyReview[]
+  outboundCompositionRuns OutboundCompositionRun[]
+  messages                Message[]
 
   @@index([playbookId, templateType, status])
 }
 
 model SequencePreset {
-  id                             String           @id @default(cuid())
-  playbookId                     String
-  name                           String
-  status                         SequencePresetStatus
-  stepCount                      Int
-  stepDefinitions                Json
-  createdAt                      DateTime         @default(now())
-  updatedAt                      DateTime         @updatedAt
+  id              String               @id @default(cuid())
+  playbookId      String
+  name            String
+  status          SequencePresetStatus
+  stepCount       Int
+  stepDefinitions Json
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
 
-  playbook                       IndustryPlaybook @relation(fields: [playbookId], references: [id], onDelete: Cascade)
-  campaigns                      Campaign[]
+  playbook  IndustryPlaybook @relation(fields: [playbookId], references: [id], onDelete: Cascade)
+  campaigns Campaign[]
 
-  @@index([playbookId, status])
   @@unique([playbookId, name])
+  @@index([playbookId, status])
 }
 
 model IndustryBenchmarkProfile {
-  id                        String           @id @default(cuid())
-  playbookId                String
-  name                      String
-  replyRateLow              Float?
-  replyRateHigh             Float?
-  positiveReplyRateLow      Float?
-  positiveReplyRateHigh     Float?
-  qualifiedReplyRateLow     Float?
-  qualifiedReplyRateHigh    Float?
-  expectedHandoffRateLow    Float?
-  expectedHandoffRateHigh   Float?
-  expectedDaysToSignal      Int?
-  notes                     String?
-  createdAt                 DateTime         @default(now())
-  updatedAt                 DateTime         @updatedAt
+  id                      String   @id @default(cuid())
+  playbookId              String
+  name                    String
+  replyRateLow            Float?
+  replyRateHigh           Float?
+  positiveReplyRateLow    Float?
+  positiveReplyRateHigh   Float?
+  qualifiedReplyRateLow   Float?
+  qualifiedReplyRateHigh  Float?
+  expectedHandoffRateLow  Float?
+  expectedHandoffRateHigh Float?
+  expectedDaysToSignal    Int?
+  notes                   String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
 
-  playbook                  IndustryPlaybook @relation(fields: [playbookId], references: [id], onDelete: Cascade)
+  playbook IndustryPlaybook @relation(fields: [playbookId], references: [id], onDelete: Cascade)
 
-  @@index([playbookId])
   @@unique([playbookId, name])
+  @@index([playbookId])
 }
 
 model OfferProfile {
-  id                      String             @id @default(cuid())
+  id                      String      @id @default(cuid())
   clientId                String
   playbookId              String
   offerName               String
@@ -773,81 +785,81 @@ model OfferProfile {
   proofPoints             Json?
   pricingModelSummary     String?
   notes                   String?
-  createdAt               DateTime           @default(now())
-  updatedAt               DateTime           @updatedAt
+  createdAt               DateTime    @default(now())
+  updatedAt               DateTime    @updatedAt
 
-  client                  Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  playbook                IndustryPlaybook   @relation(fields: [playbookId], references: [id], onDelete: Restrict)
-  readinessReviews        OfferReadinessReview[]
-  campaigns               Campaign[]
+  client           Client                 @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  playbook         IndustryPlaybook       @relation(fields: [playbookId], references: [id], onDelete: Restrict)
+  readinessReviews OfferReadinessReview[]
+  campaigns        Campaign[]
 
   @@index([clientId, status])
 }
 
 model OfferReadinessReview {
-  id                      String               @id @default(cuid())
-  offerProfileId          String
-  reviewStatus            OfferReadinessStatus
-  specificOutcomePresent  Boolean              @default(false)
-  timeframePresent        Boolean              @default(false)
-  mechanismPresent        Boolean              @default(false)
-  differentiatorPresent   Boolean              @default(false)
-  riskReversalPresent     Boolean              @default(false)
-  ctaLowFriction          Boolean              @default(false)
-  coldRelevanceScore      Float?
-  reviewNotes             String?
-  reviewedBy              String?
-  reviewedAt              DateTime?
-  createdAt               DateTime             @default(now())
-  updatedAt               DateTime             @updatedAt
+  id                     String               @id @default(cuid())
+  offerProfileId         String
+  reviewStatus           OfferReadinessStatus
+  specificOutcomePresent Boolean              @default(false)
+  timeframePresent       Boolean              @default(false)
+  mechanismPresent       Boolean              @default(false)
+  differentiatorPresent  Boolean              @default(false)
+  riskReversalPresent    Boolean              @default(false)
+  ctaLowFriction         Boolean              @default(false)
+  coldRelevanceScore     Float?
+  reviewNotes            String?
+  reviewedBy             String?
+  reviewedAt             DateTime?
+  createdAt              DateTime             @default(now())
+  updatedAt              DateTime             @updatedAt
 
-  offerProfile            OfferProfile         @relation(fields: [offerProfileId], references: [id], onDelete: Cascade)
+  offerProfile OfferProfile @relation(fields: [offerProfileId], references: [id], onDelete: Cascade)
 
   @@index([offerProfileId, reviewStatus])
 }
 
 model Client {
-  id                           String             @id @default(cuid())
+  id                            String               @id @default(cuid())
   // Step 132 Phase A: transitional owner typing while tenancy split is backfilled.
   // Nullable for compatibility until Phase B classification is complete.
-  tenantAccountType            TenantAccountType?
-  legalName                    String
-  displayName                  String
-  status                       ClientStatus
-  industryPlaybookId           String?
-  primaryContactName           String
-  primaryContactEmail          String
-  commercialModelType          CommercialModelType?
+  tenantAccountType             TenantAccountType?
+  legalName                     String
+  displayName                   String
+  status                        ClientStatus
+  industryPlaybookId            String?
+  primaryContactName            String
+  primaryContactEmail           String
+  commercialModelType           CommercialModelType?
   estimatedMonthlyContractValue Float?
-  createdAt                    DateTime           @default(now())
-  updatedAt                    DateTime           @updatedAt
+  createdAt                     DateTime             @default(now())
+  updatedAt                     DateTime             @updatedAt
 
-  industryPlaybook             IndustryPlaybook?  @relation(fields: [industryPlaybookId], references: [id], onDelete: SetNull)
-  profiles                     ClientProfile[]
-  sendingIdentities            SendingIdentity[]
-  offers                       OfferProfile[]
-  campaigns                    Campaign[]
-  accounts                     Account[]
-  contacts                     Contact[]
-  threads                      Thread[]
-  handoffs                     Handoff[]
-  suppressions                 SuppressionRecord[]
-  weeklyReports                WeeklyReport[]
-  clientUsers                  ClientUser[]
-  ingestionRuns                IngestionRun[]
-  accountCandidates            AccountCandidate[]
-  contactDiscoveryRuns         ContactDiscoveryRun[]
-  contactCandidates            ContactCandidate[]
-  seedResearchProfiles         SeedResearchProfile[]
-  researchRuns                 ResearchRun[]
-  accountHypotheses            AccountHypothesis[]
-  contactHypotheses            ContactHypothesis[]
-  geographyAssessments         GeographyAssessment[]
-  researchEvidence             ResearchEvidence[]
-  fieldProvenance             FieldProvenance[]
-  candidateMergeDecisions     CandidateMergeDecision[]
+  industryPlaybook                IndustryPlaybook?                    @relation(fields: [industryPlaybookId], references: [id], onDelete: SetNull)
+  profiles                        ClientProfile[]
+  sendingIdentities               SendingIdentity[]
+  offers                          OfferProfile[]
+  campaigns                       Campaign[]
+  accounts                        Account[]
+  contacts                        Contact[]
+  threads                         Thread[]
+  handoffs                        Handoff[]
+  suppressions                    SuppressionRecord[]
+  weeklyReports                   WeeklyReport[]
+  clientUsers                     ClientUser[]
+  ingestionRuns                   IngestionRun[]
+  accountCandidates               AccountCandidate[]
+  contactDiscoveryRuns            ContactDiscoveryRun[]
+  contactCandidates               ContactCandidate[]
+  seedResearchProfiles            SeedResearchProfile[]
+  researchRuns                    ResearchRun[]
+  accountHypotheses               AccountHypothesis[]
+  contactHypotheses               ContactHypothesis[]
+  geographyAssessments            GeographyAssessment[]
+  researchEvidence                ResearchEvidence[]
+  fieldProvenance                 FieldProvenance[]
+  candidateMergeDecisions         CandidateMergeDecision[]
   candidateIdentificationPolicies CandidateIdentificationPolicy[]
-  candidateIdentificationRuns CampaignCandidateIdentificationRun[]
+  candidateIdentificationRuns     CampaignCandidateIdentificationRun[]
 
   @@index([status])
 }
@@ -865,106 +877,106 @@ model CandidateIdentificationPolicy {
   createdAt                  DateTime @default(now())
   updatedAt                  DateTime @updatedAt
 
-  client                     Client?  @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  client Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, clientId, enabled])
 }
 
 model ClientProfile {
-  id                             String                @id @default(cuid())
-  clientId                       String
-  serviceGeographies             Json?
-  excludedGeographies            Json?
-  approvedServiceTypes           Json?
-  excludedServiceTypes           Json?
-  approvedAccountTypes           Json?
-  excludedAccountTypes           Json?
-  buyerRoleTargets               Json?
-  offerSummary                   String?
-  handoffOwner                   String?
-  replyOwner                     String?
-  activeFlag                     Boolean               @default(true)
-  maxNewContactsPerDay           Int?
-  maxTouchesPerContact           Int?
-  maxActiveThreads               Int?
-  maxContactsPerAccountWindow    Int?
-  cooldownDaysNoReply            Int?
-  cooldownDaysClosedLost         Int?
-  cooldownDaysDisqualified       Int?
-  manualReviewThreshold          Float?
-  defaultPersonalizationMode     PersonalizationMode   @default(LIGHT)
-  replySlaMinutes                Int                   @default(20)
-  allowedSendDays                String[]              @default(["TUESDAY", "WEDNESDAY", "THURSDAY"])
-  allowedSendWindowStartLocal    String?
-  allowedSendWindowEndLocal      String?
-  campaignFreezeDefaultDays      Int                   @default(14)
-  campaignFreezeDefaultMinSent   Int                   @default(200)
-  highValueAccountDefinition     Json?
-  leadPoolWarningThreshold       Int?
-  createdAt                      DateTime              @default(now())
-  updatedAt                      DateTime              @updatedAt
+  id                           String              @id @default(cuid())
+  clientId                     String
+  serviceGeographies           Json?
+  excludedGeographies          Json?
+  approvedServiceTypes         Json?
+  excludedServiceTypes         Json?
+  approvedAccountTypes         Json?
+  excludedAccountTypes         Json?
+  buyerRoleTargets             Json?
+  offerSummary                 String?
+  handoffOwner                 String?
+  replyOwner                   String?
+  activeFlag                   Boolean             @default(true)
+  maxNewContactsPerDay         Int?
+  maxTouchesPerContact         Int?
+  maxActiveThreads             Int?
+  maxContactsPerAccountWindow  Int?
+  cooldownDaysNoReply          Int?
+  cooldownDaysClosedLost       Int?
+  cooldownDaysDisqualified     Int?
+  manualReviewThreshold        Float?
+  defaultPersonalizationMode   PersonalizationMode @default(LIGHT)
+  replySlaMinutes              Int                 @default(20)
+  allowedSendDays              String[]            @default(["TUESDAY", "WEDNESDAY", "THURSDAY"])
+  allowedSendWindowStartLocal  String?
+  allowedSendWindowEndLocal    String?
+  campaignFreezeDefaultDays    Int                 @default(14)
+  campaignFreezeDefaultMinSent Int                 @default(200)
+  highValueAccountDefinition   Json?
+  leadPoolWarningThreshold     Int?
+  createdAt                    DateTime            @default(now())
+  updatedAt                    DateTime            @updatedAt
 
-  client                         Client                @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  campaigns                      Campaign[]
+  client    Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaigns Campaign[]
 
   @@index([clientId, activeFlag])
 }
 
 model SendingIdentity {
-  id                         String                   @id @default(cuid())
-  clientId                   String
-  domainType                 SendingIdentityDomainType
-  domainName                 String
-  fromName                   String
-  fromEmail                  String
-  provider                   String
-  status                     SendingIdentityStatus
-  spfStatus                  Boolean                  @default(false)
-  dkimStatus                 Boolean                  @default(false)
-  dmarcStatus                Boolean                  @default(false)
-  providerType               SendingIdentityProviderType @default(NONE)
-  providerAuthStatus         SendingIdentityProviderAuthStatus @default(UNCONFIGURED)
-  providerExternalId         String?
-  providerLastCheckedAt      DateTime?
-  providerVerifiedAt         DateTime?
-  providerFailureReasonCode  String?
-  providerMetadata           Json?
-  unsubscribeMode            String?
-  complaintThreshold         Float?
-  bounceThreshold            Float?
-  dailySafeSendCap           Int?
-  warmupState                WarmupState              @default(NOT_STARTED)
-  reputationStatus           ReputationStatus         @default(NORMAL)
-  createdAt                  DateTime                 @default(now())
-  updatedAt                  DateTime                 @updatedAt
+  id                        String                            @id @default(cuid())
+  clientId                  String
+  domainType                SendingIdentityDomainType
+  domainName                String
+  fromName                  String
+  fromEmail                 String
+  provider                  String
+  status                    SendingIdentityStatus
+  spfStatus                 Boolean                           @default(false)
+  dkimStatus                Boolean                           @default(false)
+  dmarcStatus               Boolean                           @default(false)
+  providerType              SendingIdentityProviderType       @default(NONE)
+  providerAuthStatus        SendingIdentityProviderAuthStatus @default(UNCONFIGURED)
+  providerExternalId        String?
+  providerLastCheckedAt     DateTime?
+  providerVerifiedAt        DateTime?
+  providerFailureReasonCode String?
+  providerMetadata          Json?
+  unsubscribeMode           String?
+  complaintThreshold        Float?
+  bounceThreshold           Float?
+  dailySafeSendCap          Int?
+  warmupState               WarmupState                       @default(NOT_STARTED)
+  reputationStatus          ReputationStatus                  @default(NORMAL)
+  createdAt                 DateTime                          @default(now())
+  updatedAt                 DateTime                          @updatedAt
 
-  client                     Client                   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  campaigns                  Campaign[]
-  sequenceEnrollments        SequenceEnrollment[]
-  messages                   Message[]
-  dnsRecords                 SendingIdentityDnsRecord[]
-  dnsCheckRuns               SendingIdentityDnsCheckRun[]
-  dnsProvisioningSessions    SendingIdentityDnsProvisioningSession[]
-  providerAuthSnapshots      SendingIdentityProviderAuthSnapshot[]
+  client                  Client                                  @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaigns               Campaign[]
+  sequenceEnrollments     SequenceEnrollment[]
+  messages                Message[]
+  dnsRecords              SendingIdentityDnsRecord[]
+  dnsCheckRuns            SendingIdentityDnsCheckRun[]
+  dnsProvisioningSessions SendingIdentityDnsProvisioningSession[]
+  providerAuthSnapshots   SendingIdentityProviderAuthSnapshot[]
 
   @@unique([clientId, fromEmail])
   @@index([clientId, status])
 }
 
 model SendingIdentityProviderAuthSnapshot {
-  id                String                           @id @default(cuid())
-  sendingIdentityId String
-  providerType      SendingIdentityProviderType
+  id                 String                            @id @default(cuid())
+  sendingIdentityId  String
+  providerType       SendingIdentityProviderType
   providerExternalId String?
-  providerStatus    SendingIdentityProviderAuthStatus
-  observedAt        DateTime                         @default(now())
-  reasonCodes       String[]                         @default([])
-  payloadEvidence   Json?
-  isLatest          Boolean                          @default(false)
-  createdAt         DateTime                         @default(now())
-  updatedAt         DateTime                         @updatedAt
+  providerStatus     SendingIdentityProviderAuthStatus
+  observedAt         DateTime                          @default(now())
+  reasonCodes        String[]                          @default([])
+  payloadEvidence    Json?
+  isLatest           Boolean                           @default(false)
+  createdAt          DateTime                          @default(now())
+  updatedAt          DateTime                          @updatedAt
 
-  sendingIdentity   SendingIdentity                  @relation(fields: [sendingIdentityId], references: [id], onDelete: Cascade)
+  sendingIdentity SendingIdentity @relation(fields: [sendingIdentityId], references: [id], onDelete: Cascade)
 
   @@index([sendingIdentityId, observedAt])
   @@index([sendingIdentityId, isLatest])
@@ -972,21 +984,21 @@ model SendingIdentityProviderAuthSnapshot {
 }
 
 model SendingIdentityDnsRecord {
-  id                String                        @id @default(cuid())
+  id                String                          @id @default(cuid())
   sendingIdentityId String
   recordType        SendingIdentityDnsRecordType
   purpose           SendingIdentityDnsRecordPurpose
   host              String
   expectedValue     String
   providerRecordId  String?
-  status            SendingIdentityDnsRecordStatus @default(PENDING)
+  status            SendingIdentityDnsRecordStatus  @default(PENDING)
   lastCheckedAt     DateTime?
   ttlSeconds        Int?
   evidence          Json?
-  createdAt         DateTime                      @default(now())
-  updatedAt         DateTime                      @updatedAt
+  createdAt         DateTime                        @default(now())
+  updatedAt         DateTime                        @updatedAt
 
-  sendingIdentity   SendingIdentity               @relation(fields: [sendingIdentityId], references: [id], onDelete: Cascade)
+  sendingIdentity SendingIdentity @relation(fields: [sendingIdentityId], references: [id], onDelete: Cascade)
 
   @@unique([sendingIdentityId, purpose, host])
   @@index([sendingIdentityId, status])
@@ -995,19 +1007,19 @@ model SendingIdentityDnsRecord {
 }
 
 model SendingIdentityDnsCheckRun {
-  id                String                        @id @default(cuid())
+  id                String                           @id @default(cuid())
   sendingIdentityId String
   runKey            String?
-  startedAt         DateTime                      @default(now())
+  startedAt         DateTime                         @default(now())
   finishedAt        DateTime?
   status            SendingIdentityDnsCheckRunStatus @default(QUEUED)
-  reasonCodes       String[]                      @default([])
+  reasonCodes       String[]                         @default([])
   resolverOutput    Json?
   initiatedBy       String?
-  createdAt         DateTime                      @default(now())
-  updatedAt         DateTime                      @updatedAt
+  createdAt         DateTime                         @default(now())
+  updatedAt         DateTime                         @updatedAt
 
-  sendingIdentity   SendingIdentity               @relation(fields: [sendingIdentityId], references: [id], onDelete: Cascade)
+  sendingIdentity SendingIdentity @relation(fields: [sendingIdentityId], references: [id], onDelete: Cascade)
 
   @@index([sendingIdentityId, startedAt])
   @@index([sendingIdentityId, status])
@@ -1015,21 +1027,21 @@ model SendingIdentityDnsCheckRun {
 }
 
 model SendingIdentityDnsProvisioningSession {
-  id                String                               @id @default(cuid())
-  sendingIdentityId String
-  providerMode      SendingIdentityDnsProviderMode
-  idempotencyKey    String
-  status            SendingIdentityDnsProvisioningStatus @default(REQUESTED)
-  startedAt         DateTime                             @default(now())
-  finishedAt        DateTime?
+  id                 String                               @id @default(cuid())
+  sendingIdentityId  String
+  providerMode       SendingIdentityDnsProviderMode
+  idempotencyKey     String
+  status             SendingIdentityDnsProvisioningStatus @default(REQUESTED)
+  startedAt          DateTime                             @default(now())
+  finishedAt         DateTime?
   providerWorkflowId String?
-  reasonCodes       String[]                             @default([])
-  metadata          Json?
-  evidence          Json?
-  createdAt         DateTime                             @default(now())
-  updatedAt         DateTime                             @updatedAt
+  reasonCodes        String[]                             @default([])
+  metadata           Json?
+  evidence           Json?
+  createdAt          DateTime                             @default(now())
+  updatedAt          DateTime                             @updatedAt
 
-  sendingIdentity   SendingIdentity                      @relation(fields: [sendingIdentityId], references: [id], onDelete: Cascade)
+  sendingIdentity SendingIdentity @relation(fields: [sendingIdentityId], references: [id], onDelete: Cascade)
 
   @@unique([sendingIdentityId, idempotencyKey])
   @@index([sendingIdentityId, createdAt])
@@ -1038,77 +1050,77 @@ model SendingIdentityDnsProvisioningSession {
 }
 
 model Campaign {
-  id                         String                    @id @default(cuid())
+  id                             String                    @id @default(cuid())
   // Step 132 Phase A: client linkage becomes nullable to support BUSINESS campaigns.
   // Phase B backfill/classification will populate `campaignType` and normalize linkage.
-  clientId                   String?
+  clientId                       String?
   // Step 132 Phase A: nullable for additive rollout; Phase B fills legacy rows.
-  campaignType               CampaignType?
-  clientProfileId            String
-  playbookId                 String
-  offerProfileId             String
-  sequencePresetId           String
-  campaignName               String
-  status                     CampaignStatus
-  icpDefinition              Json?
-  icpSummary                 String
-  offerDefinitionSnapshot    Json?
-  geographyScope             Json?
-  geographyVerificationThreshold Float                 @default(0.85)
-  handoffType                String
-  sendingIdentityId          String?
-  personalizationMode        PersonalizationMode      @default(LIGHT)
-  compositionPolicy          CampaignCompositionPolicy @default(TEMPLATE_ONLY)
-  allowDeterministicFallback Boolean                   @default(true)
-  requireHumanReviewForPremium Boolean                 @default(false)
-  maxPersonalizationDepth    PersonalizationMode?
-  bannedClaimClasses         Json?
-  subjectLengthLimit         Int?
-  bodyLengthLimit            Int?
-  templateSet                Json?
-  dailySendCap               Int?
-  launchDate                 DateTime?
-  minimumEvaluationDays      Int                      @default(14)
-  minimumEvaluationSentCount Int                      @default(200)
-  freezeUntilAt              DateTime?
-  launchHypothesis           String?
-  successMetricDefinition    String?
-  reviewDate                 DateTime?
-  createdAt                  DateTime                 @default(now())
-  updatedAt                  DateTime                 @updatedAt
+  campaignType                   CampaignType?
+  clientProfileId                String
+  playbookId                     String
+  offerProfileId                 String
+  sequencePresetId               String
+  campaignName                   String
+  status                         CampaignStatus
+  icpDefinition                  Json?
+  icpSummary                     String
+  offerDefinitionSnapshot        Json?
+  geographyScope                 Json?
+  geographyVerificationThreshold Float                     @default(0.85)
+  handoffType                    String
+  sendingIdentityId              String?
+  personalizationMode            PersonalizationMode       @default(LIGHT)
+  compositionPolicy              CampaignCompositionPolicy @default(TEMPLATE_ONLY)
+  allowDeterministicFallback     Boolean                   @default(true)
+  requireHumanReviewForPremium   Boolean                   @default(false)
+  maxPersonalizationDepth        PersonalizationMode?
+  bannedClaimClasses             Json?
+  subjectLengthLimit             Int?
+  bodyLengthLimit                Int?
+  templateSet                    Json?
+  dailySendCap                   Int?
+  launchDate                     DateTime?
+  minimumEvaluationDays          Int                       @default(14)
+  minimumEvaluationSentCount     Int                       @default(200)
+  freezeUntilAt                  DateTime?
+  launchHypothesis               String?
+  successMetricDefinition        String?
+  reviewDate                     DateTime?
+  createdAt                      DateTime                  @default(now())
+  updatedAt                      DateTime                  @updatedAt
 
-  client                     Client?                  @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  sendingIdentity            SendingIdentity?         @relation(fields: [sendingIdentityId], references: [id], onDelete: SetNull)
-  clientProfile              ClientProfile            @relation(fields: [clientProfileId], references: [id], onDelete: Restrict)
-  playbook                   IndustryPlaybook         @relation(fields: [playbookId], references: [id], onDelete: Restrict)
-  offerProfile               OfferProfile             @relation(fields: [offerProfileId], references: [id], onDelete: Restrict)
-  sequencePreset             SequencePreset           @relation(fields: [sequencePresetId], references: [id], onDelete: Restrict)
-  evaluationWindow           CampaignEvaluationWindow?
-  copyReviews                CampaignCopyReview[]
-  economicsSnapshots         CampaignEconomicsSnapshot[]
-  leadPoolSnapshots          LeadPoolSnapshot[]
-  qualificationRecords       LeadQualificationRecord[]
-  sequenceEnrollments        SequenceEnrollment[]
-  outboundCompositionRuns    OutboundCompositionRun[]
-  threads                    Thread[]
-  repliesSla                 ReplySLARecord[]
-  handoffs                   Handoff[]
-  seedAccounts               Account[]                @relation("CampaignInitialAccounts")
-  suppressions               SuppressionRecord[]
-  ingestionRuns              IngestionRun[]
-  accountCandidates          AccountCandidate[]
-  contactDiscoveryRuns       ContactDiscoveryRun[]
-  contactCandidates          ContactCandidate[]
-  seedResearchProfiles       SeedResearchProfile[]
-  researchRuns               ResearchRun[]
-  accountHypotheses          AccountHypothesis[]
-  contactHypotheses          ContactHypothesis[]
-  geographyAssessments       GeographyAssessment[]
-  researchEvidence           ResearchEvidence[]
-  fieldProvenance            FieldProvenance[]
-  candidateMergeDecisions    CandidateMergeDecision[]
-  sandboxSessions            CampaignSandboxSession[]
-  leadMaterializationRuns    LeadMaterializationRun[]
+  client                      Client?                              @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  sendingIdentity             SendingIdentity?                     @relation(fields: [sendingIdentityId], references: [id], onDelete: SetNull)
+  clientProfile               ClientProfile                        @relation(fields: [clientProfileId], references: [id], onDelete: Restrict)
+  playbook                    IndustryPlaybook                     @relation(fields: [playbookId], references: [id], onDelete: Restrict)
+  offerProfile                OfferProfile                         @relation(fields: [offerProfileId], references: [id], onDelete: Restrict)
+  sequencePreset              SequencePreset                       @relation(fields: [sequencePresetId], references: [id], onDelete: Restrict)
+  evaluationWindow            CampaignEvaluationWindow?
+  copyReviews                 CampaignCopyReview[]
+  economicsSnapshots          CampaignEconomicsSnapshot[]
+  leadPoolSnapshots           LeadPoolSnapshot[]
+  qualificationRecords        LeadQualificationRecord[]
+  sequenceEnrollments         SequenceEnrollment[]
+  outboundCompositionRuns     OutboundCompositionRun[]
+  threads                     Thread[]
+  repliesSla                  ReplySLARecord[]
+  handoffs                    Handoff[]
+  seedAccounts                Account[]                            @relation("CampaignInitialAccounts")
+  suppressions                SuppressionRecord[]
+  ingestionRuns               IngestionRun[]
+  accountCandidates           AccountCandidate[]
+  contactDiscoveryRuns        ContactDiscoveryRun[]
+  contactCandidates           ContactCandidate[]
+  seedResearchProfiles        SeedResearchProfile[]
+  researchRuns                ResearchRun[]
+  accountHypotheses           AccountHypothesis[]
+  contactHypotheses           ContactHypothesis[]
+  geographyAssessments        GeographyAssessment[]
+  researchEvidence            ResearchEvidence[]
+  fieldProvenance             FieldProvenance[]
+  candidateMergeDecisions     CandidateMergeDecision[]
+  sandboxSessions             CampaignSandboxSession[]
+  leadMaterializationRuns     LeadMaterializationRun[]
   candidateIdentificationRuns CampaignCandidateIdentificationRun[]
 
   @@index([clientId, status])
@@ -1118,36 +1130,36 @@ model Campaign {
 }
 
 model CampaignCandidateIdentificationRun {
-  id                        String                                  @id @default(cuid())
+  id                        String                                   @id @default(cuid())
   campaignId                String
   clientId                  String?
   lane                      CandidateIdentificationRunLane
-  status                    CandidateIdentificationRunStatus        @default(QUEUED)
+  status                    CandidateIdentificationRunStatus         @default(QUEUED)
   executionBoundary         CandidateIdentificationExecutionBoundary @default(ISOLATED_NO_RUNTIME_WRITES)
   playbookId                String
   sequencePresetId          String
   offerProfileId            String
   templateCoverageSatisfied Boolean
   requestedCandidateCount   Int
-  effectiveCandidateLimit   Int                                     @default(10)
+  effectiveCandidateLimit   Int                                      @default(10)
   tokenBudgetLimit          Int?
-  usdBudgetLimit            Decimal?                                @db.Decimal(10, 2)
-  reasonCodes               String[]                                @default([])
+  usdBudgetLimit            Decimal?                                 @db.Decimal(10, 2)
+  reasonCodes               String[]                                 @default([])
   policySnapshot            Json
   diagnostics               Json?
   failureReason             String?
-  runtimeWriteCount         Int                                     @default(0)
-  artifactStoreWriteCount   Int                                     @default(0)
-  queuedAt                  DateTime                                @default(now())
+  runtimeWriteCount         Int                                      @default(0)
+  artifactStoreWriteCount   Int                                      @default(0)
+  queuedAt                  DateTime                                 @default(now())
   startedAt                 DateTime?
   finishedAt                DateTime?
   createdBy                 String?
-  createdAt                 DateTime                                @default(now())
-  updatedAt                 DateTime                                @updatedAt
+  createdAt                 DateTime                                 @default(now())
+  updatedAt                 DateTime                                 @updatedAt
 
-  campaign                  Campaign                                @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  client                    Client?                                 @relation(fields: [clientId], references: [id], onDelete: SetNull)
-  items                     CampaignCandidateIdentificationRunItem[]
+  campaign Campaign                                 @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  client   Client?                                  @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  items    CampaignCandidateIdentificationRunItem[]
 
   @@index([campaignId, createdAt])
   @@index([status, queuedAt])
@@ -1155,7 +1167,7 @@ model CampaignCandidateIdentificationRun {
 }
 
 model CampaignCandidateIdentificationRunItem {
-  id               String                             @id @default(cuid())
+  id               String   @id @default(cuid())
   runId            String
   rank             Int
   accountName      String?
@@ -1168,9 +1180,9 @@ model CampaignCandidateIdentificationRunItem {
   sendabilityScore Float?
   evidenceSummary  String?
   evidencePayload  Json?
-  createdAt        DateTime                           @default(now())
+  createdAt        DateTime @default(now())
 
-  run              CampaignCandidateIdentificationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  run CampaignCandidateIdentificationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
 
   @@index([runId, rank])
 }
@@ -1188,52 +1200,52 @@ model LeadMaterializationRun {
   createdAt          DateTime                     @default(now())
   updatedAt          DateTime                     @updatedAt
 
-  campaign           Campaign                     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  items              LeadMaterializationRunItem[]
+  campaign Campaign                     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  items    LeadMaterializationRunItem[]
 
   @@index([campaignId, createdAt])
   @@index([surface, status, createdAt])
 }
 
 model LeadMaterializationRunItem {
-  id               String                  @id @default(cuid())
-  runId            String
-  contactId        String?
-  sourcePath       String
-  confidence       Float?
+  id                String   @id @default(cuid())
+  runId             String
+  contactId         String?
+  sourcePath        String
+  confidence        Float?
   sendabilityStatus String?
-  provenanceJson   Json?
-  createdAt        DateTime                @default(now())
-  updatedAt        DateTime                @updatedAt
+  provenanceJson    Json?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
-  run              LeadMaterializationRun  @relation(fields: [runId], references: [id], onDelete: Cascade)
-  contact          Contact?                @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  run     LeadMaterializationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  contact Contact?               @relation(fields: [contactId], references: [id], onDelete: SetNull)
 
   @@index([runId, createdAt])
   @@index([contactId])
 }
 
 model CampaignSandboxSession {
-  id                          String                         @id @default(cuid())
+  id                          String                        @id @default(cuid())
   campaignId                  String
   campaignSnapshotHash        String
   campaignSnapshotJson        Json
   createdBy                   String?
-  status                      CampaignSandboxSessionStatus   @default(CREATED)
+  status                      CampaignSandboxSessionStatus  @default(CREATED)
   mode                        CampaignSandboxMode
   leadSourceMode              CampaignSandboxLeadSourceMode
-  dispatchMode                CampaignSandboxDispatchMode    @default(NO_DISPATCH)
+  dispatchMode                CampaignSandboxDispatchMode   @default(NO_DISPATCH)
   notes                       String?
   comparisonBaselineSessionId String?
-  createdAt                   DateTime                       @default(now())
-  updatedAt                   DateTime                       @updatedAt
+  createdAt                   DateTime                      @default(now())
+  updatedAt                   DateTime                      @updatedAt
 
-  campaign                    Campaign                       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  leads                       CampaignSandboxSessionLead[]
-  artifacts                   CampaignSandboxArtifact[]
-  events                      CampaignSandboxEvent[]
-  reviews                     CampaignSandboxReview[]
-  queueStates                 CampaignSandboxQueueState[]
+  campaign    Campaign                     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  leads       CampaignSandboxSessionLead[]
+  artifacts   CampaignSandboxArtifact[]
+  events      CampaignSandboxEvent[]
+  reviews     CampaignSandboxReview[]
+  queueStates CampaignSandboxQueueState[]
 
   @@index([campaignId, createdAt])
   @@index([campaignSnapshotHash])
@@ -1241,93 +1253,93 @@ model CampaignSandboxSession {
 }
 
 model CampaignSandboxSessionLead {
-  id         String                 @id @default(cuid())
-  sessionId  String
-  contactId  String?
-  accountId  String?
-  leadJson   Json?
-  createdAt  DateTime               @default(now())
-  updatedAt  DateTime               @updatedAt
+  id        String   @id @default(cuid())
+  sessionId String
+  contactId String?
+  accountId String?
+  leadJson  Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  session    CampaignSandboxSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  session CampaignSandboxSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId, createdAt])
 }
 
 model CampaignSandboxArtifact {
-  id          String                 @id @default(cuid())
-  sessionId   String
+  id           String   @id @default(cuid())
+  sessionId    String
   artifactType String
-  payload     Json
-  createdAt   DateTime               @default(now())
-  updatedAt   DateTime               @updatedAt
+  payload      Json
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
-  session     CampaignSandboxSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  session CampaignSandboxSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId, artifactType])
 }
 
 model CampaignSandboxEvent {
-  id         String                 @id @default(cuid())
-  sessionId  String
-  eventType  String
-  payload    Json?
-  createdAt  DateTime               @default(now())
+  id        String   @id @default(cuid())
+  sessionId String
+  eventType String
+  payload   Json?
+  createdAt DateTime @default(now())
 
-  session    CampaignSandboxSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  session CampaignSandboxSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId, createdAt])
   @@index([eventType])
 }
 
 model CampaignSandboxReview {
-  id          String                      @id @default(cuid())
-  sessionId   String
+  id           String                      @id @default(cuid())
+  sessionId    String
   reviewStatus CampaignSandboxReviewStatus @default(PENDING)
-  reviewedBy  String?
-  notes       String?
-  reviewedAt  DateTime?
-  createdAt   DateTime                    @default(now())
-  updatedAt   DateTime                    @updatedAt
+  reviewedBy   String?
+  notes        String?
+  reviewedAt   DateTime?
+  createdAt    DateTime                    @default(now())
+  updatedAt    DateTime                    @updatedAt
 
-  session     CampaignSandboxSession      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  session CampaignSandboxSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId, reviewStatus])
 }
 
 model CampaignSandboxQueueState {
-  id         String                 @id @default(cuid())
+  id         String   @id @default(cuid())
   sessionId  String
   queueKey   String
   stateJson  Json
-  observedAt DateTime               @default(now())
-  createdAt  DateTime               @default(now())
-  updatedAt  DateTime               @updatedAt
+  observedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
-  session    CampaignSandboxSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  session CampaignSandboxSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId, observedAt])
   @@index([queueKey])
 }
 
 model CampaignEvaluationWindow {
-  id                   String                   @id @default(cuid())
-  campaignId           String                   @unique
+  id                   String                 @id @default(cuid())
+  campaignId           String                 @unique
   status               EvaluationWindowStatus
   startsAt             DateTime
   endsAt               DateTime
   minimumSentThreshold Int
-  currentSentCount     Int                      @default(0)
+  currentSentCount     Int                    @default(0)
   overrideReason       String?
   overriddenBy         String?
-  createdAt            DateTime                 @default(now())
-  updatedAt            DateTime                 @updatedAt
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
 
-  campaign             Campaign                 @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
 }
 
 model CampaignCopyReview {
-  id                   String                   @id @default(cuid())
+  id                   String           @id @default(cuid())
   campaignId           String
   templateId           String?
   reviewStatus         CopyReviewStatus
@@ -1341,112 +1353,112 @@ model CampaignCopyReview {
   notes                String?
   reviewedBy           String?
   reviewedAt           DateTime?
-  createdAt            DateTime                 @default(now())
-  updatedAt            DateTime                 @updatedAt
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
 
-  campaign             Campaign                 @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  template             Template?                @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  campaign Campaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  template Template? @relation(fields: [templateId], references: [id], onDelete: SetNull)
 
   @@index([campaignId, reviewStatus])
 }
 
 model CampaignEconomicsSnapshot {
-  id                           String            @id @default(cuid())
-  campaignId                   String
-  periodStart                  DateTime
-  periodEnd                    DateTime
-  emailsSent                   Int               @default(0)
-  infraCostEstimate            Decimal?          @db.Decimal(10, 2)
-  dataCostEstimate             Decimal?          @db.Decimal(10, 2)
-  verificationCostEstimate     Decimal?          @db.Decimal(10, 2)
-  toolingCostEstimate          Decimal?          @db.Decimal(10, 2)
-  estimatedTotalCost           Decimal?          @db.Decimal(10, 2)
-  replyCount                   Int               @default(0)
-  qualifiedReplyCount          Int               @default(0)
-  handoffCount                 Int               @default(0)
-  estimatedCostPerReply        Decimal?          @db.Decimal(10, 2)
-  estimatedCostPerQualifiedReply Decimal?        @db.Decimal(10, 2)
-  estimatedCostPerHandoff      Decimal?          @db.Decimal(10, 2)
-  createdAt                    DateTime          @default(now())
-  updatedAt                    DateTime          @updatedAt
+  id                             String   @id @default(cuid())
+  campaignId                     String
+  periodStart                    DateTime
+  periodEnd                      DateTime
+  emailsSent                     Int      @default(0)
+  infraCostEstimate              Decimal? @db.Decimal(10, 2)
+  dataCostEstimate               Decimal? @db.Decimal(10, 2)
+  verificationCostEstimate       Decimal? @db.Decimal(10, 2)
+  toolingCostEstimate            Decimal? @db.Decimal(10, 2)
+  estimatedTotalCost             Decimal? @db.Decimal(10, 2)
+  replyCount                     Int      @default(0)
+  qualifiedReplyCount            Int      @default(0)
+  handoffCount                   Int      @default(0)
+  estimatedCostPerReply          Decimal? @db.Decimal(10, 2)
+  estimatedCostPerQualifiedReply Decimal? @db.Decimal(10, 2)
+  estimatedCostPerHandoff        Decimal? @db.Decimal(10, 2)
+  createdAt                      DateTime @default(now())
+  updatedAt                      DateTime @updatedAt
 
-  campaign                     Campaign          @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
 
   @@index([campaignId, periodStart, periodEnd])
 }
 
 model LeadPoolSnapshot {
-  id                           String                 @id @default(cuid())
-  campaignId                   String
-  capturedAt                   DateTime               @default(now())
+  id                            String                @id @default(cuid())
+  campaignId                    String
+  capturedAt                    DateTime              @default(now())
   estimatedTotalAccountsInScope Int?
-  accountsContactedCount       Int                    @default(0)
-  accountsRemainingEstimate    Int?
-  contactsContactedCount       Int                    @default(0)
-  contactsRemainingEstimate    Int?
-  replySaturationIndicator     Float?
-  cooldownPopulationCount      Int                    @default(0)
-  warningStatus                LeadPoolWarningStatus  @default(NORMAL)
-  createdAt                    DateTime               @default(now())
-  updatedAt                    DateTime               @updatedAt
+  accountsContactedCount        Int                   @default(0)
+  accountsRemainingEstimate     Int?
+  contactsContactedCount        Int                   @default(0)
+  contactsRemainingEstimate     Int?
+  replySaturationIndicator      Float?
+  cooldownPopulationCount       Int                   @default(0)
+  warningStatus                 LeadPoolWarningStatus @default(NORMAL)
+  createdAt                     DateTime              @default(now())
+  updatedAt                     DateTime              @updatedAt
 
-  campaign                     Campaign               @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
 
   @@index([campaignId, capturedAt])
 }
 
 model Account {
-  id                     String              @id @default(cuid())
-  clientId               String
-  initialCampaignId      String?
-  accountName            String
-  websiteOrDomain        String?
-  geography              String
-  accountType            String
-  industrySegment        String?
-  fitStatus              FitStatus           @default(UNKNOWN)
-  sourceProvenance       Json?
-  highValueAccountFlag   Boolean             @default(false)
-  triggerContext         Json?
-  accountPriorityScore   Int?
-  createdAt              DateTime            @default(now())
-  updatedAt              DateTime            @updatedAt
+  id                   String    @id @default(cuid())
+  clientId             String
+  initialCampaignId    String?
+  accountName          String
+  websiteOrDomain      String?
+  geography            String
+  accountType          String
+  industrySegment      String?
+  fitStatus            FitStatus @default(UNKNOWN)
+  sourceProvenance     Json?
+  highValueAccountFlag Boolean   @default(false)
+  triggerContext       Json?
+  accountPriorityScore Int?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
 
-  client                 Client              @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  initialCampaign        Campaign?           @relation("CampaignInitialAccounts", fields: [initialCampaignId], references: [id], onDelete: SetNull)
-  contacts               Contact[]
+  client                  Client                   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  initialCampaign         Campaign?                @relation("CampaignInitialAccounts", fields: [initialCampaignId], references: [id], onDelete: SetNull)
+  contacts                Contact[]
   outboundCompositionRuns OutboundCompositionRun[]
-  threads                Thread[]
-  handoffs               Handoff[]
-  accountCandidates      AccountCandidate[]
-  contactCandidates      ContactCandidate[]
-  accountHypotheses      AccountHypothesis[]
-  seedProfileLinks       SeedResearchProfile[] @relation("SeedProfileLinkedCanonicalAccount")
-  researchRunLinks       ResearchRun[]         @relation("ResearchRunLinkedCanonicalAccount")
+  threads                 Thread[]
+  handoffs                Handoff[]
+  accountCandidates       AccountCandidate[]
+  contactCandidates       ContactCandidate[]
+  accountHypotheses       AccountHypothesis[]
+  seedProfileLinks        SeedResearchProfile[]    @relation("SeedProfileLinkedCanonicalAccount")
+  researchRunLinks        ResearchRun[]            @relation("ResearchRunLinkedCanonicalAccount")
 
   @@index([clientId, geography])
 }
 
 model IngestionRun {
-  id                String             @id @default(cuid())
-  clientId          String
-  campaignId        String?
-  runType           String
-  status            IngestionRunStatus @default(CREATED)
-  requestedBy       String?
-  querySpec         Json?
-  startedAt         DateTime?
-  completedAt       DateTime?
-  errorSummary      String?
-  countersSummary   Json?
-  dryRun            Boolean            @default(false)
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @updatedAt
+  id              String             @id @default(cuid())
+  clientId        String
+  campaignId      String?
+  runType         String
+  status          IngestionRunStatus @default(CREATED)
+  requestedBy     String?
+  querySpec       Json?
+  startedAt       DateTime?
+  completedAt     DateTime?
+  errorSummary    String?
+  countersSummary Json?
+  dryRun          Boolean            @default(false)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
 
-  client            Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  campaign          Campaign?          @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  sourceExecutions  IngestionSourceExecution[]
-  accountCandidates AccountCandidate[]
+  client               Client                     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign             Campaign?                  @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  sourceExecutions     IngestionSourceExecution[]
+  accountCandidates    AccountCandidate[]
   contactDiscoveryRuns ContactDiscoveryRun[]
 
   @@index([clientId, status, createdAt])
@@ -1454,60 +1466,60 @@ model IngestionRun {
 }
 
 model IngestionSourceExecution {
-  id              String             @id @default(cuid())
+  id              String              @id @default(cuid())
   ingestionRunId  String
   sourceType      IngestionSourceType
   sourceName      String
-  status          IngestionRunStatus @default(CREATED)
+  status          IngestionRunStatus  @default(CREATED)
   requestPayload  Json?
   responseSummary Json?
   startedAt       DateTime?
   completedAt     DateTime?
   errorSummary    String?
-  createdAt       DateTime           @default(now())
-  updatedAt       DateTime           @updatedAt
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
 
-  ingestionRun    IngestionRun       @relation(fields: [ingestionRunId], references: [id], onDelete: Cascade)
+  ingestionRun      IngestionRun       @relation(fields: [ingestionRunId], references: [id], onDelete: Cascade)
   accountCandidates AccountCandidate[]
 
   @@index([ingestionRunId, sourceType, createdAt])
 }
 
 model AccountCandidate {
-  id                 String                   @id @default(cuid())
-  ingestionRunId     String
-  sourceExecutionId  String?
-  clientId           String
-  campaignId         String?
-  rawSourceId        String?
-  accountName        String
-  websiteOrDomain    String?
-  geography          String
-  accountType        String
-  industrySegment    String?
-  sourceProvenance   Json?
-  sourceConfidence   Float?
-  canonicalizationKey String
-  status             IngestionCandidateStatus @default(DISCOVERED)
-  rejectionReason    String?
-  linkedAccountId    String?
-  validationSummary  Json?
-  fitSummary         Json?
-  llmFitScore        Float?
-  llmSummary         String?
+  id                      String                   @id @default(cuid())
+  ingestionRunId          String
+  sourceExecutionId       String?
+  clientId                String
+  campaignId              String?
+  rawSourceId             String?
+  accountName             String
+  websiteOrDomain         String?
+  geography               String
+  accountType             String
+  industrySegment         String?
+  sourceProvenance        Json?
+  sourceConfidence        Float?
+  canonicalizationKey     String
+  status                  IngestionCandidateStatus @default(DISCOVERED)
+  rejectionReason         String?
+  linkedAccountId         String?
+  validationSummary       Json?
+  fitSummary              Json?
+  llmFitScore             Float?
+  llmSummary              String?
   llmPersonalizationNotes Json?
-  llmAssistStatus    LlmAssistStatus          @default(NOT_RUN)
-  llmEvidenceSummary Json?
-  llmModelName       String?
-  llmGeneratedAt     DateTime?
-  createdAt          DateTime                 @default(now())
-  updatedAt          DateTime                 @updatedAt
+  llmAssistStatus         LlmAssistStatus          @default(NOT_RUN)
+  llmEvidenceSummary      Json?
+  llmModelName            String?
+  llmGeneratedAt          DateTime?
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @updatedAt
 
-  ingestionRun       IngestionRun             @relation(fields: [ingestionRunId], references: [id], onDelete: Cascade)
-  sourceExecution    IngestionSourceExecution? @relation(fields: [sourceExecutionId], references: [id], onDelete: SetNull)
-  client             Client                   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  campaign           Campaign?                @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  linkedAccount      Account?                 @relation(fields: [linkedAccountId], references: [id], onDelete: SetNull)
+  ingestionRun    IngestionRun              @relation(fields: [ingestionRunId], references: [id], onDelete: Cascade)
+  sourceExecution IngestionSourceExecution? @relation(fields: [sourceExecutionId], references: [id], onDelete: SetNull)
+  client          Client                    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign        Campaign?                 @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  linkedAccount   Account?                  @relation(fields: [linkedAccountId], references: [id], onDelete: SetNull)
 
   @@index([ingestionRunId, status, createdAt])
   @@index([clientId, campaignId, status])
@@ -1516,26 +1528,26 @@ model AccountCandidate {
 }
 
 model ContactDiscoveryRun {
-  id                      String                    @id @default(cuid())
-  clientId                String
-  campaignId              String?
-  ingestionRunId          String?
+  id                       String                    @id @default(cuid())
+  clientId                 String
+  campaignId               String?
+  ingestionRunId           String?
   accountCandidateBatchRef String?
-  status                  ContactDiscoveryRunStatus @default(CREATED)
-  requestedBy             String?
-  querySpec               Json?
-  startedAt               DateTime?
-  completedAt             DateTime?
-  errorSummary            String?
-  countersSummary         Json?
-  dryRun                  Boolean                   @default(false)
-  createdAt               DateTime                  @default(now())
-  updatedAt               DateTime                  @updatedAt
+  status                   ContactDiscoveryRunStatus @default(CREATED)
+  requestedBy              String?
+  querySpec                Json?
+  startedAt                DateTime?
+  completedAt              DateTime?
+  errorSummary             String?
+  countersSummary          Json?
+  dryRun                   Boolean                   @default(false)
+  createdAt                DateTime                  @default(now())
+  updatedAt                DateTime                  @updatedAt
 
-  client                  Client                    @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  campaign                Campaign?                 @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  ingestionRun            IngestionRun?             @relation(fields: [ingestionRunId], references: [id], onDelete: SetNull)
-  candidates              ContactCandidate[]
+  client       Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign     Campaign?          @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  ingestionRun IngestionRun?      @relation(fields: [ingestionRunId], references: [id], onDelete: SetNull)
+  candidates   ContactCandidate[]
 
   @@index([clientId, status, createdAt])
   @@index([campaignId, createdAt])
@@ -1543,47 +1555,47 @@ model ContactDiscoveryRun {
 }
 
 model ContactCandidate {
-  id                     String                    @id @default(cuid())
-  contactDiscoveryRunId  String
-  clientId               String
-  campaignId             String?
-  accountId              String?
-  rawSourceId            String?
-  firstName              String
-  lastName               String?
-  title                  String?
-  buyerRoleClassification String?
-  email                  String?
-  phone                  String?
-  location               String?
-  sourceProvenance       Json?
-  sourceConfidence       Float?
-  accountLinkConfidence  Float?
-  emailVerificationStatus ContactVerificationStatus?
-  roleFitSummary         Json?
-  sendabilityRecommendation Json?
+  id                             String                     @id @default(cuid())
+  contactDiscoveryRunId          String
+  clientId                       String
+  campaignId                     String?
+  accountId                      String?
+  rawSourceId                    String?
+  firstName                      String
+  lastName                       String?
+  title                          String?
+  buyerRoleClassification        String?
+  email                          String?
+  phone                          String?
+  location                       String?
+  sourceProvenance               Json?
+  sourceConfidence               Float?
+  accountLinkConfidence          Float?
+  emailVerificationStatus        ContactVerificationStatus?
+  roleFitSummary                 Json?
+  sendabilityRecommendation      Json?
   llmRoleClassificationSuggested String?
-  llmFitScore             Float?
-  llmSummary              String?
-  llmPersonalizationNotes Json?
-  llmAssistStatus         LlmAssistStatus          @default(NOT_RUN)
-  llmEvidenceSummary      Json?
-  llmModelName            String?
-  llmGeneratedAt          DateTime?
-  requiredFieldSupportStatus String?
-  requiredFieldSupportSummary Json?
-  status                 ContactCandidateStatus     @default(DISCOVERED)
-  linkedContactId        String?
-  rejectionReason        String?
-  reviewReason           String?
-  createdAt              DateTime                   @default(now())
-  updatedAt              DateTime                   @updatedAt
+  llmFitScore                    Float?
+  llmSummary                     String?
+  llmPersonalizationNotes        Json?
+  llmAssistStatus                LlmAssistStatus            @default(NOT_RUN)
+  llmEvidenceSummary             Json?
+  llmModelName                   String?
+  llmGeneratedAt                 DateTime?
+  requiredFieldSupportStatus     String?
+  requiredFieldSupportSummary    Json?
+  status                         ContactCandidateStatus     @default(DISCOVERED)
+  linkedContactId                String?
+  rejectionReason                String?
+  reviewReason                   String?
+  createdAt                      DateTime                   @default(now())
+  updatedAt                      DateTime                   @updatedAt
 
-  contactDiscoveryRun    ContactDiscoveryRun        @relation(fields: [contactDiscoveryRunId], references: [id], onDelete: Cascade)
-  client                 Client                     @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  campaign               Campaign?                  @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  account                Account?                   @relation(fields: [accountId], references: [id], onDelete: SetNull)
-  linkedContact          Contact?                   @relation(fields: [linkedContactId], references: [id], onDelete: SetNull)
+  contactDiscoveryRun ContactDiscoveryRun @relation(fields: [contactDiscoveryRunId], references: [id], onDelete: Cascade)
+  client              Client              @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign            Campaign?           @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  account             Account?            @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  linkedContact       Contact?            @relation(fields: [linkedContactId], references: [id], onDelete: SetNull)
 
   @@index([contactDiscoveryRunId, status, createdAt])
   @@index([clientId, campaignId, status])
@@ -1593,34 +1605,34 @@ model ContactCandidate {
 }
 
 model SeedResearchProfile {
-  id               String                    @id @default(cuid())
-  clientId         String
-  campaignId       String?
-  status           SeedResearchProfileStatus @default(CREATED)
-  sourceType       SeedResearchSourceType    @default(MOCK)
-  requestedBy      String?
-  sourceLabel      String?
-  sourceRef        String?
-  seedPayload      Json?
-  normalizedSeed   Json?
-  usageRestrictionClass String?
-  autoLaunchResearch Boolean                 @default(false)
-  linkedCanonicalAccountId String?
-  lastResearchRunId  String?
+  id                        String                    @id @default(cuid())
+  clientId                  String
+  campaignId                String?
+  status                    SeedResearchProfileStatus @default(CREATED)
+  sourceType                SeedResearchSourceType    @default(MOCK)
+  requestedBy               String?
+  sourceLabel               String?
+  sourceRef                 String?
+  seedPayload               Json?
+  normalizedSeed            Json?
+  usageRestrictionClass     String?
+  autoLaunchResearch        Boolean                   @default(false)
+  linkedCanonicalAccountId  String?
+  lastResearchRunId         String?
   supersededBySeedProfileId String?
-  notes            String?
-  blockedReason    String?
-  errorSummary     String?
-  createdAt        DateTime                  @default(now())
-  updatedAt        DateTime                  @updatedAt
+  notes                     String?
+  blockedReason             String?
+  errorSummary              String?
+  createdAt                 DateTime                  @default(now())
+  updatedAt                 DateTime                  @updatedAt
 
-  client           Client                    @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  campaign         Campaign?                 @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  linkedCanonicalAccount Account?            @relation("SeedProfileLinkedCanonicalAccount", fields: [linkedCanonicalAccountId], references: [id], onDelete: SetNull)
-  lastResearchRun  ResearchRun?              @relation("SeedProfileLastResearchRun", fields: [lastResearchRunId], references: [id], onDelete: SetNull)
-  supersededBySeedProfile SeedResearchProfile? @relation("SeedProfileSupersession", fields: [supersededBySeedProfileId], references: [id], onDelete: SetNull)
-  supersededSeedProfiles SeedResearchProfile[] @relation("SeedProfileSupersession")
-  researchRuns     ResearchRun[]
+  client                  Client                @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign                Campaign?             @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  linkedCanonicalAccount  Account?              @relation("SeedProfileLinkedCanonicalAccount", fields: [linkedCanonicalAccountId], references: [id], onDelete: SetNull)
+  lastResearchRun         ResearchRun?          @relation("SeedProfileLastResearchRun", fields: [lastResearchRunId], references: [id], onDelete: SetNull)
+  supersededBySeedProfile SeedResearchProfile?  @relation("SeedProfileSupersession", fields: [supersededBySeedProfileId], references: [id], onDelete: SetNull)
+  supersededSeedProfiles  SeedResearchProfile[] @relation("SeedProfileSupersession")
+  researchRuns            ResearchRun[]
 
   @@index([clientId, status, createdAt])
   @@index([campaignId, status, createdAt])
@@ -1630,59 +1642,59 @@ model SeedResearchProfile {
 }
 
 model ResearchRun {
-  id                  String            @id @default(cuid())
-  clientId            String
-  campaignId          String?
-  seedResearchProfileId String?
-  laneType            ResearchLaneType
-  status              ResearchRunStatus @default(QUEUED)
-  idempotencyFingerprint String?
-  rerunKind           String?
-  rerunReason         String?
-  forceRerun          Boolean           @default(false)
-  inFlightGroupKey    String?
-  requestedBy         String?
-  linkedCanonicalAccountId String?
-  linkedCanonicalContactIds String[]   @default([])
-  duplicateOfResearchRunId String?
-  querySpec           Json?
-  countersSummary     Json?
-  evidenceSummary     Json?
-  provider            String?
-  modelName           String?
-  requestId           String?
-  workerJobId         String?
-  promptVersion       String?
+  id                           String            @id @default(cuid())
+  clientId                     String
+  campaignId                   String?
+  seedResearchProfileId        String?
+  laneType                     ResearchLaneType
+  status                       ResearchRunStatus @default(QUEUED)
+  idempotencyFingerprint       String?
+  rerunKind                    String?
+  rerunReason                  String?
+  forceRerun                   Boolean           @default(false)
+  inFlightGroupKey             String?
+  requestedBy                  String?
+  linkedCanonicalAccountId     String?
+  linkedCanonicalContactIds    String[]          @default([])
+  duplicateOfResearchRunId     String?
+  querySpec                    Json?
+  countersSummary              Json?
+  evidenceSummary              Json?
+  provider                     String?
+  modelName                    String?
+  requestId                    String?
+  workerJobId                  String?
+  promptVersion                String?
   geoVerificationPromptVersion String?
-  toolPolicyVersion   String?
-  outputSchemaVersion String?
-  confidenceSchemaVersion String?
-  structuredOutputStatus String?
-  contractValidationStatus String?
-  contractFailureReason String?
-  durationMs          Int?
-  attemptCount        Int               @default(0)
-  lastError           String?
-  reviewRecommendation String?
-  startedAt           DateTime?
-  completedAt         DateTime?
-  errorSummary        String?
-  createdAt           DateTime          @default(now())
-  updatedAt           DateTime          @updatedAt
+  toolPolicyVersion            String?
+  outputSchemaVersion          String?
+  confidenceSchemaVersion      String?
+  structuredOutputStatus       String?
+  contractValidationStatus     String?
+  contractFailureReason        String?
+  durationMs                   Int?
+  attemptCount                 Int               @default(0)
+  lastError                    String?
+  reviewRecommendation         String?
+  startedAt                    DateTime?
+  completedAt                  DateTime?
+  errorSummary                 String?
+  createdAt                    DateTime          @default(now())
+  updatedAt                    DateTime          @updatedAt
 
-  client              Client            @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  campaign            Campaign?         @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  seedResearchProfile SeedResearchProfile? @relation(fields: [seedResearchProfileId], references: [id], onDelete: SetNull)
-  linkedCanonicalAccount Account?       @relation("ResearchRunLinkedCanonicalAccount", fields: [linkedCanonicalAccountId], references: [id], onDelete: SetNull)
-  duplicateOfResearchRun ResearchRun?   @relation("ResearchRunDuplicates", fields: [duplicateOfResearchRunId], references: [id], onDelete: SetNull)
-  duplicateResearchRuns ResearchRun[]   @relation("ResearchRunDuplicates")
-  lastSeedProfileFor SeedResearchProfile[] @relation("SeedProfileLastResearchRun")
-  accountHypotheses   AccountHypothesis[]
-  contactHypotheses   ContactHypothesis[]
-  geographyAssessments GeographyAssessment[]
-  evidenceRecords     ResearchEvidence[]
-  fieldProvenance     FieldProvenance[]
-  mergeDecisions      CandidateMergeDecision[]
+  client                 Client                   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign               Campaign?                @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  seedResearchProfile    SeedResearchProfile?     @relation(fields: [seedResearchProfileId], references: [id], onDelete: SetNull)
+  linkedCanonicalAccount Account?                 @relation("ResearchRunLinkedCanonicalAccount", fields: [linkedCanonicalAccountId], references: [id], onDelete: SetNull)
+  duplicateOfResearchRun ResearchRun?             @relation("ResearchRunDuplicates", fields: [duplicateOfResearchRunId], references: [id], onDelete: SetNull)
+  duplicateResearchRuns  ResearchRun[]            @relation("ResearchRunDuplicates")
+  lastSeedProfileFor     SeedResearchProfile[]    @relation("SeedProfileLastResearchRun")
+  accountHypotheses      AccountHypothesis[]
+  contactHypotheses      ContactHypothesis[]
+  geographyAssessments   GeographyAssessment[]
+  evidenceRecords        ResearchEvidence[]
+  fieldProvenance        FieldProvenance[]
+  mergeDecisions         CandidateMergeDecision[]
 
   @@index([clientId, status, createdAt])
   @@index([campaignId, createdAt])
@@ -1694,41 +1706,41 @@ model ResearchRun {
 }
 
 model AccountHypothesis {
-  id                    String                   @id @default(cuid())
-  researchRunId         String
-  clientId              String
-  campaignId            String?
-  status                HypothesisPipelineStatus @default(HYPOTHESIS_CREATED)
-  hypothesisKey         String?
-  accountName           String
-  websiteOrDomain       String?
-  geography             String?
-  accountType           String?
-  industrySegment       String?
-  confidence            Float?
-  canonicalAccountId    String?
+  id                        String                   @id @default(cuid())
+  researchRunId             String
+  clientId                  String
+  campaignId                String?
+  status                    HypothesisPipelineStatus @default(HYPOTHESIS_CREATED)
+  hypothesisKey             String?
+  accountName               String
+  websiteOrDomain           String?
+  geography                 String?
+  accountType               String?
+  industrySegment           String?
+  confidence                Float?
+  canonicalAccountId        String?
   canonicalMatchCandidateId String?
-  matchConfidence       Float?
-  mergeDecision         String?
-  accountMergeStatus    ResearchMergeStatus @default(NOT_EVALUATED)
-  accountConflictFlags  String[]
-  sendabilityBlockers   String[]
-  sendabilityDecision   Json?
-  sendabilityEvaluatedAt DateTime?
-  reviewRequiredReason  String?
-  rejectionReason       String?
-  evidenceBundle        Json?
-  createdAt             DateTime                 @default(now())
-  updatedAt             DateTime                 @updatedAt
+  matchConfidence           Float?
+  mergeDecision             String?
+  accountMergeStatus        ResearchMergeStatus      @default(NOT_EVALUATED)
+  accountConflictFlags      String[]
+  sendabilityBlockers       String[]
+  sendabilityDecision       Json?
+  sendabilityEvaluatedAt    DateTime?
+  reviewRequiredReason      String?
+  rejectionReason           String?
+  evidenceBundle            Json?
+  createdAt                 DateTime                 @default(now())
+  updatedAt                 DateTime                 @updatedAt
 
-  researchRun           ResearchRun              @relation(fields: [researchRunId], references: [id], onDelete: Cascade)
-  client                Client                   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  campaign              Campaign?                @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  canonicalAccount      Account?                 @relation(fields: [canonicalAccountId], references: [id], onDelete: SetNull)
-  contactHypotheses     ContactHypothesis[]
-  geographyAssessments  GeographyAssessment[]
-  fieldProvenance       FieldProvenance[]
-  mergeDecisions        CandidateMergeDecision[]
+  researchRun          ResearchRun              @relation(fields: [researchRunId], references: [id], onDelete: Cascade)
+  client               Client                   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign             Campaign?                @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  canonicalAccount     Account?                 @relation(fields: [canonicalAccountId], references: [id], onDelete: SetNull)
+  contactHypotheses    ContactHypothesis[]
+  geographyAssessments GeographyAssessment[]
+  fieldProvenance      FieldProvenance[]
+  mergeDecisions       CandidateMergeDecision[]
 
   @@index([researchRunId, status, createdAt])
   @@index([clientId, campaignId, status])
@@ -1738,47 +1750,47 @@ model AccountHypothesis {
 }
 
 model ContactHypothesis {
-  id                    String                   @id @default(cuid())
-  researchRunId         String
-  clientId              String
-  campaignId            String?
-  accountHypothesisId   String?
-  status                HypothesisPipelineStatus @default(HYPOTHESIS_CREATED)
-  hypothesisKey         String?
-  firstName             String
-  lastName              String?
-  title                 String?
-  email                 String?
-  phone                 String?
-  location              String?
-  confidence            Float?
-  canonicalContactId    String?
+  id                        String                   @id @default(cuid())
+  researchRunId             String
+  clientId                  String
+  campaignId                String?
+  accountHypothesisId       String?
+  status                    HypothesisPipelineStatus @default(HYPOTHESIS_CREATED)
+  hypothesisKey             String?
+  firstName                 String
+  lastName                  String?
+  title                     String?
+  email                     String?
+  phone                     String?
+  location                  String?
+  confidence                Float?
+  canonicalContactId        String?
   canonicalMatchCandidateId String?
-  matchConfidence       Float?
-  mergeDecision         String?
-  contactMergeStatus    ResearchMergeStatus @default(NOT_EVALUATED)
-  contactConflictFlags  String[]
-  sendabilityBlockers   String[]
-  sendabilityDecision   Json?
-  sendabilityEvaluatedAt DateTime?
-  handoffStatus         String?
-  handoffEligibleAt     DateTime?
-  handoffAttemptedAt    DateTime?
-  handoffBlockedReason  String?
-  reviewRequiredReason  String?
-  rejectionReason       String?
-  evidenceBundle        Json?
-  createdAt             DateTime                 @default(now())
-  updatedAt             DateTime                 @updatedAt
+  matchConfidence           Float?
+  mergeDecision             String?
+  contactMergeStatus        ResearchMergeStatus      @default(NOT_EVALUATED)
+  contactConflictFlags      String[]
+  sendabilityBlockers       String[]
+  sendabilityDecision       Json?
+  sendabilityEvaluatedAt    DateTime?
+  handoffStatus             String?
+  handoffEligibleAt         DateTime?
+  handoffAttemptedAt        DateTime?
+  handoffBlockedReason      String?
+  reviewRequiredReason      String?
+  rejectionReason           String?
+  evidenceBundle            Json?
+  createdAt                 DateTime                 @default(now())
+  updatedAt                 DateTime                 @updatedAt
 
-  researchRun           ResearchRun              @relation(fields: [researchRunId], references: [id], onDelete: Cascade)
-  client                Client                   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  campaign              Campaign?                @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  accountHypothesis     AccountHypothesis?       @relation(fields: [accountHypothesisId], references: [id], onDelete: SetNull)
-  canonicalContact      Contact?                 @relation(fields: [canonicalContactId], references: [id], onDelete: SetNull)
-  geographyAssessments  GeographyAssessment[]
-  fieldProvenance       FieldProvenance[]
-  mergeDecisions        CandidateMergeDecision[]
+  researchRun          ResearchRun              @relation(fields: [researchRunId], references: [id], onDelete: Cascade)
+  client               Client                   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign             Campaign?                @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  accountHypothesis    AccountHypothesis?       @relation(fields: [accountHypothesisId], references: [id], onDelete: SetNull)
+  canonicalContact     Contact?                 @relation(fields: [canonicalContactId], references: [id], onDelete: SetNull)
+  geographyAssessments GeographyAssessment[]
+  fieldProvenance      FieldProvenance[]
+  mergeDecisions       CandidateMergeDecision[]
 
   @@index([researchRunId, status, createdAt])
   @@index([clientId, campaignId, status])
@@ -1789,28 +1801,28 @@ model ContactHypothesis {
 }
 
 model ResearchEvidence {
-  id                 String   @id @default(cuid())
-  researchRunId      String
-  clientId           String
-  campaignId         String?
-  evidenceType       String
-  sourceType         String
-  sourceUrl          String?
+  id                  String   @id @default(cuid())
+  researchRunId       String
+  clientId            String
+  campaignId          String?
+  evidenceType        String
+  sourceType          String
+  sourceUrl           String?
   normalizedSourceUrl String?
-  sourceHost         String?
-  contentHash        String
-  snippetHash        String?
-  title              String?
-  snippet            String?
-  payload            Json?
-  capturedAt         DateTime
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  sourceHost          String?
+  contentHash         String
+  snippetHash         String?
+  title               String?
+  snippet             String?
+  payload             Json?
+  capturedAt          DateTime
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
-  researchRun        ResearchRun @relation(fields: [researchRunId], references: [id], onDelete: Cascade)
-  client             Client      @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  campaign           Campaign?   @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  fieldProvenance    FieldProvenance[]
+  researchRun     ResearchRun       @relation(fields: [researchRunId], references: [id], onDelete: Cascade)
+  client          Client            @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign        Campaign?         @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  fieldProvenance FieldProvenance[]
 
   @@unique([researchRunId, contentHash])
   @@index([clientId, createdAt])
@@ -1819,29 +1831,29 @@ model ResearchEvidence {
 }
 
 model FieldProvenance {
-  id                   String   @id @default(cuid())
-  clientId             String
-  campaignId           String?
-  researchRunId        String?
-  accountHypothesisId  String?
-  contactHypothesisId  String?
-  evidenceId           String?
-  field                String
-  valueSnapshot        String?
-  sourceType           String
-  sourceUrl            String?
-  assertionType        ProvenanceAssertionType
-  confidence           Float?
-  captureTimestamp     DateTime
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
+  id                  String                  @id @default(cuid())
+  clientId            String
+  campaignId          String?
+  researchRunId       String?
+  accountHypothesisId String?
+  contactHypothesisId String?
+  evidenceId          String?
+  field               String
+  valueSnapshot       String?
+  sourceType          String
+  sourceUrl           String?
+  assertionType       ProvenanceAssertionType
+  confidence          Float?
+  captureTimestamp    DateTime
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
 
-  client               Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  campaign             Campaign?          @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  researchRun          ResearchRun?       @relation(fields: [researchRunId], references: [id], onDelete: SetNull)
-  accountHypothesis    AccountHypothesis? @relation(fields: [accountHypothesisId], references: [id], onDelete: SetNull)
-  contactHypothesis    ContactHypothesis? @relation(fields: [contactHypothesisId], references: [id], onDelete: SetNull)
-  evidence             ResearchEvidence?  @relation(fields: [evidenceId], references: [id], onDelete: SetNull)
+  client            Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign          Campaign?          @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  researchRun       ResearchRun?       @relation(fields: [researchRunId], references: [id], onDelete: SetNull)
+  accountHypothesis AccountHypothesis? @relation(fields: [accountHypothesisId], references: [id], onDelete: SetNull)
+  contactHypothesis ContactHypothesis? @relation(fields: [contactHypothesisId], references: [id], onDelete: SetNull)
+  evidence          ResearchEvidence?  @relation(fields: [evidenceId], references: [id], onDelete: SetNull)
 
   @@index([clientId, field, createdAt])
   @@index([campaignId, field, createdAt])
@@ -1852,7 +1864,7 @@ model FieldProvenance {
 }
 
 model CandidateMergeDecision {
-  id                   String   @id @default(cuid())
+  id                   String                       @id @default(cuid())
   clientId             String
   campaignId           String?
   researchRunId        String?
@@ -1866,14 +1878,14 @@ model CandidateMergeDecision {
   conflictFlags        String[]
   decidedBy            String?
   decidedAt            DateTime?
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
+  createdAt            DateTime                     @default(now())
+  updatedAt            DateTime                     @updatedAt
 
-  client               Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  campaign             Campaign?          @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  researchRun          ResearchRun?       @relation(fields: [researchRunId], references: [id], onDelete: SetNull)
-  accountHypothesis    AccountHypothesis? @relation(fields: [accountHypothesisId], references: [id], onDelete: SetNull)
-  contactHypothesis    ContactHypothesis? @relation(fields: [contactHypothesisId], references: [id], onDelete: SetNull)
+  client            Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign          Campaign?          @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  researchRun       ResearchRun?       @relation(fields: [researchRunId], references: [id], onDelete: SetNull)
+  accountHypothesis AccountHypothesis? @relation(fields: [accountHypothesisId], references: [id], onDelete: SetNull)
+  contactHypothesis ContactHypothesis? @relation(fields: [contactHypothesisId], references: [id], onDelete: SetNull)
 
   @@index([clientId, candidateType, decisionStatus, createdAt])
   @@index([campaignId, candidateType, decisionStatus, createdAt])
@@ -1883,34 +1895,34 @@ model CandidateMergeDecision {
 }
 
 model GeographyAssessment {
-  id                 String                    @id @default(cuid())
-  researchRunId      String
-  clientId           String
-  campaignId         String?
-  accountHypothesisId String?
-  contactHypothesisId String?
-  targetType         String
-  targetRef          String?
-  targetGeographyType String?
+  id                   String                    @id @default(cuid())
+  researchRunId        String
+  clientId             String
+  campaignId           String?
+  accountHypothesisId  String?
+  contactHypothesisId  String?
+  targetType           String
+  targetRef            String?
+  targetGeographyType  String?
   targetGeographyValue Json?
-  geographyInput     String?
-  status             GeographyAssessmentStatus @default(NEEDS_REVIEW)
-  verificationMode   GeographyVerificationMode @default(DETERMINISTIC)
-  score              Float?
-  thresholdUsed      Float?
-  reasonSummary      String?
-  evidenceIds        String[]
-  conflictingSignals String[]
-  rationale          String?
-  evidenceBundle     Json?
-  createdAt          DateTime                  @default(now())
-  updatedAt          DateTime                  @updatedAt
+  geographyInput       String?
+  status               GeographyAssessmentStatus @default(NEEDS_REVIEW)
+  verificationMode     GeographyVerificationMode @default(DETERMINISTIC)
+  score                Float?
+  thresholdUsed        Float?
+  reasonSummary        String?
+  evidenceIds          String[]
+  conflictingSignals   String[]
+  rationale            String?
+  evidenceBundle       Json?
+  createdAt            DateTime                  @default(now())
+  updatedAt            DateTime                  @updatedAt
 
-  researchRun        ResearchRun               @relation(fields: [researchRunId], references: [id], onDelete: Cascade)
-  client             Client                    @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  campaign           Campaign?                 @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  accountHypothesis  AccountHypothesis?        @relation(fields: [accountHypothesisId], references: [id], onDelete: SetNull)
-  contactHypothesis  ContactHypothesis?        @relation(fields: [contactHypothesisId], references: [id], onDelete: SetNull)
+  researchRun       ResearchRun        @relation(fields: [researchRunId], references: [id], onDelete: Cascade)
+  client            Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign          Campaign?          @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  accountHypothesis AccountHypothesis? @relation(fields: [accountHypothesisId], references: [id], onDelete: SetNull)
+  contactHypothesis ContactHypothesis? @relation(fields: [contactHypothesisId], references: [id], onDelete: SetNull)
 
   @@index([researchRunId, status, createdAt])
   @@index([clientId, campaignId, status])
@@ -1920,15 +1932,15 @@ model GeographyAssessment {
 }
 
 model LlmAssistExecution {
-  id                   String                  @id @default(cuid())
-  executionId          String                  @unique
+  id                   String                   @id @default(cuid())
+  executionId          String                   @unique
   assistRunId          String
   candidateType        LlmAssistCandidateType
   candidateId          String
   status               LlmAssistExecutionStatus @default(QUEUED)
-  attemptNumber        Int                     @default(0)
-  maxAttempts          Int                     @default(3)
-  provider             String                  @default("openai")
+  attemptNumber        Int                      @default(0)
+  maxAttempts          Int                      @default(3)
+  provider             String                   @default("openai")
   modelAlias           String?
   modelResolved        String?
   clientRequestId      String?
@@ -1937,11 +1949,11 @@ model LlmAssistExecution {
   startedAt            DateTime?
   completedAt          DateTime?
   latencyMs            Int?
-  failureClass         LlmAssistFailureClass   @default(NONE)
+  failureClass         LlmAssistFailureClass    @default(NONE)
   failureCode          String?
-  retryEligible        Boolean                 @default(false)
+  retryEligible        Boolean                  @default(false)
   nextRetryAt          DateTime?
-  fallbackUsed         Boolean                 @default(false)
+  fallbackUsed         Boolean                  @default(false)
   inputTokens          Int?
   cachedInputTokens    Int?
   outputTokens         Int?
@@ -1950,8 +1962,8 @@ model LlmAssistExecution {
   promptVersion        String?
   reviewRequiredReason String?
   errorMessageRedacted String?
-  createdAt            DateTime                @default(now())
-  updatedAt            DateTime                @updatedAt
+  createdAt            DateTime                 @default(now())
+  updatedAt            DateTime                 @updatedAt
 
   @@index([candidateType, candidateId, status, createdAt])
   @@index([status, nextRetryAt])
@@ -2005,45 +2017,45 @@ model LlmAssistRuntimeAuditEvent {
 }
 
 model Contact {
-  id                           String                 @id @default(cuid())
-  accountId                    String
-  clientId                     String
-  firstName                    String
-  lastName                     String?
-  email                        String
-  buyerRoleClassification      String
-  location                     String
-  sourceProvenance             Json?
-  confidenceScore              Float?
-  sendableStatus               ContactSendableStatus  @default(PENDING_REVIEW)
-  personalizationModeRequired  PersonalizationMode?
-  highValueContactFlag         Boolean                @default(false)
-  timezone                     String?
-  title                        String?
-  phone                        String?
-  linkedinUrl                  String?
-  personalizationNotes         String?
-  createdAt                    DateTime               @default(now())
-  updatedAt                    DateTime               @updatedAt
+  id                          String                @id @default(cuid())
+  accountId                   String
+  clientId                    String
+  firstName                   String
+  lastName                    String?
+  email                       String
+  buyerRoleClassification     String
+  location                    String
+  sourceProvenance            Json?
+  confidenceScore             Float?
+  sendableStatus              ContactSendableStatus @default(PENDING_REVIEW)
+  personalizationModeRequired PersonalizationMode?
+  highValueContactFlag        Boolean               @default(false)
+  timezone                    String?
+  title                       String?
+  phone                       String?
+  linkedinUrl                 String?
+  personalizationNotes        String?
+  createdAt                   DateTime              @default(now())
+  updatedAt                   DateTime              @updatedAt
 
-  account                      Account                @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  client                       Client                 @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  qualificationRecords         LeadQualificationRecord[]
-  sequenceEnrollments          SequenceEnrollment[]
-  outboundCompositionRuns      OutboundCompositionRun[]
-  threads                      Thread[]
-  handoffs                     Handoff[]
-  suppressions                 SuppressionRecord[]
-  discoveredCandidates         ContactCandidate[]
-  contactHypotheses            ContactHypothesis[]
-  leadMaterializationRunItems  LeadMaterializationRunItem[]
+  account                     Account                      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  client                      Client                       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  qualificationRecords        LeadQualificationRecord[]
+  sequenceEnrollments         SequenceEnrollment[]
+  outboundCompositionRuns     OutboundCompositionRun[]
+  threads                     Thread[]
+  handoffs                    Handoff[]
+  suppressions                SuppressionRecord[]
+  discoveredCandidates        ContactCandidate[]
+  contactHypotheses           ContactHypothesis[]
+  leadMaterializationRunItems LeadMaterializationRunItem[]
 
   @@unique([clientId, email])
   @@index([accountId, buyerRoleClassification])
 }
 
 model LeadQualificationRecord {
-  id                            String               @id @default(cuid())
+  id                            String              @id @default(cuid())
   contactId                     String
   campaignId                    String
   qualificationResult           QualificationResult
@@ -2059,37 +2071,37 @@ model LeadQualificationRecord {
   personalizationReadinessScore Float?
   autoApprovalReason            String?
   manualReviewReason            String?
-  createdAt                     DateTime             @default(now())
-  updatedAt                     DateTime             @updatedAt
+  createdAt                     DateTime            @default(now())
+  updatedAt                     DateTime            @updatedAt
 
-  contact                       Contact              @relation(fields: [contactId], references: [id], onDelete: Cascade)
-  campaign                      Campaign             @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contact  Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
 
   @@index([campaignId, qualificationResult])
 }
 
 model SequenceEnrollment {
-  id                     String                    @id @default(cuid())
-  campaignId             String
-  contactId              String
-  sendingIdentityId      String
-  status                 SequenceEnrollmentStatus
-  currentStepNumber      Int                       @default(0)
-  maxSteps               Int
-  nextSendAt             DateTime?
-  lastSendAt             DateTime?
-  sendWindowLocalStart   String?
-  sendWindowLocalEnd     String?
-  allowedSendDays        String[]                  @default(["TUESDAY", "WEDNESDAY", "THURSDAY"])
-  recipientTimezone      String?
-  freezeWindowBlockFlag  Boolean                   @default(false)
-  createdAt              DateTime                  @default(now())
-  updatedAt              DateTime                  @updatedAt
+  id                    String                   @id @default(cuid())
+  campaignId            String
+  contactId             String
+  sendingIdentityId     String
+  status                SequenceEnrollmentStatus
+  currentStepNumber     Int                      @default(0)
+  maxSteps              Int
+  nextSendAt            DateTime?
+  lastSendAt            DateTime?
+  sendWindowLocalStart  String?
+  sendWindowLocalEnd    String?
+  allowedSendDays       String[]                 @default(["TUESDAY", "WEDNESDAY", "THURSDAY"])
+  recipientTimezone     String?
+  freezeWindowBlockFlag Boolean                  @default(false)
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
 
-  campaign               Campaign                  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  contact                Contact                   @relation(fields: [contactId], references: [id], onDelete: Cascade)
-  sendingIdentity        SendingIdentity           @relation(fields: [sendingIdentityId], references: [id], onDelete: Restrict)
-  messages               Message[]
+  campaign                Campaign                 @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contact                 Contact                  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  sendingIdentity         SendingIdentity          @relation(fields: [sendingIdentityId], references: [id], onDelete: Restrict)
+  messages                Message[]
   outboundCompositionRuns OutboundCompositionRun[]
 
   @@index([campaignId, status, nextSendAt])
@@ -2097,70 +2109,70 @@ model SequenceEnrollment {
 }
 
 model Thread {
-  id                 String               @id @default(cuid())
+  id                 String              @id @default(cuid())
   clientId           String?
   campaignId         String
   accountId          String
   contactId          String
   threadStatus       ThreadStatus
   ownershipType      ThreadOwnershipType
-  lastActivityAt     DateTime             @default(now())
+  lastActivityAt     DateTime            @default(now())
   replySlaStatus     ReplySlaStatus?
   assignedOperatorId String?
-  createdAt          DateTime             @default(now())
-  updatedAt          DateTime             @updatedAt
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
 
-  client             Client?              @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  campaign           Campaign             @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  account            Account              @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  contact            Contact              @relation(fields: [contactId], references: [id], onDelete: Cascade)
-  assignedOperator   OperatorUser?        @relation("ThreadAssignedOperator", fields: [assignedOperatorId], references: [id], onDelete: SetNull)
-  messages           Message[]
-  replies            Reply[]
-  handoffs           Handoff[]
-  replySlaRecords    ReplySLARecord[]
+  client           Client?          @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign         Campaign         @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  account          Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  contact          Contact          @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  assignedOperator OperatorUser?    @relation("ThreadAssignedOperator", fields: [assignedOperatorId], references: [id], onDelete: SetNull)
+  messages         Message[]
+  replies          Reply[]
+  handoffs         Handoff[]
+  replySlaRecords  ReplySLARecord[]
 
   @@index([campaignId, threadStatus])
   @@index([contactId, lastActivityAt])
 }
 
 model Message {
-  id                  String          @id @default(cuid())
-  threadId            String
+  id                   String           @id @default(cuid())
+  threadId             String
   sequenceEnrollmentId String?
-  direction           MessageDirection
-  messageType         MessageType
-  sendingIdentityId   String?
-  subject             String
-  bodyRendered        String
-  status              MessageStatus
-  providerMessageId   String?         @unique
-  timestamp           DateTime        @default(now())
-  templateId          String?
-  renderedArtifactId  String?
-  compositionRunId    String?
-  attachmentsPresent  Boolean         @default(false)
-  rawPayloadReference String?
-  wordCount           Int?
-  subjectStyle        SubjectStyle?
-  ideaCountEstimate   Int?
-  ctaType             String?
-  createdAt           DateTime        @default(now())
-  updatedAt           DateTime        @updatedAt
+  direction            MessageDirection
+  messageType          MessageType
+  sendingIdentityId    String?
+  subject              String
+  bodyRendered         String
+  status               MessageStatus
+  providerMessageId    String?          @unique
+  timestamp            DateTime         @default(now())
+  templateId           String?
+  renderedArtifactId   String?
+  compositionRunId     String?
+  attachmentsPresent   Boolean          @default(false)
+  rawPayloadReference  String?
+  wordCount            Int?
+  subjectStyle         SubjectStyle?
+  ideaCountEstimate    Int?
+  ctaType              String?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
 
-  thread              Thread          @relation(fields: [threadId], references: [id], onDelete: Cascade)
-  sequenceEnrollment  SequenceEnrollment? @relation(fields: [sequenceEnrollmentId], references: [id], onDelete: SetNull)
-  sendingIdentity     SendingIdentity? @relation(fields: [sendingIdentityId], references: [id], onDelete: SetNull)
-  template            Template?       @relation(fields: [templateId], references: [id], onDelete: SetNull)
-  renderedArtifact    RenderedOutboundArtifact? @relation(fields: [renderedArtifactId], references: [id], onDelete: SetNull)
-  compositionRun      OutboundCompositionRun? @relation(fields: [compositionRunId], references: [id], onDelete: SetNull)
-  reply               Reply?
+  thread             Thread                    @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  sequenceEnrollment SequenceEnrollment?       @relation(fields: [sequenceEnrollmentId], references: [id], onDelete: SetNull)
+  sendingIdentity    SendingIdentity?          @relation(fields: [sendingIdentityId], references: [id], onDelete: SetNull)
+  template           Template?                 @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  renderedArtifact   RenderedOutboundArtifact? @relation(fields: [renderedArtifactId], references: [id], onDelete: SetNull)
+  compositionRun     OutboundCompositionRun?   @relation(fields: [compositionRunId], references: [id], onDelete: SetNull)
+  reply              Reply?
 
   @@index([threadId, timestamp])
 }
 
 model OutboundCompositionRun {
-  id                   String                     @id @default(cuid())
+  id                   String                        @id @default(cuid())
   campaignId           String
   sequenceEnrollmentId String
   contactId            String
@@ -2180,8 +2192,8 @@ model OutboundCompositionRun {
   approvedBy           String?
   approvedAt           DateTime?
   approvalReason       String?
-  riskTriggerFlags     Json                       @default("[]")
-  approvalRequired     Boolean                    @default(false)
+  riskTriggerFlags     Json                          @default("[]")
+  approvalRequired     Boolean                       @default(false)
   providerName         String?
   providerModel        String?
   reviewReason         String?
@@ -2190,16 +2202,16 @@ model OutboundCompositionRun {
   fallbackReason       String?
   factsHash            String?
   completedAt          DateTime?
-  createdAt            DateTime                   @default(now())
-  updatedAt            DateTime                   @updatedAt
+  createdAt            DateTime                      @default(now())
+  updatedAt            DateTime                      @updatedAt
 
-  campaign             Campaign                   @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  sequenceEnrollment   SequenceEnrollment         @relation(fields: [sequenceEnrollmentId], references: [id], onDelete: Cascade)
-  contact              Contact                    @relation(fields: [contactId], references: [id], onDelete: Cascade)
-  account              Account?                   @relation(fields: [accountId], references: [id], onDelete: SetNull)
-  template             Template?                  @relation(fields: [templateId], references: [id], onDelete: SetNull)
-  renderedArtifact     RenderedOutboundArtifact?
-  messages             Message[]
+  campaign           Campaign                  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  sequenceEnrollment SequenceEnrollment        @relation(fields: [sequenceEnrollmentId], references: [id], onDelete: Cascade)
+  contact            Contact                   @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  account            Account?                  @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  template           Template?                 @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  renderedArtifact   RenderedOutboundArtifact?
+  messages           Message[]
 
   @@index([campaignId, createdAt])
   @@index([sequenceEnrollmentId, stepNumber, createdAt])
@@ -2208,24 +2220,24 @@ model OutboundCompositionRun {
 }
 
 model RenderedOutboundArtifact {
-  id                      String                       @id @default(cuid())
-  sourceRunId             String                       @unique
+  id                      String                        @id @default(cuid())
+  sourceRunId             String                        @unique
   subjectRendered         String
   bodyRendered            String
   plainTextRendered       String?
   personalizationRichness PersonalizationRichnessClass?
   factUsageSummary        Json?
   guardrailOutcome        String?
-  reviewRequired          Boolean                      @default(false)
+  reviewRequired          Boolean                       @default(false)
   compositionWarnings     Json?
   tokenUsagePrompt        Int?
   tokenUsageCompletion    Int?
   latencyMs               Int?
-  createdAt               DateTime                     @default(now())
-  updatedAt               DateTime                     @updatedAt
+  createdAt               DateTime                      @default(now())
+  updatedAt               DateTime                      @updatedAt
 
-  sourceRun               OutboundCompositionRun       @relation(fields: [sourceRunId], references: [id], onDelete: Cascade)
-  messages                Message[]
+  sourceRun OutboundCompositionRun @relation(fields: [sourceRunId], references: [id], onDelete: Cascade)
+  messages  Message[]
 
   @@index([createdAt])
 }
@@ -2244,17 +2256,17 @@ model Reply {
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
 
-  thread                Thread               @relation(fields: [threadId], references: [id], onDelete: Cascade)
-  message               Message              @relation(fields: [messageId], references: [id], onDelete: Cascade)
-  replySlaRecord        ReplySLARecord?
-  sourcedHandoffs       Handoff[]            @relation("ReplySourceHandoffs")
+  thread          Thread          @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  message         Message         @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  replySlaRecord  ReplySLARecord?
+  sourcedHandoffs Handoff[]       @relation("ReplySourceHandoffs")
 
   @@index([threadId, timestamp])
 }
 
 model ReplySLARecord {
-  id                 String                @id @default(cuid())
-  replyId            String                @unique
+  id                 String               @id @default(cuid())
+  replyId            String               @unique
   threadId           String
   campaignId         String
   slaMinutes         Int
@@ -2263,152 +2275,205 @@ model ReplySLARecord {
   respondedAt        DateTime?
   status             ReplySLARecordStatus
   assignedOperatorId String?
-  createdAt          DateTime              @default(now())
-  updatedAt          DateTime              @updatedAt
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
 
-  reply              Reply                 @relation(fields: [replyId], references: [id], onDelete: Cascade)
-  thread             Thread                @relation(fields: [threadId], references: [id], onDelete: Cascade)
-  campaign           Campaign              @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  assignedOperator   OperatorUser?         @relation("ReplySlaAssignedOperator", fields: [assignedOperatorId], references: [id], onDelete: SetNull)
+  reply            Reply         @relation(fields: [replyId], references: [id], onDelete: Cascade)
+  thread           Thread        @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  campaign         Campaign      @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  assignedOperator OperatorUser? @relation("ReplySlaAssignedOperator", fields: [assignedOperatorId], references: [id], onDelete: SetNull)
 
   @@index([campaignId, status, dueAt])
   @@index([dueAt])
 }
 
 model Handoff {
-  id                   String                    @id @default(cuid())
-  clientId             String
-  campaignId           String
-  accountId            String
-  contactId            String
-  threadId             String
-  sourceReplyId        String?
-  handoffType          String
-  status               HandoffStatus
-  qualificationStatus  HandoffQualificationStatus
-  scheduledAt          DateTime?
-  heldAt               DateTime?
+  id                     String                     @id @default(cuid())
+  clientId               String
+  campaignId             String
+  accountId              String
+  contactId              String
+  threadId               String
+  sourceReplyId          String?
+  handoffType            String
+  status                 HandoffStatus
+  qualificationStatus    HandoffQualificationStatus
+  scheduledAt            DateTime?
+  heldAt                 DateTime?
   disqualificationReason String?
-  notes                String?
-  manualEntryFlag      Boolean                   @default(true)
-  clientVisibleFlag    Boolean                   @default(true)
-  updatedBy            String?
-  updatedAt            DateTime                  @updatedAt
-  createdAt            DateTime                  @default(now())
+  notes                  String?
+  manualEntryFlag        Boolean                    @default(true)
+  clientVisibleFlag      Boolean                    @default(true)
+  updatedBy              String?
+  updatedAt              DateTime                   @updatedAt
+  createdAt              DateTime                   @default(now())
 
-  client               Client                    @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  campaign             Campaign                  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  account              Account                   @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  contact              Contact                   @relation(fields: [contactId], references: [id], onDelete: Cascade)
-  thread               Thread                    @relation(fields: [threadId], references: [id], onDelete: Cascade)
-  sourceReply          Reply?                    @relation("ReplySourceHandoffs", fields: [sourceReplyId], references: [id], onDelete: SetNull)
+  client      Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign    Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  account     Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  contact     Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  thread      Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  sourceReply Reply?   @relation("ReplySourceHandoffs", fields: [sourceReplyId], references: [id], onDelete: SetNull)
 
   @@index([campaignId, status, qualificationStatus])
 }
 
 model SuppressionRecord {
-  id                String             @id @default(cuid())
-  scope             SuppressionScope
-  clientId          String?
-  campaignId        String?
-  contactId         String?
-  email             String?
-  reason            SuppressionReason
-  activeFlag        Boolean            @default(true)
-  cooldownEndsAt    DateTime?
-  sourceCampaignId  String?
-  sourceThreadId    String?
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @updatedAt
+  id               String            @id @default(cuid())
+  scope            SuppressionScope
+  clientId         String?
+  campaignId       String?
+  contactId        String?
+  email            String?
+  reason           SuppressionReason
+  activeFlag       Boolean           @default(true)
+  cooldownEndsAt   DateTime?
+  sourceCampaignId String?
+  sourceThreadId   String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
 
-  client            Client?            @relation(fields: [clientId], references: [id], onDelete: SetNull)
-  campaign          Campaign?          @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  contact           Contact?           @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  client   Client?   @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  campaign Campaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  contact  Contact?  @relation(fields: [contactId], references: [id], onDelete: SetNull)
 
   @@index([scope, activeFlag])
   @@index([email])
 }
 
 model EventLedgerEntry {
-  id                  String       @id @default(cuid())
+  id                  String      @id @default(cuid())
   entityType          String
   entityId            String
   eventType           String
   eventSource         EventSource
-  timestamp           DateTime     @default(now())
+  timestamp           DateTime    @default(now())
   normalizedPayload   Json?
   rawPayloadReference String?
-  createdAt           DateTime     @default(now())
+  createdAt           DateTime    @default(now())
 
   @@index([entityType, entityId, timestamp])
   @@index([eventType, eventSource, timestamp])
 }
 
 model WeeklyReport {
-  id                String                     @id @default(cuid())
-  clientId          String
+  id                   String                       @id @default(cuid())
+  clientId             String
   reportingPeriodStart DateTime
-  reportingPeriodEnd DateTime
-  generatedAt       DateTime                   @default(now())
-  generationSource  WeeklyReportGenerationSource @default(MANUAL)
-  correlationId     String?
+  reportingPeriodEnd   DateTime
+  generatedAt          DateTime                     @default(now())
+  generationSource     WeeklyReportGenerationSource @default(MANUAL)
+  correlationId        String?
   scheduledWindowStart DateTime?
-  scheduledWindowEnd DateTime?
-  retryAttempt      Int                        @default(0)
-  generationMetadata Json?
-  deliveryStatus    WeeklyReportDeliveryStatus
-  scope             WeeklyReportScope
-  artifactUrl       String?
-  summarySnapshot   Json?
-  createdAt         DateTime                   @default(now())
-  updatedAt         DateTime                   @updatedAt
+  scheduledWindowEnd   DateTime?
+  retryAttempt         Int                          @default(0)
+  generationMetadata   Json?
+  deliveryStatus       WeeklyReportDeliveryStatus
+  scope                WeeklyReportScope
+  artifactUrl          String?
+  summarySnapshot      Json?
+  createdAt            DateTime                     @default(now())
+  updatedAt            DateTime                     @updatedAt
 
-  client            Client                     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
   @@index([clientId, reportingPeriodStart, reportingPeriodEnd])
   @@index([generationSource, generatedAt])
 }
 
 model WeeklyReportGenerationLock {
-  id                 String                     @id @default(cuid())
-  clientId           String
+  id                   String                       @id @default(cuid())
+  clientId             String
   reportingPeriodStart DateTime
-  reportingPeriodEnd DateTime
-  generationSource   WeeklyReportGenerationSource
-  correlationId      String?
-  reportId           String?
-  createdAt          DateTime                   @default(now())
+  reportingPeriodEnd   DateTime
+  generationSource     WeeklyReportGenerationSource
+  correlationId        String?
+  reportId             String?
+  createdAt            DateTime                     @default(now())
 
   @@unique([clientId, reportingPeriodStart, reportingPeriodEnd, generationSource])
   @@index([createdAt])
 }
 
 model OperatorUser {
-  id                String          @id @default(cuid())
-  name              String
-  email             String          @unique
-  passwordHash      String          @default("")
-  role              OperatorRole
-  status            OperatorStatus
-  createdAt         DateTime        @default(now())
-  updatedAt         DateTime        @updatedAt
+  id           String         @id @default(cuid())
+  name         String
+  email        String         @unique
+  passwordHash String         @default("")
+  role         OperatorRole
+  status       OperatorStatus
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
 
-  assignedThreads   Thread[]        @relation("ThreadAssignedOperator")
+  assignedThreads   Thread[]         @relation("ThreadAssignedOperator")
   assignedReplySlas ReplySLARecord[] @relation("ReplySlaAssignedOperator")
+  authSessions      AuthSession[]
+  authAuditEvents   AuthAuditEvent[]
 }
 
 model ClientUser {
-  id                String          @id @default(cuid())
-  clientId          String
-  name              String
-  email             String          @unique
-  passwordHash      String          @default("")
-  role              ClientUserRole
-  status            ClientUserStatus
-  createdAt         DateTime        @default(now())
-  updatedAt         DateTime        @updatedAt
+  id           String           @id @default(cuid())
+  clientId     String
+  name         String
+  email        String           @unique
+  passwordHash String           @default("")
+  role         ClientUserRole
+  status       ClientUserStatus
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
 
-  client            Client          @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
   @@index([clientId, status])
+}
+
+model AuthSession {
+  id          String            @id @default(cuid())
+  userId      String
+  status      AuthSessionStatus @default(ACTIVE)
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  requestMeta Json?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  user OperatorUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([expiresAt])
+}
+
+model AuthAuditEvent {
+  id        String   @id @default(cuid())
+  userId    String?
+  sessionId String?
+  eventType String
+  ipAddress String?
+  userAgent String?
+  payload   Json?
+  createdAt DateTime @default(now())
+
+  user OperatorUser? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+}
+
+model ProviderConfigState {
+  id          String   @id @default(cuid())
+  providerKey String   @unique
+  configured  Boolean  @default(false)
+  status      String
+  details     Json?
+  updatedAt   DateTime @updatedAt
+  createdAt   DateTime @default(now())
+}
+
+model SystemPreflightSnapshot {
+  id        String          @id @default(cuid())
+  status    PreflightStatus
+  summary   Json
+  createdAt DateTime        @default(now())
+
+  @@index([createdAt])
 }

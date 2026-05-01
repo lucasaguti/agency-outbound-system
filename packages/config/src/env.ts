@@ -23,6 +23,7 @@ export const appEnvSchema = z.object({
 
     API_PORT: z.coerce.number().int().positive().default(4000),
     WEB_CONSOLE_PORT: z.coerce.number().int().positive().default(3000),
+    APP_BASE_URL: z.string().url().default("http://localhost:3000"),
     NEXT_PUBLIC_API_BASE_URL: z.string().min(1).default("http://localhost:4000/api"),
 
     DATABASE_URL: z.string().min(1),
@@ -46,9 +47,12 @@ export const appEnvSchema = z.object({
 
     TELEGRAM_BOT_TOKEN: z.string().optional(),
     TELEGRAM_ALERT_CHAT_ID: z.string().optional(),
+    TELEGRAM_CHAT_ID: z.string().optional(),
 
     JWT_SECRET: z.string().min(1).default("dev-jwt-secret-change-me"),
     JWT_EXPIRES_IN: z.string().min(1).default("8h"),
+    SESSION_COOKIE_NAME: z.string().min(1).default("agencyos_session"),
+    SESSION_SECRET: z.string().min(16).default("change-me-session-secret"),
     AUTH_COOKIE_NAME: z.string().min(1).default("agencyos_session"),
     AUTH_SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(24 * 30).default(12),
     AUTH_LOGIN_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).max(60 * 60 * 1000).default(10 * 60 * 1000),
@@ -61,6 +65,7 @@ export const appEnvSchema = z.object({
     LLM_MODE: llmModeSchema.default("mock"),
     LLM_MODEL_ROUTING_ENABLED: booleanFromString.default(false),
 
+    OPENAI_API_KEY: z.string().optional(),
     LLM_OPENAI_API_KEY: z.string().optional(),
     LLM_OPENAI_BASE_URL: z.string().url().default("https://api.openai.com/v1"),
     LLM_OPENAI_ORGANIZATION_ID: z.string().optional(),

@@ -10,7 +10,7 @@ export class SessionAuthGuard implements CanActivate {
     private readonly authService: AuthService
   ) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
       context.getHandler(),
       context.getClass()
@@ -24,7 +24,7 @@ export class SessionAuthGuard implements CanActivate {
 
     const cookieName = process.env.AUTH_COOKIE_NAME?.trim() || "agencyos_session";
     const sessionId = request.cookies?.[cookieName];
-    const authContext = this.authService.resolveContextFromSessionId(sessionId);
+    const authContext = await this.authService.resolveContextFromSessionId(sessionId);
     if (!authContext) {
       throw new UnauthorizedException("Unauthorized");
     }

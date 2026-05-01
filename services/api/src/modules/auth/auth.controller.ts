@@ -20,6 +20,11 @@ export class AuthController {
     return this.authService.getSessionEnvelope(req.authContext);
   }
 
+  @Get("me")
+  getMe(@Req() req: Request & { authContext?: { userId: string; role: "ADMIN"; sessionId: string } }) {
+    return this.authService.getMe(req.authContext);
+  }
+
   @Post("logout")
   async logout(
     @Req() req: Request & { authContext?: { userId: string; role: "ADMIN"; sessionId: string } },
