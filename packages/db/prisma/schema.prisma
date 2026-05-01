@@ -167,6 +167,26 @@ enum CampaignStatus {
   ARCHIVED
 }
 
+enum CampaignLaneMode {
+  A
+  B
+  DUAL
+}
+
+enum GeographyMode {
+  NO_PREFERENCE
+  TARGETED
+}
+
+enum TemplateChannel {
+  EMAIL
+}
+
+enum SubstrateCompletenessStatus {
+  COMPLETE
+  INCOMPLETE
+}
+
 // Step 132 groundwork: explicit tenant/ownership account typing.
 // Distinct naming prevents semantic collision with existing ICP/ingestion `accountType` strings.
 enum TenantAccountType {
@@ -723,6 +743,7 @@ model Template {
   maxIdeasAllowed              Int                  @default(1)
   ctaStyle                     String?
   personalizationModeSupported PersonalizationMode?
+  channel                      TemplateChannel      @default(EMAIL)
   createdAt                    DateTime             @default(now())
   updatedAt                    DateTime             @updatedAt
 
@@ -730,8 +751,39 @@ model Template {
   campaignCopyReviews     CampaignCopyReview[]
   outboundCompositionRuns OutboundCompositionRun[]
   messages                Message[]
+  sequenceSteps           SequenceStep[]
+  campaignAssignments     CampaignTemplateAssignment[]
 
   @@index([playbookId, templateType, status])
+}
+
+model GeographicCoverage {
+  id          String        @id @default(cuid())
+  name        String
+  mode        GeographyMode @default(NO_PREFERENCE)
+  description String?
+  isActive    Boolean       @default(true)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  rules     GeographicCoverageRule[]
+  campaigns Campaign[]
+
+  @@index([mode, isActive])
+}
+
+model GeographicCoverageRule {
+  id                   String @id @default(cuid())
+  geographicCoverageId String
+  countryCode          String?
+  region               String?
+  city                 String?
+  postalPrefix         String?
+  orderIndex           Int
+
+  geographicCoverage GeographicCoverage @relation(fields: [geographicCoverageId], references: [id], onDelete: Cascade)
+
+  @@index([geographicCoverageId, orderIndex])
 }
 
 model SequencePreset {
@@ -746,9 +798,27 @@ model SequencePreset {
 
   playbook  IndustryPlaybook @relation(fields: [playbookId], references: [id], onDelete: Cascade)
   campaigns Campaign[]
+  steps     SequencePresetStep[]
 
   @@unique([playbookId, name])
   @@index([playbookId, status])
+}
+
+model SequencePresetStep {
+  id                          String   @id @default(cuid())
+  sequencePresetId            String
+  stepNumber                  Int
+  name                        String?
+  waitDaysAfterPrevious       Int      @default(0)
+  templateRecommendationNotes String?
+  isActive                    Boolean  @default(true)
+  createdAt                   DateTime @default(now())
+  updatedAt                   DateTime @updatedAt
+
+  sequencePreset SequencePreset @relation(fields: [sequencePresetId], references: [id], onDelete: Cascade)
+
+  @@unique([sequencePresetId, stepNumber])
+  @@index([sequencePresetId, isActive])
 }
 
 model IndustryBenchmarkProfile {
@@ -1066,6 +1136,10 @@ model Campaign {
   playbookId                     String
   offerProfileId                 String
   sequencePresetId               String
+  sequenceId                     String?
+  laneMode                       CampaignLaneMode?
+  geographicCoverageId           String?
+  dispatchScheduleId             String?
   campaignName                   String
   status                         CampaignStatus
   icpDefinition                  Json?
@@ -1101,6 +1175,9 @@ model Campaign {
   playbook                    IndustryPlaybook                     @relation(fields: [playbookId], references: [id], onDelete: Restrict)
   offerProfile                OfferProfile                         @relation(fields: [offerProfileId], references: [id], onDelete: Restrict)
   sequencePreset              SequencePreset                       @relation(fields: [sequencePresetId], references: [id], onDelete: Restrict)
+  sequence                    Sequence?
+  geographicCoverage          GeographicCoverage?                  @relation(fields: [geographicCoverageId], references: [id], onDelete: SetNull)
+  dispatchSchedule            CampaignDispatchSchedule?
   evaluationWindow            CampaignEvaluationWindow?
   copyReviews                 CampaignCopyReview[]
   economicsSnapshots          CampaignEconomicsSnapshot[]
@@ -1128,11 +1205,103 @@ model Campaign {
   sandboxSessions             CampaignSandboxSession[]
   leadMaterializationRuns     LeadMaterializationRun[]
   candidateIdentificationRuns CampaignCandidateIdentificationRun[]
+  templateAssignments         CampaignTemplateAssignment[]
+  substrateSnapshots          CampaignSubstrateSnapshot[]
 
   @@index([clientId, status])
   @@index([sendingIdentityId, status])
   @@index([playbookId, status])
+  @@index([laneMode, status])
+  @@index([geographicCoverageId])
   @@index([status])
+}
+
+model Sequence {
+  id                     String   @id @default(cuid())
+  campaignId             String   @unique
+  sourceSequencePresetId String
+  name                   String
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  campaign Campaign       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  steps    SequenceStep[]
+
+  @@index([sourceSequencePresetId])
+}
+
+model SequenceStep {
+  id                    String   @id @default(cuid())
+  sequenceId            String
+  stepNumber            Int
+  name                  String?
+  templateId            String?
+  waitDaysAfterPrevious Int      @default(0)
+  isActive              Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  sequence Sequence  @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
+  template Template? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  campaignAssignments CampaignTemplateAssignment[]
+
+  @@unique([sequenceId, stepNumber])
+  @@index([sequenceId, isActive])
+}
+
+model CampaignDispatchSchedule {
+  id                       String   @id @default(cuid())
+  campaignId               String   @unique
+  timezone                 String
+  dispatchDaysJson         String[] @default([])
+  dailyDispatchTarget      Int
+  sendWindowStart          String?
+  sendWindowEnd            String?
+  activeDispatchDaysCount  Int
+  weeklyRequiredCandidates Int
+  targetPoolSize           Int
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+}
+
+model CampaignTemplateAssignment {
+  id             String   @id @default(cuid())
+  campaignId     String
+  templateId     String
+  sequenceStepId String?
+  orderIndex     Int
+  createdAt      DateTime @default(now())
+
+  campaign     Campaign      @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  template     Template      @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  sequenceStep SequenceStep? @relation(fields: [sequenceStepId], references: [id], onDelete: SetNull)
+
+  @@index([campaignId, orderIndex])
+  @@index([templateId])
+  @@index([sequenceStepId])
+}
+
+model CampaignSubstrateSnapshot {
+  id                        String                      @id @default(cuid())
+  campaignId                String
+  playbookPresent           Boolean                     @default(false)
+  offerPresent              Boolean                     @default(false)
+  sequencePresetPresent     Boolean                     @default(false)
+  sequenceResolved          Boolean                     @default(false)
+  templatesPresent          Boolean                     @default(false)
+  geographicCoveragePresent Boolean                     @default(false)
+  sendingIdentityPresent    Boolean                     @default(false)
+  dispatchSchedulePresent   Boolean                     @default(false)
+  laneModePresent           Boolean                     @default(false)
+  completenessStatus        SubstrateCompletenessStatus @default(INCOMPLETE)
+  computedAt                DateTime                    @default(now())
+  detailsJson               Json?
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, computedAt])
 }
 
 model CampaignCandidateIdentificationRun {
