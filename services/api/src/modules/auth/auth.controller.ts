@@ -1,7 +1,9 @@
-import { Body, Controller, Post } from "@nestjs/common";
+import { Body, Controller, Get, Post, Req, Res } from "@nestjs/common";
+import type { Response } from "express";
+import type { Request } from "express";
 import { Public } from "../../common/decorators/public.decorator";
 import { AuthService } from "./auth.service";
-import { LoginDto } from "./dto/login.dto";
+import { SessionLoginDto } from "./dto/session-login.dto";
 
 @Controller("auth")
 export class AuthController {
@@ -9,8 +11,21 @@ export class AuthController {
 
   @Public()
   @Post("login")
-  login(@Body() dto: LoginDto) {
-    return this.authService.login(dto);
+  async login(@Body() dto: SessionLoginDto, @Res({ passthrough: true }) res: Response) {
+    return this.authService.login(dto, res);
+  }
+
+  @Get("session")
+  getSession(@Req() req: Request & { authContext?: { userId: string; role: "ADMIN"; sessionId: string } }) {
+    return this.authService.getSessionEnvelope(req.authContext);
+  }
+
+  @Post("logout")
+  async logout(
+    @Req() req: Request & { authContext?: { userId: string; role: "ADMIN"; sessionId: string } },
+    @Res({ passthrough: true }) res: Response
+  ) {
+    return this.authService.logout(res, req.authContext);
   }
 }
 

@@ -49,6 +49,12 @@ export const appEnvSchema = z.object({
 
     JWT_SECRET: z.string().min(1).default("dev-jwt-secret-change-me"),
     JWT_EXPIRES_IN: z.string().min(1).default("8h"),
+    AUTH_COOKIE_NAME: z.string().min(1).default("agencyos_session"),
+    AUTH_SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(24 * 30).default(12),
+    AUTH_LOGIN_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).max(60 * 60 * 1000).default(10 * 60 * 1000),
+    AUTH_LOGIN_RATE_LIMIT_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(100).default(10),
+    SEED_ADMIN_EMAIL: z.string().email().default("admin@agencyos.local"),
+    SEED_ADMIN_PASSWORD: z.string().min(8).default("OperatorPass123!"),
 
     LLM_PROVIDER: z.enum(["openai"]).default("openai"),
     LLM_ENABLED: booleanFromString.default(true),

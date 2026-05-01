@@ -21,6 +21,7 @@
     "bullmq": "latest",
     "class-transformer": "latest",
     "class-validator": "latest",
+    "cookie-parser": "latest",
     "ioredis": "latest",
     "jsonwebtoken": "latest",
     "openai": "latest",
@@ -32,6 +33,7 @@
     "@nestjs/schematics": "latest",
     "@types/jsonwebtoken": "latest",
     "@types/express": "latest",
+    "@types/cookie-parser": "latest",
     "typescript": "latest"
   }
 }

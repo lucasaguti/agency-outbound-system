@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import { randomUUID } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
+import cookieParser from "cookie-parser";
 import { NestFactory } from "@nestjs/core";
 import { assertCriticalEnv, loadAppEnv } from "@repo/config";
 import { AppModule } from "./app.module";
@@ -17,6 +18,7 @@ async function bootstrap() {
   });
 
   app.enableShutdownHooks();
+  app.use(cookieParser());
 
   app.use((req: Request, res: Response, next: NextFunction) => {
     const requestId = req.header("x-request-id")?.trim() || randomUUID();
