@@ -265,6 +265,34 @@ enum CampaignLaunchRecordStatus {
   CANCELED
 }
 
+enum CandidateSourceLane {
+  A
+  B
+}
+
+enum SourceRunType {
+  LAUNCH
+  TEST
+  WEEKLY_REPLENISHMENT
+}
+
+enum SourceRunStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  PARTIAL
+}
+
+enum CandidatePoolStatus {
+  PENDING
+  READY
+  REJECTED
+  SUPPRESSED
+  DISPATCHED
+  REPLIED
+}
+
 enum LeadMaterializationSurface {
   SANDBOX
   LIVE_LAUNCH
@@ -768,7 +796,7 @@ model Template {
   createdAt                    DateTime             @default(now())
   updatedAt                    DateTime             @updatedAt
 
-  playbook                IndustryPlaybook         @relation(fields: [playbookId], references: [id], onDelete: Cascade)
+  playbook                IndustryPlaybook             @relation(fields: [playbookId], references: [id], onDelete: Cascade)
   campaignCopyReviews     CampaignCopyReview[]
   outboundCompositionRuns OutboundCompositionRun[]
   messages                Message[]
@@ -794,7 +822,7 @@ model GeographicCoverage {
 }
 
 model GeographicCoverageRule {
-  id                   String @id @default(cuid())
+  id                   String  @id @default(cuid())
   geographicCoverageId String
   countryCode          String?
   region               String?
@@ -817,7 +845,7 @@ model SequencePreset {
   createdAt       DateTime             @default(now())
   updatedAt       DateTime             @updatedAt
 
-  playbook  IndustryPlaybook @relation(fields: [playbookId], references: [id], onDelete: Cascade)
+  playbook  IndustryPlaybook     @relation(fields: [playbookId], references: [id], onDelete: Cascade)
   campaigns Campaign[]
   steps     SequencePresetStep[]
 
@@ -1196,50 +1224,58 @@ model Campaign {
   createdAt                      DateTime                  @default(now())
   updatedAt                      DateTime                  @updatedAt
 
-  client                      Client?                              @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  sendingIdentity             SendingIdentity?                     @relation(fields: [sendingIdentityId], references: [id], onDelete: SetNull)
-  clientProfile               ClientProfile                        @relation(fields: [clientProfileId], references: [id], onDelete: Restrict)
-  playbook                    IndustryPlaybook                     @relation(fields: [playbookId], references: [id], onDelete: Restrict)
-  offerProfile                OfferProfile                         @relation(fields: [offerProfileId], references: [id], onDelete: Restrict)
-  sequencePreset              SequencePreset                       @relation(fields: [sequencePresetId], references: [id], onDelete: Restrict)
-  sequence                    Sequence?
-  geographicCoverage          GeographicCoverage?                  @relation(fields: [geographicCoverageId], references: [id], onDelete: SetNull)
-  dispatchSchedule            CampaignDispatchSchedule?
-  evaluationWindow            CampaignEvaluationWindow?
-  copyReviews                 CampaignCopyReview[]
-  economicsSnapshots          CampaignEconomicsSnapshot[]
-  leadPoolSnapshots           LeadPoolSnapshot[]
-  qualificationRecords        LeadQualificationRecord[]
-  sequenceEnrollments         SequenceEnrollment[]
-  outboundCompositionRuns     OutboundCompositionRun[]
-  threads                     Thread[]
-  repliesSla                  ReplySLARecord[]
-  handoffs                    Handoff[]
-  seedAccounts                Account[]                            @relation("CampaignInitialAccounts")
-  suppressions                SuppressionRecord[]
-  ingestionRuns               IngestionRun[]
-  accountCandidates           AccountCandidate[]
-  contactDiscoveryRuns        ContactDiscoveryRun[]
-  contactCandidates           ContactCandidate[]
-  seedResearchProfiles        SeedResearchProfile[]
-  researchRuns                ResearchRun[]
-  accountHypotheses           AccountHypothesis[]
-  contactHypotheses           ContactHypothesis[]
-  geographyAssessments        GeographyAssessment[]
-  researchEvidence            ResearchEvidence[]
-  fieldProvenance             FieldProvenance[]
-  candidateMergeDecisions     CandidateMergeDecision[]
-  sandboxSessions             CampaignSandboxSession[]
-  leadMaterializationRuns     LeadMaterializationRun[]
-  candidateIdentificationRuns CampaignCandidateIdentificationRun[]
-  templateAssignments         CampaignTemplateAssignment[]
-  substrateSnapshots          CampaignSubstrateSnapshot[]
-  csvUploads                  CampaignCsvUpload[]
-  candidateDiscoveryConfigs   CampaignCandidateDiscoveryConfig[]
-  readinessSnapshots          CampaignReadinessSnapshot[]
-  launchRecords               CampaignLaunchRecord[]
-  lastReadinessSnapshot       CampaignReadinessSnapshot?          @relation("CampaignLastReadinessSnapshot", fields: [lastReadinessSnapshotId], references: [id], onDelete: SetNull)
-  latestLaunchRecord          CampaignLaunchRecord?               @relation("CampaignLatestLaunchRecord", fields: [latestLaunchRecordId], references: [id], onDelete: SetNull)
+  client                         Client?                              @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  sendingIdentity                SendingIdentity?                     @relation(fields: [sendingIdentityId], references: [id], onDelete: SetNull)
+  clientProfile                  ClientProfile                        @relation(fields: [clientProfileId], references: [id], onDelete: Restrict)
+  playbook                       IndustryPlaybook                     @relation(fields: [playbookId], references: [id], onDelete: Restrict)
+  offerProfile                   OfferProfile                         @relation(fields: [offerProfileId], references: [id], onDelete: Restrict)
+  sequencePreset                 SequencePreset                       @relation(fields: [sequencePresetId], references: [id], onDelete: Restrict)
+  sequence                       Sequence?
+  geographicCoverage             GeographicCoverage?                  @relation(fields: [geographicCoverageId], references: [id], onDelete: SetNull)
+  dispatchSchedule               CampaignDispatchSchedule?
+  evaluationWindow               CampaignEvaluationWindow?
+  copyReviews                    CampaignCopyReview[]
+  economicsSnapshots             CampaignEconomicsSnapshot[]
+  leadPoolSnapshots              LeadPoolSnapshot[]
+  qualificationRecords           LeadQualificationRecord[]
+  sequenceEnrollments            SequenceEnrollment[]
+  outboundCompositionRuns        OutboundCompositionRun[]
+  threads                        Thread[]
+  repliesSla                     ReplySLARecord[]
+  handoffs                       Handoff[]
+  seedAccounts                   Account[]                            @relation("CampaignInitialAccounts")
+  suppressions                   SuppressionRecord[]
+  ingestionRuns                  IngestionRun[]
+  accountCandidates              AccountCandidate[]
+  contactDiscoveryRuns           ContactDiscoveryRun[]
+  contactCandidates              ContactCandidate[]
+  seedResearchProfiles           SeedResearchProfile[]
+  researchRuns                   ResearchRun[]
+  accountHypotheses              AccountHypothesis[]
+  contactHypotheses              ContactHypothesis[]
+  geographyAssessments           GeographyAssessment[]
+  researchEvidence               ResearchEvidence[]
+  fieldProvenance                FieldProvenance[]
+  candidateMergeDecisions        CandidateMergeDecision[]
+  sandboxSessions                CampaignSandboxSession[]
+  leadMaterializationRuns        LeadMaterializationRun[]
+  candidateIdentificationRuns    CampaignCandidateIdentificationRun[]
+  templateAssignments            CampaignTemplateAssignment[]
+  substrateSnapshots             CampaignSubstrateSnapshot[]
+  csvUploads                     CampaignCsvUpload[]
+  candidateDiscoveryConfigs      CampaignCandidateDiscoveryConfig[]
+  readinessSnapshots             CampaignReadinessSnapshot[]
+  launchRecords                  CampaignLaunchRecord[]
+  candidateSourceRuns            CandidateSourceRun[]
+  candidateNormalizationRuns     CandidateNormalizationRun[]
+  rawCandidateInputs             RawCandidateInput[]
+  outboundCandidates             OutboundCandidate[]
+  candidateDedupeDecisions       CandidateDedupeDecision[]
+  candidatePoolPopulationRecords CandidatePoolPopulationRecord[]
+  candidatePoolSummary           CampaignCandidatePoolSummary?
+  candidatePoolTarget            CampaignPoolTarget?
+  lastReadinessSnapshot          CampaignReadinessSnapshot?           @relation("CampaignLastReadinessSnapshot", fields: [lastReadinessSnapshotId], references: [id], onDelete: SetNull)
+  latestLaunchRecord             CampaignLaunchRecord?                @relation("CampaignLatestLaunchRecord", fields: [latestLaunchRecordId], references: [id], onDelete: SetNull)
 
   @@index([clientId, status])
   @@index([sendingIdentityId, status])
@@ -1276,8 +1312,8 @@ model SequenceStep {
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
-  sequence Sequence  @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
-  template Template? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  sequence            Sequence                     @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
+  template            Template?                    @relation(fields: [templateId], references: [id], onDelete: SetNull)
   campaignAssignments CampaignTemplateAssignment[]
 
   @@unique([sequenceId, stepNumber])
@@ -1378,15 +1414,15 @@ model CampaignCandidateDiscoveryConfig {
 }
 
 model ProviderCapabilityState {
-  id               String   @id @default(cuid())
+  id               String      @id @default(cuid())
   providerKey      ProviderKey
-  isConfigured     Boolean  @default(false)
-  isEnabled        Boolean  @default(false)
+  isConfigured     Boolean     @default(false)
+  isEnabled        Boolean     @default(false)
   webSearchEnabled Boolean?
   checkedAt        DateTime?
   notes            String?
-  updatedAt        DateTime @updatedAt
-  createdAt        DateTime @default(now())
+  updatedAt        DateTime    @updatedAt
+  createdAt        DateTime    @default(now())
 
   @@unique([providerKey])
   @@index([updatedAt])
@@ -1406,25 +1442,25 @@ model CampaignReadinessSnapshot {
   detailsJson                  Json?
   createdAt                    DateTime              @default(now())
 
-  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  checks   CampaignReadinessCheck[]
-  launchRecords CampaignLaunchRecord[]
-  lastForCampaign Campaign[] @relation("CampaignLastReadinessSnapshot")
+  campaign        Campaign                 @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  checks          CampaignReadinessCheck[]
+  launchRecords   CampaignLaunchRecord[]
+  lastForCampaign Campaign[]               @relation("CampaignLastReadinessSnapshot")
 
   @@index([campaignId, computedAt])
   @@index([computedAt])
 }
 
 model CampaignReadinessCheck {
-  id                 String                @id @default(cuid())
+  id                  String                  @id @default(cuid())
   readinessSnapshotId String
-  groupKey           LaunchReadinessGroupKey
-  checkKey           String
-  status             LaunchReadinessStatus
-  message            String
-  detailsJson        Json?
-  orderIndex         Int
-  createdAt          DateTime              @default(now())
+  groupKey            LaunchReadinessGroupKey
+  checkKey            String
+  status              LaunchReadinessStatus
+  message             String
+  detailsJson         Json?
+  orderIndex          Int
+  createdAt           DateTime                @default(now())
 
   readinessSnapshot CampaignReadinessSnapshot @relation(fields: [readinessSnapshotId], references: [id], onDelete: Cascade)
 
@@ -1433,34 +1469,220 @@ model CampaignReadinessCheck {
 }
 
 model CampaignLaunchRecord {
-  id                        String                     @id @default(cuid())
-  campaignId                String
-  launchedByUserId          String
-  readinessSnapshotId       String
-  laneModeSnapshot          CampaignLaneMode
-  playbookIdSnapshot        String
-  offerIdSnapshot           String
-  sequencePresetIdSnapshot  String
-  sequenceIdSnapshot        String?
+  id                           String                     @id @default(cuid())
+  campaignId                   String
+  launchedByUserId             String
+  readinessSnapshotId          String
+  laneModeSnapshot             CampaignLaneMode
+  playbookIdSnapshot           String
+  offerIdSnapshot              String
+  sequencePresetIdSnapshot     String
+  sequenceIdSnapshot           String?
   geographicCoverageIdSnapshot String
-  sendingIdentityIdSnapshot String
-  dispatchScheduleIdSnapshot String
-  status                    CampaignLaunchRecordStatus @default(REQUESTED)
-  requestAcceptedAt         DateTime?
-  requestRejectedAt         DateTime?
-  rejectionReason           String?
-  createdAt                 DateTime                   @default(now())
-  updatedAt                 DateTime                   @updatedAt
+  sendingIdentityIdSnapshot    String
+  dispatchScheduleIdSnapshot   String
+  status                       CampaignLaunchRecordStatus @default(REQUESTED)
+  requestAcceptedAt            DateTime?
+  requestRejectedAt            DateTime?
+  rejectionReason              String?
+  createdAt                    DateTime                   @default(now())
+  updatedAt                    DateTime                   @updatedAt
 
-  campaign          Campaign                  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  launchedByUser    OperatorUser              @relation(fields: [launchedByUserId], references: [id], onDelete: Restrict)
-  readinessSnapshot CampaignReadinessSnapshot @relation(fields: [readinessSnapshotId], references: [id], onDelete: Restrict)
-  events            LaunchRecordEvent[]
-  latestForCampaign Campaign[]                @relation("CampaignLatestLaunchRecord")
+  campaign                       Campaign                        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  launchedByUser                 OperatorUser                    @relation(fields: [launchedByUserId], references: [id], onDelete: Restrict)
+  readinessSnapshot              CampaignReadinessSnapshot       @relation(fields: [readinessSnapshotId], references: [id], onDelete: Restrict)
+  events                         LaunchRecordEvent[]
+  candidatePoolPopulationRecords CandidatePoolPopulationRecord[]
+  latestForCampaign              Campaign[]                      @relation("CampaignLatestLaunchRecord")
 
   @@index([campaignId, createdAt])
   @@index([launchedByUserId, createdAt])
   @@index([readinessSnapshotId])
+}
+
+model CandidateSourceRun {
+  id                String              @id @default(cuid())
+  campaignId        String
+  sourceLane        CandidateSourceLane
+  runType           SourceRunType       @default(LAUNCH)
+  status            SourceRunStatus     @default(QUEUED)
+  initiatedByUserId String?
+  startedAt         DateTime?
+  completedAt       DateTime?
+  inputCount        Int                 @default(0)
+  outputCount       Int                 @default(0)
+  errorSummary      String?
+  diagnosticsJson   Json?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  campaign                       Campaign                        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  initiatedByUser                OperatorUser?                   @relation(fields: [initiatedByUserId], references: [id], onDelete: SetNull)
+  normalizationRuns              CandidateNormalizationRun[]
+  rawCandidateInputs             RawCandidateInput[]
+  outboundCandidates             OutboundCandidate[]
+  candidateDedupeDecisions       CandidateDedupeDecision[]
+  candidatePoolPopulationRecords CandidatePoolPopulationRecord[]
+
+  @@index([campaignId, createdAt])
+  @@index([status, createdAt])
+  @@index([sourceLane, status])
+  @@index([runType, createdAt])
+  @@index([initiatedByUserId, createdAt])
+}
+
+model CandidateNormalizationRun {
+  id                   String          @id @default(cuid())
+  campaignId           String
+  candidateSourceRunId String
+  status               SourceRunStatus @default(QUEUED)
+  totalInputs          Int             @default(0)
+  normalizedCount      Int             @default(0)
+  rejectedCount        Int             @default(0)
+  diagnosticsJson      Json?
+  startedAt            DateTime?
+  completedAt          DateTime?
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  campaign           Campaign            @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  candidateSourceRun CandidateSourceRun  @relation(fields: [candidateSourceRunId], references: [id], onDelete: Cascade)
+  outboundCandidates OutboundCandidate[]
+
+  @@index([campaignId, createdAt])
+  @@index([candidateSourceRunId, createdAt])
+  @@index([status, createdAt])
+}
+
+model RawCandidateInput {
+  id                   String              @id @default(cuid())
+  campaignId           String
+  candidateSourceRunId String
+  sourceLane           CandidateSourceLane
+  sourceRef            String?
+  payloadJson          Json
+  dedupeFingerprint    String?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+
+  campaign           Campaign           @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  candidateSourceRun CandidateSourceRun @relation(fields: [candidateSourceRunId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, createdAt])
+  @@index([candidateSourceRunId, createdAt])
+  @@index([sourceLane, createdAt])
+  @@index([dedupeFingerprint])
+}
+
+model OutboundCandidate {
+  id                          String              @id @default(cuid())
+  campaignId                  String
+  candidateSourceRunId        String?
+  candidateNormalizationRunId String?
+  sourceLane                  CandidateSourceLane
+  status                      CandidatePoolStatus @default(PENDING)
+  dedupeFingerprint           String
+  accountName                 String?
+  websiteOrDomain             String?
+  firstName                   String?
+  lastName                    String?
+  title                       String?
+  email                       String?
+  phone                       String?
+  location                    String?
+  normalizedPayloadJson       Json?
+  provenanceJson              Json?
+  createdAt                   DateTime            @default(now())
+  updatedAt                   DateTime            @updatedAt
+
+  campaign                  Campaign                   @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  candidateSourceRun        CandidateSourceRun?        @relation(fields: [candidateSourceRunId], references: [id], onDelete: SetNull)
+  candidateNormalizationRun CandidateNormalizationRun? @relation(fields: [candidateNormalizationRunId], references: [id], onDelete: SetNull)
+
+  @@unique([campaignId, dedupeFingerprint])
+  @@index([campaignId, status, createdAt])
+  @@index([candidateSourceRunId, createdAt])
+  @@index([candidateNormalizationRunId, createdAt])
+  @@index([sourceLane, status])
+  @@index([dedupeFingerprint])
+}
+
+model CandidateDedupeDecision {
+  id                   String              @id @default(cuid())
+  campaignId           String
+  candidateSourceRunId String
+  sourceLane           CandidateSourceLane
+  dedupeFingerprint    String
+  decision             String
+  reasonCode           String?
+  winningCandidateId   String?
+  decisionDetailsJson  Json?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+
+  campaign           Campaign           @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  candidateSourceRun CandidateSourceRun @relation(fields: [candidateSourceRunId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, createdAt])
+  @@index([candidateSourceRunId, createdAt])
+  @@index([sourceLane, createdAt])
+  @@index([dedupeFingerprint])
+}
+
+model CandidatePoolPopulationRecord {
+  id                     String   @id @default(cuid())
+  campaignId             String
+  campaignLaunchRecordId String?
+  candidateSourceRunId   String?
+  insertedCount          Int      @default(0)
+  rejectedCount          Int      @default(0)
+  suppressedCount        Int      @default(0)
+  diagnosticsJson        Json?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  campaign             Campaign              @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  campaignLaunchRecord CampaignLaunchRecord? @relation(fields: [campaignLaunchRecordId], references: [id], onDelete: SetNull)
+  candidateSourceRun   CandidateSourceRun?   @relation(fields: [candidateSourceRunId], references: [id], onDelete: SetNull)
+
+  @@index([campaignId, createdAt])
+  @@index([campaignLaunchRecordId, createdAt])
+  @@index([candidateSourceRunId, createdAt])
+}
+
+model CampaignCandidatePoolSummary {
+  id                String    @id @default(cuid())
+  campaignId        String    @unique
+  totalCandidates   Int       @default(0)
+  pendingCount      Int       @default(0)
+  readyCount        Int       @default(0)
+  rejectedCount     Int       @default(0)
+  suppressedCount   Int       @default(0)
+  dispatchedCount   Int       @default(0)
+  repliedCount      Int       @default(0)
+  latestSourceRunId String?
+  lastPopulatedAt   DateTime?
+  summaryVersion    Int       @default(1)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([updatedAt])
+}
+
+model CampaignPoolTarget {
+  id               String   @id @default(cuid())
+  campaignId       String   @unique
+  targetReadyCount Int
+  maxPendingCount  Int?
+  strategyNotes    String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([updatedAt])
 }
 
 model LaunchRecordEvent {
@@ -2752,12 +2974,13 @@ model OperatorUser {
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
 
-  assignedThreads   Thread[]         @relation("ThreadAssignedOperator")
-  assignedReplySlas ReplySLARecord[] @relation("ReplySlaAssignedOperator")
-  authSessions      AuthSession[]
-  authAuditEvents   AuthAuditEvent[]
-  campaignCsvUploads   CampaignCsvUpload[]
+  assignedThreads       Thread[]               @relation("ThreadAssignedOperator")
+  assignedReplySlas     ReplySLARecord[]       @relation("ReplySlaAssignedOperator")
+  authSessions          AuthSession[]
+  authAuditEvents       AuthAuditEvent[]
+  campaignCsvUploads    CampaignCsvUpload[]
   campaignLaunchRecords CampaignLaunchRecord[]
+  candidateSourceRuns   CandidateSourceRun[]
 }
 
 model ClientUser {
@@ -2809,13 +3032,13 @@ model AuthAuditEvent {
 }
 
 model ProviderConfigState {
-  id          String   @id @default(cuid())
+  id          String      @id @default(cuid())
   providerKey ProviderKey @unique
-  configured  Boolean  @default(false)
+  configured  Boolean     @default(false)
   status      String
   details     Json?
-  updatedAt   DateTime @updatedAt
-  createdAt   DateTime @default(now())
+  updatedAt   DateTime    @updatedAt
+  createdAt   DateTime    @default(now())
 }
 
 model SystemPreflightSnapshot {
