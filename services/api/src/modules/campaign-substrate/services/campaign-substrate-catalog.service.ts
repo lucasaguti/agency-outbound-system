@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import {
   GeographyMode,
   OfferStatus,
@@ -270,10 +270,10 @@ export class CampaignSubstrateCatalogService {
   ) {
     const coverage = await this.getGeographicCoverage(geographicCoverageId);
     if (coverage.mode === GeographyMode.NO_PREFERENCE) {
-      throw new Error("Rules not allowed for NO_PREFERENCE coverage");
+      throw new BadRequestException("Rules not allowed for NO_PREFERENCE coverage");
     }
     if (!dto.countryCode && !dto.region && !dto.city && !dto.postalPrefix) {
-      throw new Error("At least one location field is required");
+      throw new BadRequestException("At least one location field is required");
     }
     return this.prisma.client.geographicCoverageRule.create({ data: { geographicCoverageId, ...dto } });
   }

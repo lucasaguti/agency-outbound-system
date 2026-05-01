@@ -1,5 +1,5 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
-import { CampaignStatus, SubstrateCompletenessStatus } from "@repo/db";
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { CampaignStatus, SendingIdentityStatus, SubstrateCompletenessStatus } from "@repo/db";
 import { PrismaService } from "../../../infrastructure/prisma/prisma.service";
 import type { RequestContext } from "../../auth/session-auth.types";
 import { UpsertCampaignDto } from "../dto/campaign.dto";
@@ -57,6 +57,12 @@ export class CampaignSubstrateCampaignService {
 
   async createCampaign(dto: UpsertCampaignDto, context: RequestContext) {
     this.assertAdminContext(context);
+    if (!dto.name?.trim()) {
+      throw new BadRequestException("Campaign name is required");
+    }
+    if (!dto.laneMode) {
+      throw new BadRequestException("laneMode is required");
+    }
     const base = await this.resolveDefaults();
     const campaign = await this.prisma.client.campaign.create({
       data: {
@@ -150,10 +156,13 @@ export class CampaignSubstrateCampaignService {
       include: { steps: { orderBy: { stepNumber: "asc" } } }
     });
     if (!preset) throw new NotFoundException("Sequence preset not found");
+    if (preset.status === "ARCHIVED") {
+      throw new BadRequestException("Sequence preset must be active");
+    }
 
     const activeSteps = preset.steps.filter((step) => step.isActive).sort((a, b) => a.stepNumber - b.stepNumber);
     if (activeSteps.length === 0) {
-      throw new NotFoundException("Sequence preset has no active steps");
+      throw new BadRequestException("Sequence preset has no active steps");
     }
 
     const sequence = await this.prisma.client.$transaction(async (tx) => {
@@ -177,6 +186,10 @@ export class CampaignSubstrateCampaignService {
       await tx.campaign.update({ where: { id }, data: { sequencePresetId, sequenceId: created.id } });
       return created;
     });
+
+    if (sequence.campaignId !== id || sequence.sourceSequencePresetId !== sequencePresetId) {
+      throw new BadRequestException("Resolved sequence linkage is inconsistent");
+    }
 
     await this.recomputeSubstrateSnapshot(id, context);
     return sequence;
@@ -226,14 +239,23 @@ export class CampaignSubstrateCampaignService {
     this.assertAdminContext(context);
     const campaign = await this.getCampaignDetail(id);
     const details: string[] = [];
-    if (!campaign.playbookId) details.push("playbookId");
-    if (!campaign.offerProfileId) details.push("offerId");
-    if (!campaign.sequencePresetId) details.push("sequencePresetId");
-    if (!campaign.sequenceId) details.push("sequence");
-    if (!campaign.geographicCoverageId) details.push("geographicCoverageId");
-    if (!campaign.sendingIdentityId) details.push("sendingIdentityId");
+    if (!campaign.campaignName?.trim()) details.push("campaignName");
+    if (!campaign.laneMode) details.push("laneMode");
+    if (!campaign.playbookId) details.push("playbook");
+    if (!campaign.offerProfileId) details.push("offer");
+    if (!campaign.sequencePresetId) details.push("sequencePreset");
+    if (!campaign.sequenceId) details.push("sequenceResolved");
+    if (!campaign.geographicCoverageId) details.push("geographicCoverage");
     if (!campaign.dispatchSchedule) details.push("dispatchSchedule");
-    if (campaign.templateAssignments.length === 0) details.push("templateAssignments");
+
+    const hasActiveVerifiedIdentity =
+      Boolean(campaign.sendingIdentityId) &&
+      campaign.sendingIdentity?.status === SendingIdentityStatus.ACTIVE &&
+      (campaign.sendingIdentity?.dailySafeSendCap ?? 0) > 0;
+    if (!hasActiveVerifiedIdentity) details.push("sendingIdentity");
+
+    const activeTemplateAssignments = campaign.templateAssignments.filter((item) => Boolean(item.templateId));
+    if (activeTemplateAssignments.length === 0) details.push("templateAssignment");
 
     const completenessStatus = details.length === 0 ? SubstrateCompletenessStatus.COMPLETE : SubstrateCompletenessStatus.INCOMPLETE;
 
@@ -244,9 +266,9 @@ export class CampaignSubstrateCampaignService {
         offerPresent: Boolean(campaign.offerProfileId),
         sequencePresetPresent: Boolean(campaign.sequencePresetId),
         sequenceResolved: Boolean(campaign.sequenceId),
-        templatesPresent: campaign.templateAssignments.length > 0,
+        templatesPresent: activeTemplateAssignments.length > 0,
         geographicCoveragePresent: Boolean(campaign.geographicCoverageId),
-        sendingIdentityPresent: Boolean(campaign.sendingIdentityId),
+        sendingIdentityPresent: hasActiveVerifiedIdentity,
         dispatchSchedulePresent: Boolean(campaign.dispatchSchedule),
         laneModePresent: Boolean(campaign.laneMode),
         completenessStatus,
