@@ -7,6 +7,7 @@ import { HealthModule } from "./modules/health/health.module";
 import { AuthModule } from "./modules/auth/auth.module";
 import { SessionAuthGuard } from "./modules/auth/session-auth.guard";
 import { PreflightModule } from "./modules/preflight/preflight.module";
+import { CampaignSubstrateModule } from "./modules/campaign-substrate/campaign-substrate.module";
 
 @Module({
   imports: [
@@ -17,7 +18,8 @@ import { PreflightModule } from "./modules/preflight/preflight.module";
     PrismaModule,
     AuthModule,
     HealthModule,
-    PreflightModule
+    PreflightModule,
+    CampaignSubstrateModule
   ],
   providers: [
     {
