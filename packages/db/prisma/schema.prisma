@@ -489,6 +489,12 @@ enum PreflightStatus {
   FAILED
 }
 
+enum ProviderKey {
+  SENDGRID
+  OPENAI
+  TELEGRAM
+}
+
 enum ClientUserRole {
   VIEWER
   APPROVER
@@ -2461,7 +2467,7 @@ model AuthAuditEvent {
 
 model ProviderConfigState {
   id          String   @id @default(cuid())
-  providerKey String   @unique
+  providerKey ProviderKey @unique
   configured  Boolean  @default(false)
   status      String
   details     Json?
