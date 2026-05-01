@@ -51,8 +51,8 @@ export function CampaignsListScreen() {
           <h1 style={{ margin: 0 }}>Campaigns</h1>
           <p style={{ marginTop: 6, marginBottom: 0 }}>
             {isBusinessOwnership
-              ? "Launch checks, approval, activation, and evaluation visibility for business workflows without client-layer dependency."
-              : "Launch checks, approval, activation, and evaluation visibility across business-owned and client-facing agency campaigns."}
+              ? "Draft campaign substrate visibility for business workflows without client-layer dependency."
+              : "Draft campaign substrate visibility across business-owned and client-facing agency campaigns."}
           </p>
         </div>
         <div style={{ display: "flex", gap: 8 }}>
@@ -68,7 +68,6 @@ export function CampaignsListScreen() {
             </select>
           </label>
           <Link href="/admin/campaigns/new">New campaign</Link>
-          <Link href="/admin/campaigns/launch">Launch workspace</Link>
           <button type="button" onClick={() => void load()} disabled={loading}>
             {loading ? "Refreshing…" : "Refresh"}
           </button>
@@ -102,9 +101,6 @@ export function CampaignsListScreen() {
                   <tr key={asString(row.id, `campaign-${index}`)} style={{ borderTop: "1px solid #f3f4f6" }}>
                     <td style={{ padding: 8 }}>
                       <Link href={`/admin/campaigns/${asString(row.id, "")}`}>{asString(row.campaignName)}</Link>
-                      <small>
-                        {" "}· <Link href={`/admin/campaigns/${encodeURIComponent(asString(row.id, ""))}/launch`}>Launch workspace</Link>
-                      </small>
                     </td>
                     <td style={{ padding: 8 }}>{campaignType}</td>
                     <td style={{ padding: 8 }}>{asString(row.status)}</td>
