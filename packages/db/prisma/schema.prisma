@@ -244,6 +244,27 @@ enum CampaignSandboxReviewStatus {
   REJECTED
 }
 
+enum LaunchReadinessGroupKey {
+  ACCESS_AUTH_READY
+  CAMPAIGN_SUBSTRATE_READY
+  LANE_INPUT_READY
+  SENDING_IDENTITY_READY
+  LAUNCH_AUTHORITY_READY
+}
+
+enum LaunchReadinessStatus {
+  READY
+  BLOCKED
+  NEEDS_REVIEW
+}
+
+enum CampaignLaunchRecordStatus {
+  REQUESTED
+  ACCEPTED
+  REJECTED
+  CANCELED
+}
+
 enum LeadMaterializationSurface {
   SANDBOX
   LIVE_LAUNCH
@@ -1166,6 +1187,12 @@ model Campaign {
   launchHypothesis               String?
   successMetricDefinition        String?
   reviewDate                     DateTime?
+  lastReadinessSnapshotId        String?
+  latestLaunchRecordId           String?
+  launchedAt                     DateTime?
+  activatedAt                    DateTime?
+  pausedAt                       DateTime?
+  completedAt                    DateTime?
   createdAt                      DateTime                  @default(now())
   updatedAt                      DateTime                  @updatedAt
 
@@ -1207,6 +1234,12 @@ model Campaign {
   candidateIdentificationRuns CampaignCandidateIdentificationRun[]
   templateAssignments         CampaignTemplateAssignment[]
   substrateSnapshots          CampaignSubstrateSnapshot[]
+  csvUploads                  CampaignCsvUpload[]
+  candidateDiscoveryConfigs   CampaignCandidateDiscoveryConfig[]
+  readinessSnapshots          CampaignReadinessSnapshot[]
+  launchRecords               CampaignLaunchRecord[]
+  lastReadinessSnapshot       CampaignReadinessSnapshot?          @relation("CampaignLastReadinessSnapshot", fields: [lastReadinessSnapshotId], references: [id], onDelete: SetNull)
+  latestLaunchRecord          CampaignLaunchRecord?               @relation("CampaignLatestLaunchRecord", fields: [latestLaunchRecordId], references: [id], onDelete: SetNull)
 
   @@index([clientId, status])
   @@index([sendingIdentityId, status])
@@ -1214,6 +1247,8 @@ model Campaign {
   @@index([laneMode, status])
   @@index([geographicCoverageId])
   @@index([status])
+  @@index([lastReadinessSnapshotId])
+  @@index([latestLaunchRecordId])
 }
 
 model Sequence {
@@ -1302,6 +1337,143 @@ model CampaignSubstrateSnapshot {
   campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
 
   @@index([campaignId, computedAt])
+}
+
+model CampaignCsvUpload {
+  id               String   @id @default(cuid())
+  campaignId       String
+  storageKey       String
+  originalFilename String
+  uploadedAt       DateTime @default(now())
+  uploadedByUserId String
+  rowCount         Int?
+  parseStatus      String?
+  parseNotes       String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  campaign       Campaign     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  uploadedByUser OperatorUser @relation(fields: [uploadedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([campaignId, uploadedAt])
+  @@index([uploadedByUserId, uploadedAt])
+}
+
+model CampaignCandidateDiscoveryConfig {
+  id                    String   @id @default(cuid())
+  campaignId            String
+  industryKeywords      String?
+  roleKeywords          String?
+  companySizeMin        Int?
+  companySizeMax        Int?
+  websiteSignals        String?
+  geographyModeSnapshot String
+  discoveryNotes        String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, updatedAt])
+}
+
+model ProviderCapabilityState {
+  id               String   @id @default(cuid())
+  providerKey      ProviderKey
+  isConfigured     Boolean  @default(false)
+  isEnabled        Boolean  @default(false)
+  webSearchEnabled Boolean?
+  checkedAt        DateTime?
+  notes            String?
+  updatedAt        DateTime @updatedAt
+  createdAt        DateTime @default(now())
+
+  @@unique([providerKey])
+  @@index([updatedAt])
+}
+
+model CampaignReadinessSnapshot {
+  id                           String                @id @default(cuid())
+  campaignId                   String
+  computedAt                   DateTime              @default(now())
+  accessAuthReadyStatus        LaunchReadinessStatus
+  campaignSubstrateReadyStatus LaunchReadinessStatus
+  laneInputReadyStatus         LaunchReadinessStatus
+  sendingIdentityReadyStatus   LaunchReadinessStatus
+  launchAuthorityReadyStatus   LaunchReadinessStatus
+  overallReady                 Boolean               @default(false)
+  summaryJson                  Json?
+  detailsJson                  Json?
+  createdAt                    DateTime              @default(now())
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  checks   CampaignReadinessCheck[]
+  launchRecords CampaignLaunchRecord[]
+  lastForCampaign Campaign[] @relation("CampaignLastReadinessSnapshot")
+
+  @@index([campaignId, computedAt])
+  @@index([computedAt])
+}
+
+model CampaignReadinessCheck {
+  id                 String                @id @default(cuid())
+  readinessSnapshotId String
+  groupKey           LaunchReadinessGroupKey
+  checkKey           String
+  status             LaunchReadinessStatus
+  message            String
+  detailsJson        Json?
+  orderIndex         Int
+  createdAt          DateTime              @default(now())
+
+  readinessSnapshot CampaignReadinessSnapshot @relation(fields: [readinessSnapshotId], references: [id], onDelete: Cascade)
+
+  @@index([readinessSnapshotId, orderIndex])
+  @@index([groupKey, status])
+}
+
+model CampaignLaunchRecord {
+  id                        String                     @id @default(cuid())
+  campaignId                String
+  launchedByUserId          String
+  readinessSnapshotId       String
+  laneModeSnapshot          CampaignLaneMode
+  playbookIdSnapshot        String
+  offerIdSnapshot           String
+  sequencePresetIdSnapshot  String
+  sequenceIdSnapshot        String?
+  geographicCoverageIdSnapshot String
+  sendingIdentityIdSnapshot String
+  dispatchScheduleIdSnapshot String
+  status                    CampaignLaunchRecordStatus @default(REQUESTED)
+  requestAcceptedAt         DateTime?
+  requestRejectedAt         DateTime?
+  rejectionReason           String?
+  createdAt                 DateTime                   @default(now())
+  updatedAt                 DateTime                   @updatedAt
+
+  campaign          Campaign                  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  launchedByUser    OperatorUser              @relation(fields: [launchedByUserId], references: [id], onDelete: Restrict)
+  readinessSnapshot CampaignReadinessSnapshot @relation(fields: [readinessSnapshotId], references: [id], onDelete: Restrict)
+  events            LaunchRecordEvent[]
+  latestForCampaign Campaign[]                @relation("CampaignLatestLaunchRecord")
+
+  @@index([campaignId, createdAt])
+  @@index([launchedByUserId, createdAt])
+  @@index([readinessSnapshotId])
+}
+
+model LaunchRecordEvent {
+  id                     String   @id @default(cuid())
+  campaignLaunchRecordId String
+  eventType              String
+  createdAt              DateTime @default(now())
+  detailsJson            Json?
+
+  campaignLaunchRecord CampaignLaunchRecord @relation(fields: [campaignLaunchRecordId], references: [id], onDelete: Cascade)
+
+  @@index([campaignLaunchRecordId, createdAt])
+  @@index([createdAt])
 }
 
 model CampaignCandidateIdentificationRun {
@@ -2584,6 +2756,8 @@ model OperatorUser {
   assignedReplySlas ReplySLARecord[] @relation("ReplySlaAssignedOperator")
   authSessions      AuthSession[]
   authAuditEvents   AuthAuditEvent[]
+  campaignCsvUploads   CampaignCsvUpload[]
+  campaignLaunchRecords CampaignLaunchRecord[]
 }
 
 model ClientUser {
