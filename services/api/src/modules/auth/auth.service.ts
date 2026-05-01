@@ -1,7 +1,7 @@
 import { HttpException, HttpStatus, Injectable, OnModuleInit, UnauthorizedException } from "@nestjs/common";
 import { loadAppEnv } from "@repo/config";
 import { compareSync, hashSync } from "bcryptjs";
-import type { Response } from "express";
+import type { Request, Response } from "express";
 import * as jwt from "jsonwebtoken";
 import type { Prisma } from "@repo/db";
 import { PrismaService } from "../../infrastructure/prisma/prisma.service";
@@ -50,6 +50,16 @@ export class AuthService implements OnModuleInit {
   async ensureSeedAdmin(): Promise<void> {
     const email = this.seedAdminEmail;
     const passwordHash = hashSync(this.seedAdminPassword, 10);
+
+    const existingAdmin = await this.prismaService.client.operatorUser.findFirst({
+      where: { role: "ADMIN" },
+      select: { id: true, email: true }
+    });
+
+    if (existingAdmin && existingAdmin.email !== email) {
+      return;
+    }
+
     await this.prismaService.client.operatorUser.upsert({
       where: { email },
       update: {
@@ -68,18 +78,21 @@ export class AuthService implements OnModuleInit {
     });
   }
 
-  async login(dto: SessionLoginDto, res: Response) {
+  async login(dto: SessionLoginDto, req: Request, res: Response) {
     const email = dto.email.trim().toLowerCase();
-    this.enforceRateLimit(email);
+    this.enforceRateLimit(email, this.readIp(req));
     const user = await this.prismaService.client.operatorUser.findUnique({ where: { email } });
 
     if (!user || user.status !== "ACTIVE" || user.role !== "ADMIN" || !compareSync(dto.password, user.passwordHash)) {
       await this.writeAuthAuditEvent({
         eventType: "LOGIN_FAILED",
         userId: user?.id,
-        payload: { email }
+        emailTried: email,
+        ipAddress: this.readIp(req),
+        userAgent: this.readUserAgent(req) ?? undefined,
+        payload: { reason: "invalid_credentials" }
       });
-      throw new UnauthorizedException("Invalid credentials");
+      throw new UnauthorizedException("Invalid email or password.");
     }
 
     const now = Date.now();
@@ -90,7 +103,10 @@ export class AuthService implements OnModuleInit {
         status: "ACTIVE",
         expiresAt,
         requestMeta: {
-          source: "login"
+          source: "login",
+          issuedAt: new Date(now).toISOString(),
+          ipAddress: this.readIp(req),
+          userAgent: this.readUserAgent(req) ?? undefined
         }
       }
     });
@@ -105,7 +121,10 @@ export class AuthService implements OnModuleInit {
       eventType: "LOGIN_SUCCEEDED",
       userId: user.id,
       sessionId: session.id,
-      payload: { email: user.email }
+      emailTried: user.email,
+      ipAddress: this.readIp(req),
+      userAgent: this.readUserAgent(req) ?? undefined,
+      payload: { status: "ok" }
     });
 
     return {
@@ -144,7 +163,9 @@ export class AuthService implements OnModuleInit {
     };
   }
 
-  async logout(res: Response, context?: RequestContext) {
+  async logout(req: Request, res: Response, context?: RequestContext) {
+    this.assertSafeMutationOrigin(req);
+
     if (context?.sessionId) {
       await this.prismaService.client.authSession.updateMany({
         where: { id: context.sessionId, status: "ACTIVE" },
@@ -153,7 +174,9 @@ export class AuthService implements OnModuleInit {
       await this.writeAuthAuditEvent({
         eventType: "LOGOUT",
         userId: context.userId,
-        sessionId: context.sessionId
+        sessionId: context.sessionId,
+        ipAddress: this.readIp(req),
+        userAgent: this.readUserAgent(req) ?? undefined
       });
     }
 
@@ -191,6 +214,9 @@ export class AuthService implements OnModuleInit {
     eventType: string;
     userId?: string;
     sessionId?: string;
+    emailTried?: string;
+    ipAddress?: string;
+    userAgent?: string;
     payload?: Record<string, unknown>;
   }): Promise<void> {
     await this.prismaService.client.authAuditEvent.create({
@@ -198,18 +224,21 @@ export class AuthService implements OnModuleInit {
         eventType: input.eventType,
         userId: input.userId,
         sessionId: input.sessionId,
+        ipAddress: input.ipAddress,
+        userAgent: input.userAgent,
         payload: (input.payload ?? undefined) as Prisma.InputJsonValue | undefined
       }
     });
   }
 
-  private enforceRateLimit(email: string): void {
+  private enforceRateLimit(email: string, ip: string): void {
     const now = Date.now();
     const windowMs = this.loginWindowMs;
     const maxAttempts = this.loginMaxAttempts;
-    const existing = this.rateLimitStore.get(email);
+    const key = `${ip}:${email}`;
+    const existing = this.rateLimitStore.get(key);
     if (!existing || now - existing.firstAt > windowMs) {
-      this.rateLimitStore.set(email, { count: 1, firstAt: now });
+      this.rateLimitStore.set(key, { count: 1, firstAt: now });
       return;
     }
 
@@ -217,7 +246,34 @@ export class AuthService implements OnModuleInit {
       throw new HttpException("Too many login attempts", HttpStatus.TOO_MANY_REQUESTS);
     }
 
-    this.rateLimitStore.set(email, { count: existing.count + 1, firstAt: existing.firstAt });
+    this.rateLimitStore.set(key, { count: existing.count + 1, firstAt: existing.firstAt });
+  }
+
+  private readIp(req: Request): string {
+    const forwarded = req.headers["x-forwarded-for"];
+    if (typeof forwarded === "string" && forwarded.trim()) {
+      const first = forwarded.split(",")[0];
+      return (first ?? forwarded).trim();
+    }
+    return req.ip || "unknown";
+  }
+
+  private readUserAgent(req: Request): string | null {
+    const ua = req.headers["user-agent"];
+    return typeof ua === "string" && ua.trim().length > 0 ? ua : null;
+  }
+
+  private assertSafeMutationOrigin(req: Request): void {
+    const allowed = process.env.APP_BASE_URL?.trim() || "http://localhost:3000";
+    const origin = req.headers.origin;
+    const referer = req.headers.referer;
+
+    const originOk = typeof origin === "string" ? origin.startsWith(allowed) : false;
+    const refererOk = typeof referer === "string" ? referer.startsWith(allowed) : false;
+
+    if (!originOk && !refererOk) {
+      throw new UnauthorizedException("Invalid request origin");
+    }
   }
 
   private setSessionCookie(res: Response, sessionId: string, expiresAt: Date): void {

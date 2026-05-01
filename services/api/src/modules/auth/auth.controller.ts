@@ -11,8 +11,12 @@ export class AuthController {
 
   @Public()
   @Post("login")
-  async login(@Body() dto: SessionLoginDto, @Res({ passthrough: true }) res: Response) {
-    return this.authService.login(dto, res);
+  async login(
+    @Body() dto: SessionLoginDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response
+  ) {
+    return this.authService.login(dto, req, res);
   }
 
   @Get("session")
@@ -30,7 +34,7 @@ export class AuthController {
     @Req() req: Request & { authContext?: { userId: string; role: "ADMIN"; sessionId: string } },
     @Res({ passthrough: true }) res: Response
   ) {
-    return this.authService.logout(res, req.authContext);
+    return this.authService.logout(req, res, req.authContext);
   }
 }
 
