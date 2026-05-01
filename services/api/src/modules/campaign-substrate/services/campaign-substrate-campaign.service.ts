@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { CampaignStatus, SubstrateCompletenessStatus } from "@repo/db";
 import { PrismaService } from "../../../infrastructure/prisma/prisma.service";
+import type { RequestContext } from "../../auth/session-auth.types";
 import { UpsertCampaignDto } from "../dto/campaign.dto";
 
 @Injectable()
@@ -54,7 +55,8 @@ export class CampaignSubstrateCampaignService {
     });
   }
 
-  async createCampaign(dto: UpsertCampaignDto) {
+  async createCampaign(dto: UpsertCampaignDto, context: RequestContext) {
+    this.assertAdminContext(context);
     const base = await this.resolveDefaults();
     const campaign = await this.prisma.client.campaign.create({
       data: {
@@ -74,13 +76,13 @@ export class CampaignSubstrateCampaignService {
     });
 
     if (dto.dispatchSchedule) {
-      await this.upsertDispatchSchedule(campaign.id, dto.dispatchSchedule);
+      await this.upsertDispatchSchedule(campaign.id, dto.dispatchSchedule, context);
     }
     if (dto.templateAssignments?.length) {
-      await this.replaceTemplateAssignments(campaign.id, dto.templateAssignments);
+      await this.replaceTemplateAssignments(campaign.id, dto.templateAssignments, context);
     }
 
-    await this.recomputeSubstrateSnapshot(campaign.id);
+    await this.recomputeSubstrateSnapshot(campaign.id, context);
     return this.getCampaignDetail(campaign.id);
   }
 
@@ -103,7 +105,8 @@ export class CampaignSubstrateCampaignService {
     return row;
   }
 
-  async updateCampaign(id: string, dto: Partial<UpsertCampaignDto>) {
+  async updateCampaign(id: string, dto: Partial<UpsertCampaignDto>, context: RequestContext) {
+    this.assertAdminContext(context);
     const existing = await this.getCampaignDetail(id);
     await this.prisma.client.campaign.update({
       where: { id },
@@ -119,68 +122,93 @@ export class CampaignSubstrateCampaignService {
     });
 
     if (dto.sequencePresetId && dto.sequencePresetId !== existing.sequencePresetId) {
-      await this.resolveSequence(id, dto.sequencePresetId);
+      await this.resolveSequence(id, dto.sequencePresetId, context);
     }
     if (dto.dispatchSchedule) {
-      await this.upsertDispatchSchedule(id, dto.dispatchSchedule);
+      await this.upsertDispatchSchedule(id, dto.dispatchSchedule, context);
     }
     if (dto.templateAssignments) {
-      await this.replaceTemplateAssignments(id, dto.templateAssignments);
+      await this.replaceTemplateAssignments(id, dto.templateAssignments, context);
     }
 
-    await this.recomputeSubstrateSnapshot(id);
+    await this.recomputeSubstrateSnapshot(id, context);
     return this.getCampaignDetail(id);
   }
 
-  async updateDispatchSchedule(id: string, schedule: NonNullable<UpsertCampaignDto["dispatchSchedule"]>) {
+  async updateDispatchSchedule(id: string, schedule: NonNullable<UpsertCampaignDto["dispatchSchedule"]>, context: RequestContext) {
+    this.assertAdminContext(context);
     await this.getCampaignDetail(id);
-    await this.upsertDispatchSchedule(id, schedule);
-    await this.recomputeSubstrateSnapshot(id);
+    await this.upsertDispatchSchedule(id, schedule, context);
+    await this.recomputeSubstrateSnapshot(id, context);
     return this.getCampaignDetail(id);
   }
 
-  async resolveSequence(id: string, sequencePresetId: string) {
+  async resolveSequence(id: string, sequencePresetId: string, context: RequestContext) {
+    this.assertAdminContext(context);
     const preset = await this.prisma.client.sequencePreset.findUnique({
       where: { id: sequencePresetId },
       include: { steps: { orderBy: { stepNumber: "asc" } } }
     });
     if (!preset) throw new NotFoundException("Sequence preset not found");
 
-    await this.prisma.client.sequence.deleteMany({ where: { campaignId: id } });
-    const sequence = await this.prisma.client.sequence.create({
-      data: {
-        campaignId: id,
-        sourceSequencePresetId: sequencePresetId,
-        name: preset.name,
-        steps: {
-          create: preset.steps.map((step) => ({
-            stepNumber: step.stepNumber,
-            name: step.name,
-            waitDaysAfterPrevious: step.waitDaysAfterPrevious,
-            isActive: step.isActive
-          }))
-        }
-      },
-      include: { steps: true }
+    const activeSteps = preset.steps.filter((step) => step.isActive).sort((a, b) => a.stepNumber - b.stepNumber);
+    if (activeSteps.length === 0) {
+      throw new NotFoundException("Sequence preset has no active steps");
+    }
+
+    const sequence = await this.prisma.client.$transaction(async (tx) => {
+      await tx.sequence.deleteMany({ where: { campaignId: id } });
+      const created = await tx.sequence.create({
+        data: {
+          campaignId: id,
+          sourceSequencePresetId: sequencePresetId,
+          name: preset.name,
+          steps: {
+            create: activeSteps.map((step) => ({
+              stepNumber: step.stepNumber,
+              name: step.name,
+              waitDaysAfterPrevious: step.waitDaysAfterPrevious,
+              isActive: step.isActive
+            }))
+          }
+        },
+        include: { steps: { orderBy: { stepNumber: "asc" } } }
+      });
+      await tx.campaign.update({ where: { id }, data: { sequencePresetId, sequenceId: created.id } });
+      return created;
     });
 
-    await this.recomputeSubstrateSnapshot(id);
+    await this.recomputeSubstrateSnapshot(id, context);
     return sequence;
   }
 
-  async replaceTemplateAssignments(id: string, assignments: NonNullable<UpsertCampaignDto["templateAssignments"]>) {
-    await this.prisma.client.campaignTemplateAssignment.deleteMany({ where: { campaignId: id } });
-    if (assignments.length > 0) {
-      await this.prisma.client.campaignTemplateAssignment.createMany({
-        data: assignments.map((assignment) => ({
-          campaignId: id,
-          templateId: assignment.templateId,
-          sequenceStepId: assignment.sequenceStepId,
-          orderIndex: assignment.orderIndex
-        }))
-      });
+  async replaceTemplateAssignments(
+    id: string,
+    assignments: NonNullable<UpsertCampaignDto["templateAssignments"]>,
+    context: RequestContext
+  ) {
+    this.assertAdminContext(context);
+    const campaign = await this.getCampaignDetail(id);
+    const validStepIds = new Set((campaign.sequence?.steps ?? []).map((step) => step.id));
+    for (const assignment of assignments) {
+      if (assignment.sequenceStepId && !validStepIds.has(assignment.sequenceStepId)) {
+        throw new NotFoundException("Template assignment step does not belong to campaign sequence");
+      }
     }
-    await this.recomputeSubstrateSnapshot(id);
+    await this.prisma.client.$transaction(async (tx) => {
+      await tx.campaignTemplateAssignment.deleteMany({ where: { campaignId: id } });
+      if (assignments.length > 0) {
+        await tx.campaignTemplateAssignment.createMany({
+          data: assignments.map((assignment) => ({
+            campaignId: id,
+            templateId: assignment.templateId,
+            sequenceStepId: assignment.sequenceStepId,
+            orderIndex: assignment.orderIndex
+          }))
+        });
+      }
+    });
+    await this.recomputeSubstrateSnapshot(id, context);
     return this.prisma.client.campaignTemplateAssignment.findMany({ where: { campaignId: id }, orderBy: { orderIndex: "asc" } });
   }
 
@@ -194,7 +222,8 @@ export class CampaignSubstrateCampaignService {
     return snapshot;
   }
 
-  async recomputeSubstrateSnapshot(id: string) {
+  async recomputeSubstrateSnapshot(id: string, context: RequestContext) {
+    this.assertAdminContext(context);
     const campaign = await this.getCampaignDetail(id);
     const details: string[] = [];
     if (!campaign.playbookId) details.push("playbookId");
@@ -233,17 +262,23 @@ export class CampaignSubstrateCampaignService {
     return snapshot;
   }
 
-  private async upsertDispatchSchedule(id: string, schedule: NonNullable<UpsertCampaignDto["dispatchSchedule"]>) {
-    const activeDispatchDaysCount = schedule.dispatchDays.length;
+  private async upsertDispatchSchedule(
+    id: string,
+    schedule: NonNullable<UpsertCampaignDto["dispatchSchedule"]>,
+    context: RequestContext
+  ) {
+    this.assertAdminContext(context);
+    const uniqueDays = [...new Set(schedule.dispatchDays)];
+    const activeDispatchDaysCount = uniqueDays.length;
     const weeklyRequiredCandidates = schedule.dailyDispatchTarget * activeDispatchDaysCount;
-    const targetPoolSize = weeklyRequiredCandidates * 2;
+    const targetPoolSize = Math.round(weeklyRequiredCandidates * 1.2);
 
     await this.prisma.client.campaignDispatchSchedule.upsert({
       where: { campaignId: id },
       create: {
         campaignId: id,
         timezone: schedule.timezone,
-        dispatchDaysJson: schedule.dispatchDays,
+        dispatchDaysJson: uniqueDays,
         dailyDispatchTarget: schedule.dailyDispatchTarget,
         sendWindowStart: schedule.sendWindowStart,
         sendWindowEnd: schedule.sendWindowEnd,
@@ -253,7 +288,7 @@ export class CampaignSubstrateCampaignService {
       },
       update: {
         timezone: schedule.timezone,
-        dispatchDaysJson: schedule.dispatchDays,
+        dispatchDaysJson: uniqueDays,
         dailyDispatchTarget: schedule.dailyDispatchTarget,
         sendWindowStart: schedule.sendWindowStart,
         sendWindowEnd: schedule.sendWindowEnd,
@@ -262,6 +297,12 @@ export class CampaignSubstrateCampaignService {
         targetPoolSize
       }
     });
+  }
+
+  private assertAdminContext(context: RequestContext | undefined): asserts context is RequestContext {
+    if (!context || context.role !== "ADMIN" || !context.userId || !context.sessionId) {
+      throw new NotFoundException("Admin context is required");
+    }
   }
 
   private async resolveDefaults() {

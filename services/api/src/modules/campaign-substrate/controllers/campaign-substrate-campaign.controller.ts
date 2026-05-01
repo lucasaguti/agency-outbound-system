@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Param, Patch, Post, Put, Query } from "@nestjs/common";
+import { Body, Controller, Get, Param, Patch, Post, Put, Query, Req } from "@nestjs/common";
+import type { Request } from "express";
 import { CampaignDispatchScheduleInputDto, CampaignTemplateAssignmentInputDto, UpsertCampaignDto } from "../dto/campaign.dto";
 import { CampaignSubstrateCampaignService } from "../services/campaign-substrate-campaign.service";
 
@@ -17,8 +18,8 @@ export class CampaignSubstrateCampaignController {
   }
 
   @Post()
-  createCampaign(@Body() dto: UpsertCampaignDto) {
-    return this.service.createCampaign(dto);
+  createCampaign(@Body() dto: UpsertCampaignDto, @Req() req: Request & { authContext?: { userId: string; role: "ADMIN"; sessionId: string } }) {
+    return this.service.createCampaign(dto, req.authContext!);
   }
 
   @Get(":id")
@@ -27,23 +28,39 @@ export class CampaignSubstrateCampaignController {
   }
 
   @Patch(":id")
-  updateCampaign(@Param("id") id: string, @Body() dto: Partial<UpsertCampaignDto>) {
-    return this.service.updateCampaign(id, dto);
+  updateCampaign(
+    @Param("id") id: string,
+    @Body() dto: Partial<UpsertCampaignDto>,
+    @Req() req: Request & { authContext?: { userId: string; role: "ADMIN"; sessionId: string } }
+  ) {
+    return this.service.updateCampaign(id, dto, req.authContext!);
   }
 
   @Put(":id/dispatch-schedule")
-  updateDispatchSchedule(@Param("id") id: string, @Body() dto: CampaignDispatchScheduleInputDto) {
-    return this.service.updateDispatchSchedule(id, dto);
+  updateDispatchSchedule(
+    @Param("id") id: string,
+    @Body() dto: CampaignDispatchScheduleInputDto,
+    @Req() req: Request & { authContext?: { userId: string; role: "ADMIN"; sessionId: string } }
+  ) {
+    return this.service.updateDispatchSchedule(id, dto, req.authContext!);
   }
 
   @Post(":id/resolve-sequence")
-  resolveSequence(@Param("id") id: string, @Body() dto: { sequencePresetId: string }) {
-    return this.service.resolveSequence(id, dto.sequencePresetId);
+  resolveSequence(
+    @Param("id") id: string,
+    @Body() dto: { sequencePresetId: string },
+    @Req() req: Request & { authContext?: { userId: string; role: "ADMIN"; sessionId: string } }
+  ) {
+    return this.service.resolveSequence(id, dto.sequencePresetId, req.authContext!);
   }
 
   @Put(":id/template-assignments")
-  replaceTemplateAssignments(@Param("id") id: string, @Body() dto: { assignments: CampaignTemplateAssignmentInputDto[] }) {
-    return this.service.replaceTemplateAssignments(id, dto.assignments);
+  replaceTemplateAssignments(
+    @Param("id") id: string,
+    @Body() dto: { assignments: CampaignTemplateAssignmentInputDto[] },
+    @Req() req: Request & { authContext?: { userId: string; role: "ADMIN"; sessionId: string } }
+  ) {
+    return this.service.replaceTemplateAssignments(id, dto.assignments, req.authContext!);
   }
 
   @Get(":id/substrate-snapshot")
@@ -52,8 +69,11 @@ export class CampaignSubstrateCampaignController {
   }
 
   @Post(":id/recompute-substrate-snapshot")
-  recomputeSubstrateSnapshot(@Param("id") id: string) {
-    return this.service.recomputeSubstrateSnapshot(id);
+  recomputeSubstrateSnapshot(
+    @Param("id") id: string,
+    @Req() req: Request & { authContext?: { userId: string; role: "ADMIN"; sessionId: string } }
+  ) {
+    return this.service.recomputeSubstrateSnapshot(id, req.authContext!);
   }
 }
 
