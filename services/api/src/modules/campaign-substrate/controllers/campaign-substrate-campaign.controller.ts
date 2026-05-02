@@ -7,6 +7,8 @@ import { CampaignLaneInputService } from "../services/campaign-lane-input.servic
 import { CampaignReadinessSnapshotService } from "../services/campaign-readiness-snapshot.service";
 import { CampaignLaunchService } from "../services/campaign-launch.service";
 import { CampaignLaunchAuditService } from "../services/campaign-launch-audit.service";
+import { LaunchPopulationOrchestrationService } from "../services/launch-population-orchestration.service";
+import { CampaignPipelineStatusService } from "../services/campaign-pipeline-status.service";
 
 @Controller("campaigns")
 export class CampaignSubstrateCampaignController {
@@ -16,7 +18,9 @@ export class CampaignSubstrateCampaignController {
     private readonly laneInputService: CampaignLaneInputService,
     private readonly readinessSnapshotService: CampaignReadinessSnapshotService,
     private readonly launchService: CampaignLaunchService,
-    private readonly launchAuditService: CampaignLaunchAuditService
+    private readonly launchAuditService: CampaignLaunchAuditService,
+    private readonly launchPopulationOrchestrationService: LaunchPopulationOrchestrationService,
+    private readonly pipelineStatusService: CampaignPipelineStatusService
   ) {}
 
   @Get("dashboard")
@@ -119,6 +123,61 @@ export class CampaignSubstrateCampaignController {
     @Req() req: Request & { authContext?: { userId: string; role: "ADMIN"; sessionId: string } }
   ) {
     return this.launchService.requestLaunch(id, req.authContext);
+  }
+
+  @Post(":id/run-launch-population")
+  runLaunchPopulation(
+    @Param("id") id: string,
+    @Req() req: Request & { authContext?: { userId: string; role: "ADMIN"; sessionId: string } }
+  ) {
+    return this.launchPopulationOrchestrationService.orchestrateLaunchPopulation(id, req.authContext);
+  }
+
+  @Get(":id/pipeline-status")
+  getPipelineStatus(@Param("id") id: string) {
+    return this.pipelineStatusService.getPipelineStatus(id);
+  }
+
+  @Get(":id/candidates")
+  getCandidates(
+    @Param("id") id: string,
+    @Query("status") status?: string,
+    @Query("lane") lane?: string,
+    @Query("page") page?: string,
+    @Query("pageSize") pageSize?: string
+  ) {
+    return this.pipelineStatusService.listCandidates({
+      campaignId: id,
+      status,
+      lane,
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined
+    });
+  }
+
+  @Get(":id/pool-summary")
+  getPoolSummary(@Param("id") id: string) {
+    return this.pipelineStatusService.getPoolSummary(id);
+  }
+
+  @Get(":id/source-runs")
+  getSourceRuns(@Param("id") id: string, @Query("page") page?: string, @Query("pageSize") pageSize?: string) {
+    return this.pipelineStatusService.listSourceRuns(id, page ? Number(page) : 1, pageSize ? Number(pageSize) : 50);
+  }
+
+  @Get("/source-runs/:id/raw-inputs")
+  getSourceRunRawInputs(@Param("id") id: string, @Query("page") page?: string, @Query("pageSize") pageSize?: string) {
+    return this.pipelineStatusService.listRawInputs(id, page ? Number(page) : 1, pageSize ? Number(pageSize) : 50);
+  }
+
+  @Get("/source-runs/:id/dedupe-decisions")
+  getSourceRunDedupeDecisions(@Param("id") id: string, @Query("page") page?: string, @Query("pageSize") pageSize?: string) {
+    return this.pipelineStatusService.listDedupeDecisions(id, page ? Number(page) : 1, pageSize ? Number(pageSize) : 50);
+  }
+
+  @Get("/source-runs/:id/normalized-candidates")
+  getSourceRunNormalizedCandidates(@Param("id") id: string, @Query("page") page?: string, @Query("pageSize") pageSize?: string) {
+    return this.pipelineStatusService.listNormalizedCandidates(id, page ? Number(page) : 1, pageSize ? Number(pageSize) : 50);
   }
 
   @Get(":id/launch-records")

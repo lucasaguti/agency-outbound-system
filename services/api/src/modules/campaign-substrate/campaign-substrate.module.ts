@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { CampaignSubstrateCatalogController } from "./controllers/campaign-substrate-catalog.controller";
 import { CampaignSubstrateCampaignController } from "./controllers/campaign-substrate-campaign.controller";
+import { CandidateSourceRunsController } from "./controllers/candidate-source-runs.controller";
 import { CampaignSubstrateCatalogService } from "./services/campaign-substrate-catalog.service";
 import { CampaignSubstrateCampaignService } from "./services/campaign-substrate-campaign.service";
 import { CampaignLaneInputService } from "./services/campaign-lane-input.service";
@@ -14,9 +15,10 @@ import { CandidateDedupeService } from "./services/candidate-dedupe.service";
 import { CandidatePoolPopulationService } from "./services/candidate-pool-population.service";
 import { LaneANormalizationService, SeamOnlyLaneACsvProvider } from "./services/lane-a-normalization.service";
 import { LaunchPopulationOrchestrationService } from "./services/launch-population-orchestration.service";
+import { CampaignPipelineStatusService } from "./services/campaign-pipeline-status.service";
 
 @Module({
-  controllers: [CampaignSubstrateCatalogController, CampaignSubstrateCampaignController],
+  controllers: [CampaignSubstrateCatalogController, CampaignSubstrateCampaignController, CandidateSourceRunsController],
   providers: [
     CampaignSubstrateCatalogService,
     CampaignSubstrateCampaignService,
@@ -32,7 +34,8 @@ import { LaunchPopulationOrchestrationService } from "./services/launch-populati
     LaneBIdentificationService,
     CandidateDedupeService,
     CandidatePoolPopulationService,
-    LaunchPopulationOrchestrationService
+    LaunchPopulationOrchestrationService,
+    CampaignPipelineStatusService
   ]
 })
 export class CampaignSubstrateModule {}
