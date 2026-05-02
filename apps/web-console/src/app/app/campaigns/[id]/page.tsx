@@ -14,7 +14,11 @@ export default function CampaignWorkspacePage() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [saving, setSaving] = useState(false);
   const [launching, setLaunching] = useState(false);
+  const [runningPopulation, setRunningPopulation] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [pipelineError, setPipelineError] = useState<string | null>(null);
+  const [pipelineStatus, setPipelineStatus] = useState<any | null>(null);
+  const [candidatePreview, setCandidatePreview] = useState<any[]>([]);
 
   const [name, setName] = useState("");
   const [laneMode, setLaneMode] = useState<"A" | "B" | "DUAL">("DUAL");
@@ -51,9 +55,31 @@ export default function CampaignWorkspacePage() {
       setSendingIdentityId(c?.sendingIdentityId ?? "");
 
       setState("READY");
+      await Promise.all([loadPipelineStatus(), loadCandidatePreview()]);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       setState(message.includes("UNAUTHORIZED") ? "UNAUTHORIZED" : "NETWORK_ERROR");
+    }
+  }
+
+  async function loadPipelineStatus() {
+    if (!id) return;
+    try {
+      const status = await phase2Request<any>(`/campaigns/${id}/pipeline-status`);
+      setPipelineStatus(status);
+      setPipelineError(null);
+    } catch (error) {
+      setPipelineError(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async function loadCandidatePreview() {
+    if (!id) return;
+    try {
+      const res = await phase2Request<{ rows: any[] }>(`/campaigns/${id}/candidates?page=1&pageSize=10`);
+      setCandidatePreview(res?.rows ?? []);
+    } catch {
+      setCandidatePreview([]);
     }
   }
 
@@ -148,6 +174,41 @@ export default function CampaignWorkspacePage() {
     }
   }
 
+  async function runLaunchPopulation() {
+    setRunningPopulation(true);
+    setPipelineError(null);
+    try {
+      await phase2Request(`/campaigns/${id}/run-launch-population`, { method: "POST" });
+      await Promise.all([loadWorkspace(), loadPipelineStatus(), loadCandidatePreview()]);
+    } catch (error) {
+      setPipelineError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setRunningPopulation(false);
+    }
+  }
+
+  const latestSourceRuns = pipelineStatus?.sourceRuns ?? [];
+  const laneARun = latestSourceRuns.find((row: any) => row.sourceLane === "A") ?? null;
+  const laneBRun = latestSourceRuns.find((row: any) => row.sourceLane === "B") ?? null;
+  const latestPopulationRecord = pipelineStatus?.latestPopulationRecord ?? null;
+  const poolSummary = pipelineStatus?.poolSummary ?? null;
+  const canRunPopulation =
+    String(workspace?.campaign?.status ?? "") === "LAUNCHED" &&
+    !latestPopulationRecord &&
+    !runningPopulation;
+
+  function populationLabel() {
+    if (runningPopulation) return "Launching...";
+    if (pipelineError) return "Population failed";
+    if (laneARun?.status === "RUNNING") return "Running Lane A normalization...";
+    if (laneBRun?.status === "RUNNING") return "Running Lane B identification...";
+    if ((laneARun?.status === "SUCCEEDED" || laneBRun?.status === "SUCCEEDED") && !latestPopulationRecord) return "Populating pool...";
+    if (laneARun?.status === "PARTIAL" || laneBRun?.status === "PARTIAL") return "Partial completion";
+    if (laneARun?.status === "FAILED" || laneBRun?.status === "FAILED") return "Population failed";
+    if (latestPopulationRecord) return "Launch population complete";
+    return "Launch accepted; runtime activation pending future phase";
+  }
+
   return (
     <section style={{ display: "grid", gap: 16, maxWidth: 1000 }}>
       <h1 style={{ margin: 0 }}>Campaign workspace</h1>
@@ -174,6 +235,84 @@ export default function CampaignWorkspacePage() {
             <label>Daily dispatch target<input type="number" min={1} value={dailyDispatchTarget} onChange={(e) => setDailyDispatchTarget(Number(e.target.value || 0))} /></label>
             {planning ? <p>Planning: {planning.activeDispatchDaysCount} active days, {planning.weeklyRequiredCandidates} weekly required, pool {planning.targetPoolSize}</p> : null}
             <button onClick={saveBasics} disabled={saving || !name.trim() || !timezone.trim() || dispatchDays.length === 0 || dailyDispatchTarget <= 0}>Save draft</button>
+          </section>
+
+          <section style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
+            <h2 style={{ marginTop: 0 }}>Section 6 — Launch-time candidate pipeline</h2>
+            <p><strong>{populationLabel()}</strong></p>
+            <p>Candidate pool populated state only. Launch accepted; runtime activation pending future phase.</p>
+            <ul>
+              <li>Latest launch record status: {String(workspace?.campaign?.latestLaunchRecordId ? "ACCEPTED" : "NONE")}</li>
+              <li>Lane A run status: {String(laneARun?.status ?? "N/A")}</li>
+              <li>Lane B run status: {String(laneBRun?.status ?? "N/A")}</li>
+              <li>Latest pipeline timestamp: {String(latestPopulationRecord?.createdAt ?? laneARun?.updatedAt ?? laneBRun?.updatedAt ?? "N/A")}</li>
+            </ul>
+            {canRunPopulation ? (
+              <button onClick={runLaunchPopulation} disabled={runningPopulation}>Run launch population</button>
+            ) : (
+              <button disabled>{latestPopulationRecord ? "Population already completed" : "Run launch population unavailable"}</button>
+            )}
+            {runningPopulation && <p>Running launch population...</p>}
+            {pipelineError && <p style={{ color: "#b91c1c" }}>Pipeline error: {pipelineError}</p>}
+          </section>
+
+          <section style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
+            <h2 style={{ marginTop: 0 }}>Section 7 — Candidate pool preview</h2>
+            <p>
+              Ready: <strong>{poolSummary?.readyCount ?? 0}</strong> · Rejected: <strong>{poolSummary?.rejectedCount ?? 0}</strong> · Suppressed: <strong>{poolSummary?.suppressedCount ?? 0}</strong>
+            </p>
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                <thead>
+                  <tr>
+                    <th style={{ textAlign: "left", borderBottom: "1px solid #e5e7eb", padding: 6 }}>Organization</th>
+                    <th style={{ textAlign: "left", borderBottom: "1px solid #e5e7eb", padding: 6 }}>Role/Title</th>
+                    <th style={{ textAlign: "left", borderBottom: "1px solid #e5e7eb", padding: 6 }}>Full name</th>
+                    <th style={{ textAlign: "left", borderBottom: "1px solid #e5e7eb", padding: 6 }}>Work email</th>
+                    <th style={{ textAlign: "left", borderBottom: "1px solid #e5e7eb", padding: 6 }}>Lane</th>
+                    <th style={{ textAlign: "left", borderBottom: "1px solid #e5e7eb", padding: 6 }}>Confidence</th>
+                    <th style={{ textAlign: "left", borderBottom: "1px solid #e5e7eb", padding: 6 }}>Pool status</th>
+                    <th style={{ textAlign: "left", borderBottom: "1px solid #e5e7eb", padding: 6 }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {candidatePreview.map((row) => (
+                    <tr key={row.id}>
+                      <td style={{ padding: 6, borderBottom: "1px solid #f3f4f6" }}>{row.accountName ?? row.websiteOrDomain ?? "—"}</td>
+                      <td style={{ padding: 6, borderBottom: "1px solid #f3f4f6" }}>{row.title ?? "—"}</td>
+                      <td style={{ padding: 6, borderBottom: "1px solid #f3f4f6" }}>{[row.firstName, row.lastName].filter(Boolean).join(" ") || "—"}</td>
+                      <td style={{ padding: 6, borderBottom: "1px solid #f3f4f6" }}>{row.email ?? "—"}</td>
+                      <td style={{ padding: 6, borderBottom: "1px solid #f3f4f6" }}>{row.sourceLane ?? "—"}</td>
+                      <td style={{ padding: 6, borderBottom: "1px solid #f3f4f6" }}>{row.normalizedPayloadJson?.confidenceScore ?? "—"}</td>
+                      <td style={{ padding: 6, borderBottom: "1px solid #f3f4f6" }}>{row.status ?? "—"}</td>
+                      <td style={{ padding: 6, borderBottom: "1px solid #f3f4f6" }}>
+                        <button disabled style={{ marginRight: 6 }}>View details</button>
+                        <button disabled style={{ marginRight: 6 }}>Inspect provenance</button>
+                        <button disabled>Dedupe notes</button>
+                      </td>
+                    </tr>
+                  ))}
+                  {candidatePreview.length === 0 && (
+                    <tr><td colSpan={8} style={{ padding: 8 }}>No candidates available yet.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
+            <h2 style={{ marginTop: 0 }}>Section 8 — Pipeline diagnostics</h2>
+            <details>
+              <summary>Show diagnostics</summary>
+              <ul>
+                <li>Raw input count (latest lane A): {String(laneARun?.inputCount ?? 0)}</li>
+                <li>Raw input count (latest lane B): {String(laneBRun?.inputCount ?? 0)}</li>
+                <li>Source run metadata: {JSON.stringify((laneARun ?? laneBRun)?.diagnosticsJson ?? {}, null, 2)}</li>
+                <li>Normalization run metadata: {JSON.stringify((pipelineStatus?.normalizationRuns ?? [])[0]?.diagnosticsJson ?? {}, null, 2)}</li>
+                <li>Dedupe decision counts: rejected={poolSummary?.rejectedCount ?? 0}, suppressed={poolSummary?.suppressedCount ?? 0}</li>
+                <li>Provenance preview: {candidatePreview[0]?.provenanceJson ? JSON.stringify(candidatePreview[0].provenanceJson) : "N/A"}</li>
+              </ul>
+            </details>
           </section>
 
           <section style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
