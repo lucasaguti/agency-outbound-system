@@ -9,6 +9,7 @@ import { CampaignReadinessService } from "./services/campaign-readiness.service"
 import { CampaignReadinessSnapshotService } from "./services/campaign-readiness-snapshot.service";
 import { CampaignLaunchAuditService } from "./services/campaign-launch-audit.service";
 import { CampaignLaunchService } from "./services/campaign-launch.service";
+import { LaneBIdentificationService, SeamOnlyLaneBWebIdentificationProvider } from "./services/lane-b-identification.service";
 
 @Module({
   controllers: [CampaignSubstrateCatalogController, CampaignSubstrateCampaignController],
@@ -20,7 +21,9 @@ import { CampaignLaunchService } from "./services/campaign-launch.service";
     CampaignReadinessService,
     CampaignReadinessSnapshotService,
     CampaignLaunchAuditService,
-    CampaignLaunchService
+    CampaignLaunchService,
+    SeamOnlyLaneBWebIdentificationProvider,
+    LaneBIdentificationService
   ]
 })
 export class CampaignSubstrateModule {}
