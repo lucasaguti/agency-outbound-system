@@ -21,7 +21,7 @@ export class CandidateDedupeService {
 
   async resolveForCampaign(input: {
     campaignId: string;
-    candidateSourceRunId: string;
+    candidateSourceRunId?: string;
     candidates: NormalizedCandidateDto[];
   }): Promise<DedupeDecision[]> {
     const seen = new Set<string>();
@@ -85,7 +85,7 @@ export class CandidateDedupeService {
     await this.prisma.client.candidateDedupeDecision.createMany({
       data: results.map((row) => ({
         campaignId: input.campaignId,
-        candidateSourceRunId: input.candidateSourceRunId,
+        candidateSourceRunId: row.candidate.sourceRunId || input.candidateSourceRunId || "UNSET",
         sourceLane: row.candidate.laneSource,
         dedupeFingerprint: row.fingerprint ?? "unavailable",
         decision: row.decision,
