@@ -1,4 +1,4 @@
-# Phase 4 Build Step 02 — Data Model and Migrations
+# Phase 5 Build Step 02 — Data Model and Migrations
 
 ## Code changes expected?
 
@@ -6,13 +6,13 @@ Yes.
 
 ## Purpose
 
-Add the Phase 4 candidate pipeline, dedupe, pool population, and pool summary data model on top of the existing Phase 1/2/3 schema.
+Add the Phase 5 launch/activation/dispatch runtime data model on top of existing Phase 1–4 schema.
 
 ## Prerequisites
 
 - Step 00 complete
 - Step 01 baseline verification passed
-- Phase 3 launch/readiness schema exists
+- Phase 4 candidate pool schema exists
 
 ## Supporting reference
 
@@ -23,90 +23,114 @@ Use:
 
 Make actual repo code changes using the repo's ORM and migration conventions.
 
-### Add enums
+### Add or extend enums
 
-Add these if they do not already exist:
-- `CandidateSourceLane` with `A`, `B`
-- `SourceRunType` with `LAUNCH`, `TEST`, `WEEKLY_REPLENISHMENT`
-- `SourceRunStatus` with `QUEUED`, `RUNNING`, `SUCCEEDED`, `FAILED`, `PARTIAL`
-- `CandidatePoolStatus` with `PENDING`, `READY`, `REJECTED`, `SUPPRESSED`, `DISPATCHED`, `REPLIED`
+Add or safely extend:
+- `LaunchRecordStatus`
+- `ActivationStatus`
+- `BackgroundJobType`
+- `BackgroundJobStatus`
+- `EnrollmentStatus`
+- `DispatchJobStatus`
+- `CompositionStatus`
 
-Do not make `TEST`, `WEEKLY_REPLENISHMENT`, `DISPATCHED`, or `REPLIED` operational yet.
+Ensure campaign status already includes:
+- `LAUNCHED`
+- `ACTIVE`
+- `PAUSED`
+- `COMPLETED`
+- `FAILED`
+
+### Extend CampaignLaunchRecord
+
+Add fields needed for activation:
+- `status` using the Phase 5 launch status semantics if feasible
+- `activationQueuedAt`
+- `activationStartedAt`
+- `activationCompletedAt`
+
+Preserve existing Phase 3 launch records.
 
 ### Add models/tables
 
 Add:
-- `CandidateSourceRun`
-- `CandidateNormalizationRun`
-- `RawCandidateInput`
-- `OutboundCandidate`
-- `CandidateDedupeDecision`
-- `CandidatePoolPopulationRecord`
-- `CampaignCandidatePoolSummary`
-- `CampaignPoolTarget`
+- `CampaignActivationRecord`
+- `BackgroundJob`
+- `CampaignEnrollment`
+- `DispatchPlanningRun`
+- `DispatchJob`
+- `MessageArtifact`
+- `SendGridDispatchAttempt`
+- `DispatchEvent`
+- `CampaignRuntimeSummary`
 
 ### Relationships
 
-Add safe foreign keys/relations where supported:
-- campaign to source runs
-- campaign to normalization runs
-- campaign to raw inputs
-- campaign to outbound candidates
-- campaign to dedupe decisions
-- campaign to population records
-- campaign to pool summary
-- campaign to pool target
-- source run to normalization runs
-- source run to raw inputs
-- source run to dedupe decisions
-- source run to outbound candidates
-- normalization run to outbound candidates
-- population record to launch record
-- source run to initiated user if available
+Add safe relations where supported:
+- campaign to activation records
+- launch record to activation records
+- campaign to background jobs
+- campaign to enrollments
+- enrollment to outbound candidate
+- enrollment to sequence
+- campaign to planning runs
+- planning run to background job
+- planning run to dispatch jobs
+- dispatch job to enrollment/candidate/sequence step/sending identity
+- dispatch job to message artifact
+- dispatch job to SendGrid attempts
+- event to campaign/job/enrollment/candidate
+- campaign to runtime summary
 
 ### Indexes and uniqueness
 
 Add indexes for:
-- `campaignId`
-- `candidateSourceRunId`
-- `candidateNormalizationRunId`
-- `campaignLaunchRecordId`
-- source run status
-- candidate status
-- lane source
-- dedupe fingerprint
-- created/updated timestamps where useful
+- campaign IDs
+- launch record IDs
+- background job IDs
+- candidate IDs
+- enrollment IDs
+- sequence step IDs
+- sending identity IDs
+- message artifact IDs
+- planning run IDs
+- statuses
+- scheduled times
+- next eligible times
+- sent times
+- created/updated timestamps
 
 Add uniqueness where safe:
-- one current `CampaignCandidatePoolSummary` per campaign
-- one `CampaignPoolTarget` per campaign unless historical targets are needed
-- `OutboundCandidate(campaignId, dedupeFingerprint)` if supported and aligned with repo dedupe policy
+- one enrollment per `(campaignId, outboundCandidateId)`
+- one runtime summary per campaign
 
 ### Migration safety rules
 
-- Preserve all Phase 1 auth/session tables.
-- Preserve all Phase 2 substrate models/data.
-- Preserve all Phase 3 launch/readiness models/data.
 - Use additive migrations.
+- Preserve Phase 1 auth/session tables.
+- Preserve Phase 2 substrate data.
+- Preserve Phase 3 readiness/launch data.
+- Preserve Phase 4 candidate pool data.
 - Do not drop or rename existing columns unless absolutely required and justified.
-- Use nullable fields where needed to avoid breaking existing launched campaigns.
+- Use nullable fields for existing records where needed.
 
 ## Out-of-scope guardrails
 
 Do not implement:
-- services
+- runtime services
 - API routes
 - UI
-- actual OpenAI calls
-- CSV parsing
-- candidate insertion logic
+- OpenAI composition calls
+- SendGrid sends
+- job workers
 
 ## Verification
 
 Run:
+- ORM schema generation/check
 - migration generation/check
 - typecheck
-- build or schema generation commands required by repo
+- build or repo-native schema verification commands
 
 ## Stop point
 
@@ -117,6 +141,6 @@ Stop after data model and migration are implemented and verified.
 Final response must include:
 - files changed
 - migration name/path
-- enums/models added
-- verification commands run and results
+- enums/models/fields added
+- verification commands and results
 - blockers/deviations
