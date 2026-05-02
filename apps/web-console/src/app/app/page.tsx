@@ -8,6 +8,13 @@ type DashboardRow = {
   id: string;
   campaignName: string;
   status: string;
+  laneMode?: string | null;
+  launchStatus?: string;
+  latestPopulationStatus?: string;
+  candidatePoolReadyCount?: number;
+  candidatePoolRejectedCount?: number;
+  candidatePoolSuppressedCount?: number;
+  lastPopulationRunTime?: string | null;
   substrateCompleteness: string;
 };
 
@@ -15,6 +22,10 @@ type DashboardPayload = {
   totalCampaigns: number;
   draftCampaigns: number;
   readyCampaigns: number;
+  launchedCampaigns?: number;
+  campaignsWithPoolReady?: number;
+  campaignsWithPartialOrFailedPopulation?: number;
+  totalReadyCandidates?: number;
   sendingIdentitySummary: Array<{ status: string; _count: { _all: number } }>;
   rows: DashboardRow[];
 };
@@ -78,7 +89,7 @@ export default function AdminAppPage() {
         </div>
       </header>
 
-      <p style={{ marginTop: 12 }}>Phase 2 campaign substrate dashboard.</p>
+      <p style={{ marginTop: 12 }}>Campaign launch + candidate pipeline dashboard (runtime activation pending future phase).</p>
 
       <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(220px,1fr))", gap: 12, marginBottom: 16 }}>
         <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
@@ -92,6 +103,22 @@ export default function AdminAppPage() {
         <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
           <h3 style={{ margin: 0 }}>Ready campaigns</h3>
           <p style={{ marginBottom: 0 }}>{data?.readyCampaigns ?? "—"}</p>
+        </article>
+        <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
+          <h3 style={{ margin: 0 }}>Launched campaigns</h3>
+          <p style={{ marginBottom: 0 }}>{data?.launchedCampaigns ?? "—"}</p>
+        </article>
+        <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
+          <h3 style={{ margin: 0 }}>Candidate pools ready</h3>
+          <p style={{ marginBottom: 0 }}>{data?.campaignsWithPoolReady ?? "—"}</p>
+        </article>
+        <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
+          <h3 style={{ margin: 0 }}>Failed/partial population</h3>
+          <p style={{ marginBottom: 0 }}>{data?.campaignsWithPartialOrFailedPopulation ?? "—"}</p>
+        </article>
+        <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
+          <h3 style={{ margin: 0 }}>Total ready candidates</h3>
+          <p style={{ marginBottom: 0 }}>{data?.totalReadyCandidates ?? "—"}</p>
         </article>
         <article style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12 }}>
           <h3 style={{ margin: 0 }}>Sending identities</h3>
@@ -114,14 +141,12 @@ export default function AdminAppPage() {
                   "campaign name",
                   "status",
                   "lane mode",
-                  "playbook",
-                  "offer",
-                  "sequence preset",
-                  "geographic coverage",
-                  "sending identity label/status",
-                  "daily dispatch target",
-                  "dispatch days summary",
-                  "substrate completeness status",
+                  "launch status",
+                  "latest population status",
+                  "pool ready",
+                  "pool rejected",
+                  "pool suppressed",
+                  "last population run",
                   "actions"
                 ].map((heading) => (
                   <th key={heading} style={{ textAlign: "left", borderBottom: "1px solid #e5e7eb", padding: 8 }}>
@@ -135,17 +160,25 @@ export default function AdminAppPage() {
                 <tr key={row.id} style={{ borderTop: "1px solid #f3f4f6" }}>
                   <td style={{ padding: 8 }}>{row.campaignName}</td>
                   <td style={{ padding: 8 }}>{row.status}</td>
-                  <td style={{ padding: 8 }}>—</td>
-                  <td style={{ padding: 8 }}>—</td>
-                  <td style={{ padding: 8 }}>—</td>
-                  <td style={{ padding: 8 }}>—</td>
-                  <td style={{ padding: 8 }}>—</td>
-                  <td style={{ padding: 8 }}>—</td>
-                  <td style={{ padding: 8 }}>—</td>
-                  <td style={{ padding: 8 }}>—</td>
-                  <td style={{ padding: 8 }}>{row.substrateCompleteness}</td>
+                  <td style={{ padding: 8 }}>{row.laneMode ?? "—"}</td>
+                  <td style={{ padding: 8 }}>{row.launchStatus === "ACCEPTED" ? "Launch accepted" : "Not launched"}</td>
                   <td style={{ padding: 8 }}>
-                    <Link href={`/app/campaigns/${row.id}`}>view/edit</Link>
+                    {row.latestPopulationStatus === "SUCCEEDED"
+                      ? "Candidate pool ready"
+                      : row.latestPopulationStatus === "PARTIAL"
+                        ? "Partial completion"
+                        : row.latestPopulationStatus === "FAILED"
+                          ? "Population failed"
+                          : row.latestPopulationStatus === "RUNNING"
+                            ? "Population running"
+                            : "Runtime activation pending future phase"}
+                  </td>
+                  <td style={{ padding: 8 }}>{row.candidatePoolReadyCount ?? 0}</td>
+                  <td style={{ padding: 8 }}>{row.candidatePoolRejectedCount ?? 0}</td>
+                  <td style={{ padding: 8 }}>{row.candidatePoolSuppressedCount ?? 0}</td>
+                  <td style={{ padding: 8 }}>{row.lastPopulationRunTime ? new Date(row.lastPopulationRunTime).toLocaleString() : "—"}</td>
+                  <td style={{ padding: 8 }}>
+                    <Link href={`/app/campaigns/${row.id}`}>open workspace</Link>
                   </td>
                 </tr>
               ))}

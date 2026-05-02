@@ -17,21 +17,52 @@ export class CampaignSubstrateCampaignService {
       this.prisma.client.campaign.findMany({
         orderBy: { createdAt: "desc" },
         include: {
-          substrateSnapshots: { orderBy: { computedAt: "desc" }, take: 1 }
+          substrateSnapshots: { orderBy: { computedAt: "desc" }, take: 1 },
+          candidateSourceRuns: { orderBy: { createdAt: "desc" }, take: 2 },
+          candidatePoolSummary: true,
+          candidatePoolPopulationRecords: { orderBy: { createdAt: "desc" }, take: 1 },
+          launchRecords: { where: { status: "ACCEPTED" }, orderBy: { createdAt: "desc" }, take: 1 }
         },
         take: 50
       })
     ]);
 
+    const launchedCampaigns = rows.filter((row) => String(row.status) === "LAUNCHED").length;
+    const campaignsWithPoolReady = rows.filter((row) => (row.candidatePoolSummary?.readyCount ?? 0) > 0).length;
+    const campaignsWithPartialOrFailedPopulation = rows.filter((row) => {
+      const sourceStatuses = row.candidateSourceRuns.map((run) => String(run.status));
+      return sourceStatuses.includes("FAILED") || sourceStatuses.includes("PARTIAL");
+    }).length;
+    const totalReadyCandidates = rows.reduce((sum, row) => sum + (row.candidatePoolSummary?.readyCount ?? 0), 0);
+
     return {
       totalCampaigns,
       draftCampaigns,
       readyCampaigns,
+      launchedCampaigns,
+      campaignsWithPoolReady,
+      campaignsWithPartialOrFailedPopulation,
+      totalReadyCandidates,
       sendingIdentitySummary: sendingIdentities,
       rows: rows.map((row) => ({
         id: row.id,
         campaignName: row.campaignName,
         status: row.status,
+        laneMode: row.laneMode,
+        launchStatus: row.launchRecords[0] ? "ACCEPTED" : "NONE",
+        latestPopulationStatus: (() => {
+          const statuses = row.candidateSourceRuns.map((run) => String(run.status));
+          if (statuses.includes("FAILED")) return "FAILED";
+          if (statuses.includes("PARTIAL")) return "PARTIAL";
+          if (statuses.includes("RUNNING")) return "RUNNING";
+          if (statuses.includes("SUCCEEDED")) return "SUCCEEDED";
+          if (statuses.includes("QUEUED")) return "QUEUED";
+          return "NONE";
+        })(),
+        candidatePoolReadyCount: row.candidatePoolSummary?.readyCount ?? 0,
+        candidatePoolRejectedCount: row.candidatePoolSummary?.rejectedCount ?? 0,
+        candidatePoolSuppressedCount: row.candidatePoolSummary?.suppressedCount ?? 0,
+        lastPopulationRunTime: row.candidatePoolPopulationRecords[0]?.createdAt ?? null,
         substrateCompleteness: row.substrateSnapshots[0]?.completenessStatus ?? SubstrateCompletenessStatus.INCOMPLETE,
         updatedAt: row.updatedAt
       }))
