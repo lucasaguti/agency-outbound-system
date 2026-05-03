@@ -161,9 +161,12 @@ enum CampaignStatus {
   DRAFT
   AWAITING_LAUNCH_CHECKS
   APPROVED
+  READY
+  LAUNCHED
   ACTIVE
   PAUSED
   COMPLETED
+  FAILED
   ARCHIVED
 }
 
@@ -263,6 +266,69 @@ enum CampaignLaunchRecordStatus {
   ACCEPTED
   REJECTED
   CANCELED
+  ACTIVATION_QUEUED
+  ACTIVATION_STARTED
+  ACTIVATION_COMPLETED
+}
+
+enum LaunchRecordStatus {
+  REQUESTED
+  ACCEPTED
+  REJECTED
+  CANCELED
+  ACTIVATION_QUEUED
+  ACTIVATION_STARTED
+  ACTIVATION_COMPLETED
+}
+
+enum ActivationStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+enum BackgroundJobType {
+  CAMPAIGN_ACTIVATION
+  DISPATCH_PLANNING
+  DISPATCH_EXECUTION
+  RUNTIME_SUMMARY_REFRESH
+}
+
+enum BackgroundJobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELED
+}
+
+enum EnrollmentStatus {
+  PENDING
+  ENROLLED
+  DISPATCHED
+  REPLIED
+  FAILED
+  SUPPRESSED
+}
+
+enum DispatchJobStatus {
+  QUEUED
+  PLANNED
+  COMPOSING
+  READY
+  DISPATCHING
+  SENT
+  FAILED
+  CANCELED
+}
+
+enum CompositionStatus {
+  PENDING
+  COMPOSING
+  READY
+  FAILED
+  FALLBACK
 }
 
 enum CandidateSourceLane {
@@ -1083,6 +1149,8 @@ model SendingIdentity {
   dnsCheckRuns            SendingIdentityDnsCheckRun[]
   dnsProvisioningSessions SendingIdentityDnsProvisioningSession[]
   providerAuthSnapshots   SendingIdentityProviderAuthSnapshot[]
+  dispatchJobs            DispatchJob[]
+  sendGridDispatchAttempts SendGridDispatchAttempt[]
 
   @@unique([clientId, fromEmail])
   @@index([clientId, status])
@@ -1266,6 +1334,15 @@ model Campaign {
   candidateDiscoveryConfigs      CampaignCandidateDiscoveryConfig[]
   readinessSnapshots             CampaignReadinessSnapshot[]
   launchRecords                  CampaignLaunchRecord[]
+  activationRecords              CampaignActivationRecord[]
+  backgroundJobs                 BackgroundJob[]
+  enrollments                    CampaignEnrollment[]
+  dispatchPlanningRuns           DispatchPlanningRun[]
+  dispatchJobs                   DispatchJob[]
+  messageArtifacts               MessageArtifact[]
+  sendGridDispatchAttempts       SendGridDispatchAttempt[]
+  dispatchEvents                 DispatchEvent[]
+  runtimeSummary                 CampaignRuntimeSummary?
   candidateSourceRuns            CandidateSourceRun[]
   candidateNormalizationRuns     CandidateNormalizationRun[]
   rawCandidateInputs             RawCandidateInput[]
@@ -1297,6 +1374,8 @@ model Sequence {
 
   campaign Campaign       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   steps    SequenceStep[]
+  enrollments CampaignEnrollment[]
+  dispatchJobs DispatchJob[]
 
   @@index([sourceSequencePresetId])
 }
@@ -1315,6 +1394,7 @@ model SequenceStep {
   sequence            Sequence                     @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
   template            Template?                    @relation(fields: [templateId], references: [id], onDelete: SetNull)
   campaignAssignments CampaignTemplateAssignment[]
+  dispatchJobs        DispatchJob[]
 
   @@unique([sequenceId, stepNumber])
   @@index([sequenceId, isActive])
@@ -1485,12 +1565,16 @@ model CampaignLaunchRecord {
   requestAcceptedAt            DateTime?
   requestRejectedAt            DateTime?
   rejectionReason              String?
+  activationQueuedAt           DateTime?
+  activationStartedAt          DateTime?
+  activationCompletedAt        DateTime?
   createdAt                    DateTime                   @default(now())
   updatedAt                    DateTime                   @updatedAt
 
   campaign                       Campaign                        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   launchedByUser                 OperatorUser                    @relation(fields: [launchedByUserId], references: [id], onDelete: Restrict)
   readinessSnapshot              CampaignReadinessSnapshot       @relation(fields: [readinessSnapshotId], references: [id], onDelete: Restrict)
+  activationRecords              CampaignActivationRecord[]
   events                         LaunchRecordEvent[]
   candidatePoolPopulationRecords CandidatePoolPopulationRecord[]
   latestForCampaign              Campaign[]                      @relation("CampaignLatestLaunchRecord")
@@ -1498,6 +1582,7 @@ model CampaignLaunchRecord {
   @@index([campaignId, createdAt])
   @@index([launchedByUserId, createdAt])
   @@index([readinessSnapshotId])
+  @@index([status, createdAt])
 }
 
 model CandidateSourceRun {
@@ -1598,6 +1683,9 @@ model OutboundCandidate {
   campaign                  Campaign                   @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   candidateSourceRun        CandidateSourceRun?        @relation(fields: [candidateSourceRunId], references: [id], onDelete: SetNull)
   candidateNormalizationRun CandidateNormalizationRun? @relation(fields: [candidateNormalizationRunId], references: [id], onDelete: SetNull)
+  enrollments               CampaignEnrollment[]
+  dispatchJobs              DispatchJob[]
+  dispatchEvents            DispatchEvent[]
 
   @@unique([campaignId, dedupeFingerprint])
   @@index([campaignId, status, createdAt])
@@ -1696,6 +1784,274 @@ model LaunchRecordEvent {
 
   @@index([campaignLaunchRecordId, createdAt])
   @@index([createdAt])
+}
+
+model CampaignActivationRecord {
+  id                     String           @id @default(cuid())
+  campaignId             String
+  campaignLaunchRecordId String
+  status                 ActivationStatus @default(QUEUED)
+  queuedAt               DateTime         @default(now())
+  startedAt              DateTime?
+  completedAt            DateTime?
+  failedAt               DateTime?
+  failureReason          String?
+  diagnosticsJson        Json?
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
+
+  campaign             Campaign             @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  campaignLaunchRecord CampaignLaunchRecord @relation(fields: [campaignLaunchRecordId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, createdAt])
+  @@index([campaignLaunchRecordId, createdAt])
+  @@index([status, createdAt])
+}
+
+model BackgroundJob {
+  id               String              @id @default(cuid())
+  campaignId       String
+  jobType          BackgroundJobType
+  status           BackgroundJobStatus @default(QUEUED)
+  idempotencyKey   String?
+  payloadJson      Json?
+  resultJson       Json?
+  attempts         Int                 @default(0)
+  maxAttempts      Int                 @default(3)
+  scheduledAt      DateTime?
+  startedAt        DateTime?
+  completedAt      DateTime?
+  failedAt         DateTime?
+  nextEligibleAt   DateTime?
+  errorSummary     String?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  campaign         Campaign             @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  planningRuns     DispatchPlanningRun[]
+  dispatchJobs     DispatchJob[]
+  sendGridAttempts SendGridDispatchAttempt[]
+  dispatchEvents   DispatchEvent[]
+
+  @@index([campaignId, createdAt])
+  @@index([jobType, status])
+  @@index([status, scheduledAt])
+  @@index([nextEligibleAt])
+  @@index([createdAt])
+  @@index([updatedAt])
+  @@index([idempotencyKey])
+}
+
+model CampaignEnrollment {
+  id                  String           @id @default(cuid())
+  campaignId          String
+  outboundCandidateId String
+  sequenceId          String
+  status              EnrollmentStatus @default(PENDING)
+  enrolledAt          DateTime?
+  nextEligibleAt      DateTime?
+  lastDispatchedAt    DateTime?
+  completedAt         DateTime?
+  failedAt            DateTime?
+  failureReason       String?
+  metadataJson        Json?
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  campaign          Campaign          @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  outboundCandidate OutboundCandidate @relation(fields: [outboundCandidateId], references: [id], onDelete: Cascade)
+  sequence          Sequence          @relation(fields: [sequenceId], references: [id], onDelete: Restrict)
+  dispatchJobs      DispatchJob[]
+  dispatchEvents    DispatchEvent[]
+
+  @@unique([campaignId, outboundCandidateId])
+  @@index([campaignId, status, createdAt])
+  @@index([outboundCandidateId])
+  @@index([sequenceId])
+  @@index([nextEligibleAt])
+  @@index([createdAt])
+  @@index([updatedAt])
+}
+
+model DispatchPlanningRun {
+  id              String              @id @default(cuid())
+  campaignId      String
+  backgroundJobId String?
+  status          BackgroundJobStatus @default(QUEUED)
+  plannedCount    Int                 @default(0)
+  diagnosticsJson Json?
+  startedAt       DateTime?
+  completedAt     DateTime?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  campaign      Campaign       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  backgroundJob BackgroundJob? @relation(fields: [backgroundJobId], references: [id], onDelete: SetNull)
+  dispatchJobs  DispatchJob[]
+
+  @@index([campaignId, createdAt])
+  @@index([backgroundJobId])
+  @@index([status, createdAt])
+}
+
+model MessageArtifact {
+  id            String            @id @default(cuid())
+  campaignId    String
+  dispatchJobId String?           @unique
+  status        CompositionStatus @default(PENDING)
+  providerModel String?
+  subject       String?
+  bodyText      String?
+  bodyHtml      String?
+  promptJson    Json?
+  outputJson    Json?
+  composedAt    DateTime?
+  failedAt      DateTime?
+  failureReason String?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  campaign    Campaign    @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  dispatchJob DispatchJob?
+  sendGridDispatchAttempts SendGridDispatchAttempt[]
+
+  @@index([campaignId, createdAt])
+  @@index([status, createdAt])
+}
+
+model DispatchJob {
+  id                   String            @id @default(cuid())
+  campaignId           String
+  dispatchPlanningRunId String?
+  backgroundJobId      String?
+  enrollmentId         String
+  outboundCandidateId  String
+  sequenceId           String
+  sequenceStepId       String?
+  sendingIdentityId    String?
+  messageArtifactId    String?           @unique
+  status               DispatchJobStatus @default(QUEUED)
+  compositionStatus    CompositionStatus @default(PENDING)
+  scheduledAt          DateTime?
+  nextEligibleAt       DateTime?
+  sentAt               DateTime?
+  failedAt             DateTime?
+  failureReason        String?
+  attemptCount         Int               @default(0)
+  providerMessageId    String?
+  metadataJson         Json?
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+
+  campaign            Campaign            @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  dispatchPlanningRun DispatchPlanningRun? @relation(fields: [dispatchPlanningRunId], references: [id], onDelete: SetNull)
+  backgroundJob       BackgroundJob?      @relation(fields: [backgroundJobId], references: [id], onDelete: SetNull)
+  enrollment          CampaignEnrollment  @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  outboundCandidate   OutboundCandidate   @relation(fields: [outboundCandidateId], references: [id], onDelete: Cascade)
+  sequence            Sequence            @relation(fields: [sequenceId], references: [id], onDelete: Restrict)
+  sequenceStep        SequenceStep?       @relation(fields: [sequenceStepId], references: [id], onDelete: SetNull)
+  sendingIdentity     SendingIdentity?    @relation(fields: [sendingIdentityId], references: [id], onDelete: SetNull)
+  messageArtifact     MessageArtifact?    @relation(fields: [messageArtifactId], references: [id], onDelete: SetNull)
+  sendGridAttempts    SendGridDispatchAttempt[]
+  dispatchEvents      DispatchEvent[]
+
+  @@index([campaignId, status, createdAt])
+  @@index([dispatchPlanningRunId])
+  @@index([backgroundJobId])
+  @@index([enrollmentId])
+  @@index([outboundCandidateId])
+  @@index([sequenceId])
+  @@index([sequenceStepId])
+  @@index([sendingIdentityId])
+  @@index([messageArtifactId])
+  @@index([scheduledAt])
+  @@index([nextEligibleAt])
+  @@index([sentAt])
+}
+
+model SendGridDispatchAttempt {
+  id                 String            @id @default(cuid())
+  campaignId         String
+  dispatchJobId      String
+  backgroundJobId    String?
+  sendingIdentityId  String?
+  messageArtifactId  String?
+  status             DispatchJobStatus @default(QUEUED)
+  providerMessageId  String?
+  providerStatusCode Int?
+  requestJson        Json?
+  responseJson       Json?
+  attemptedAt        DateTime          @default(now())
+  sentAt             DateTime?
+  failedAt           DateTime?
+  nextEligibleAt     DateTime?
+  errorSummary       String?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  campaign        Campaign         @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  dispatchJob     DispatchJob      @relation(fields: [dispatchJobId], references: [id], onDelete: Cascade)
+  backgroundJob   BackgroundJob?   @relation(fields: [backgroundJobId], references: [id], onDelete: SetNull)
+  sendingIdentity SendingIdentity? @relation(fields: [sendingIdentityId], references: [id], onDelete: SetNull)
+  messageArtifact MessageArtifact? @relation(fields: [messageArtifactId], references: [id], onDelete: SetNull)
+
+  @@index([campaignId, attemptedAt])
+  @@index([dispatchJobId, attemptedAt])
+  @@index([backgroundJobId])
+  @@index([sendingIdentityId])
+  @@index([messageArtifactId])
+  @@index([status, attemptedAt])
+  @@index([providerMessageId])
+  @@index([nextEligibleAt])
+}
+
+model DispatchEvent {
+  id                  String   @id @default(cuid())
+  campaignId          String
+  dispatchJobId       String?
+  backgroundJobId     String?
+  enrollmentId        String?
+  outboundCandidateId String?
+  eventType           String
+  occurredAt          DateTime @default(now())
+  detailsJson         Json?
+  createdAt           DateTime @default(now())
+
+  campaign          Campaign            @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  dispatchJob       DispatchJob?        @relation(fields: [dispatchJobId], references: [id], onDelete: SetNull)
+  backgroundJob     BackgroundJob?      @relation(fields: [backgroundJobId], references: [id], onDelete: SetNull)
+  enrollment        CampaignEnrollment? @relation(fields: [enrollmentId], references: [id], onDelete: SetNull)
+  outboundCandidate OutboundCandidate?  @relation(fields: [outboundCandidateId], references: [id], onDelete: SetNull)
+
+  @@index([campaignId, occurredAt])
+  @@index([dispatchJobId, occurredAt])
+  @@index([backgroundJobId, occurredAt])
+  @@index([enrollmentId, occurredAt])
+  @@index([outboundCandidateId, occurredAt])
+  @@index([eventType, occurredAt])
+}
+
+model CampaignRuntimeSummary {
+  id                 String           @id @default(cuid())
+  campaignId         String           @unique
+  activationStatus   ActivationStatus?
+  launchRecordId     String?
+  totalEnrollments   Int              @default(0)
+  queuedDispatchJobs Int              @default(0)
+  sentDispatchJobs   Int              @default(0)
+  failedDispatchJobs Int              @default(0)
+  repliedCount       Int              @default(0)
+  lastPlannedAt      DateTime?
+  lastSentAt         DateTime?
+  lastEventAt        DateTime?
+  summaryJson        Json?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([updatedAt])
+  @@index([launchRecordId])
 }
 
 model CampaignCandidateIdentificationRun {
