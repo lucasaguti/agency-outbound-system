@@ -9,19 +9,38 @@ export class CampaignSubstrateCampaignService {
   constructor(private readonly prisma: PrismaService) {}
 
   async getDashboard() {
-    const [totalCampaigns, draftCampaigns, readyCampaigns, sendingIdentities, rows] = await Promise.all([
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+
+    const [totalCampaigns, draftCampaigns, readyCampaigns, activeCampaigns, pausedCampaigns, sendingIdentities, totalSentToday, totalFailedDispatchesToday, rows] = await Promise.all([
       this.prisma.client.campaign.count(),
       this.prisma.client.campaign.count({ where: { status: CampaignStatus.DRAFT } }),
       this.prisma.client.campaign.count({ where: { status: CampaignStatus.APPROVED } }),
+      this.prisma.client.campaign.count({ where: { status: CampaignStatus.ACTIVE } }),
+      this.prisma.client.campaign.count({ where: { status: "PAUSED" as CampaignStatus } }),
       this.prisma.client.sendingIdentity.groupBy({ by: ["status"], _count: { _all: true } }),
+      this.prisma.client.dispatchJob.count({
+        where: {
+          status: "SENT",
+          sentAt: { gte: startOfToday }
+        }
+      }),
+      this.prisma.client.dispatchJob.count({
+        where: {
+          status: "FAILED",
+          failedAt: { gte: startOfToday }
+        }
+      }),
       this.prisma.client.campaign.findMany({
         orderBy: { createdAt: "desc" },
         include: {
           substrateSnapshots: { orderBy: { computedAt: "desc" }, take: 1 },
           candidateSourceRuns: { orderBy: { createdAt: "desc" }, take: 2 },
           candidatePoolSummary: true,
+          runtimeSummary: true,
           candidatePoolPopulationRecords: { orderBy: { createdAt: "desc" }, take: 1 },
-          launchRecords: { where: { status: "ACCEPTED" }, orderBy: { createdAt: "desc" }, take: 1 }
+          launchRecords: { orderBy: { createdAt: "desc" }, take: 1 },
+          activationRecords: { orderBy: { createdAt: "desc" }, take: 1 }
         },
         take: 50
       })
@@ -40,16 +59,21 @@ export class CampaignSubstrateCampaignService {
       draftCampaigns,
       readyCampaigns,
       launchedCampaigns,
+      activeCampaigns,
+      pausedCampaigns,
       campaignsWithPoolReady,
       campaignsWithPartialOrFailedPopulation,
       totalReadyCandidates,
+      totalSentToday,
+      totalFailedDispatchesToday,
       sendingIdentitySummary: sendingIdentities,
       rows: rows.map((row) => ({
         id: row.id,
         campaignName: row.campaignName,
         status: row.status,
         laneMode: row.laneMode,
-        launchStatus: row.launchRecords[0] ? "ACCEPTED" : "NONE",
+        launchStatus: row.launchRecords[0]?.status ?? "NONE",
+        activationStatus: row.activationRecords[0]?.status ?? row.runtimeSummary?.activationStatus ?? "NONE",
         latestPopulationStatus: (() => {
           const statuses = row.candidateSourceRuns.map((run) => String(run.status));
           if (statuses.includes("FAILED")) return "FAILED";
@@ -60,6 +84,9 @@ export class CampaignSubstrateCampaignService {
           return "NONE";
         })(),
         candidatePoolReadyCount: row.candidatePoolSummary?.readyCount ?? 0,
+        activeEnrollmentCount: row.runtimeSummary?.activeEnrollmentCount ?? 0,
+        sentDispatchCount: row.runtimeSummary?.sentDispatchJobs ?? 0,
+        failedDispatchCount: row.runtimeSummary?.failedDispatchJobs ?? 0,
         candidatePoolRejectedCount: row.candidatePoolSummary?.rejectedCount ?? 0,
         candidatePoolSuppressedCount: row.candidatePoolSummary?.suppressedCount ?? 0,
         lastPopulationRunTime: row.candidatePoolPopulationRecords[0]?.createdAt ?? null,
