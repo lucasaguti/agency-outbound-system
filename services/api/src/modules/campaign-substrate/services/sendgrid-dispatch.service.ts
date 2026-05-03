@@ -11,6 +11,7 @@ import {
 import { loadAppEnv } from "@repo/config";
 import { PrismaService } from "../../../infrastructure/prisma/prisma.service";
 import { SendGridService } from "../../../transitional-compatibility/v1-modules/integrations/sendgrid/sendgrid.service";
+import { CampaignRuntimeSummaryService } from "./campaign-runtime-summary.service";
 
 type DispatchResult = {
   dispatchJobId: string;
@@ -25,7 +26,8 @@ export class SendGridDispatchService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly sendGridService: SendGridService
+    private readonly sendGridService: SendGridService,
+    private readonly runtimeSummaryService: CampaignRuntimeSummaryService
   ) {}
 
   async handleSendGridDispatchJob(backgroundJobId: string): Promise<DispatchResult[]> {
@@ -235,6 +237,8 @@ export class SendGridDispatchService {
       });
     });
 
+    await this.runtimeSummaryService.refresh(dispatchJob.campaignId);
+
     return {
       dispatchJobId: dispatchJob.id,
       attemptId: attempt.id,
@@ -305,6 +309,8 @@ export class SendGridDispatchService {
         }
       });
     });
+
+    await this.runtimeSummaryService.refresh(dispatchJob.campaignId);
 
     throw new BadRequestException(reason);
   }

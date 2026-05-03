@@ -2039,8 +2039,13 @@ model CampaignRuntimeSummary {
   campaignId         String           @unique
   activationStatus   ActivationStatus?
   launchRecordId     String?
+  latestActivationRecordId String?
+  latestPlanningRunId String?
+  readyCandidateCount Int              @default(0)
+  activeEnrollmentCount Int            @default(0)
   totalEnrollments   Int              @default(0)
   queuedDispatchJobs Int              @default(0)
+  readyToSendDispatchJobs Int         @default(0)
   sentDispatchJobs   Int              @default(0)
   failedDispatchJobs Int              @default(0)
   repliedCount       Int              @default(0)
@@ -2055,6 +2060,8 @@ model CampaignRuntimeSummary {
 
   @@index([updatedAt])
   @@index([launchRecordId])
+  @@index([latestActivationRecordId])
+  @@index([latestPlanningRunId])
 }
 
 model CampaignCandidateIdentificationRun {

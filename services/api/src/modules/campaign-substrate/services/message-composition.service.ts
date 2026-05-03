@@ -9,6 +9,7 @@ import {
   TemplateStatus
 } from "@repo/db";
 import { PrismaService } from "../../../infrastructure/prisma/prisma.service";
+import { CampaignRuntimeSummaryService } from "./campaign-runtime-summary.service";
 
 type ComposeResult = {
   dispatchJobId: string;
@@ -23,7 +24,10 @@ type ComposeResult = {
 export class MessageCompositionService {
   private readonly llmModelUsed = "gpt-5.2";
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly runtimeSummaryService: CampaignRuntimeSummaryService
+  ) {}
 
   async handleMessageCompositionJob(backgroundJobId: string): Promise<ComposeResult[]> {
     const backgroundJob = await this.prisma.client.backgroundJob.findUnique({ where: { id: backgroundJobId } });
@@ -227,6 +231,8 @@ export class MessageCompositionService {
       }
     });
 
+    await this.runtimeSummaryService.refresh(dispatchJob.campaignId);
+
     return {
       dispatchJobId: dispatchJob.id,
       messageArtifactId: artifact.id,
@@ -276,6 +282,8 @@ export class MessageCompositionService {
         detailsJson: { reason } as Prisma.InputJsonValue
       }
     });
+
+    await this.runtimeSummaryService.refresh(job.campaignId);
 
     throw new BadRequestException(reason);
   }

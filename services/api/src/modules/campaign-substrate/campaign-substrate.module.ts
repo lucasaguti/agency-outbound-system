@@ -19,6 +19,8 @@ import { CampaignPipelineStatusService } from "./services/campaign-pipeline-stat
 import { MessageCompositionService } from "./services/message-composition.service";
 import { SendGridDispatchService } from "./services/sendgrid-dispatch.service";
 import { SendGridModule } from "../../transitional-compatibility/v1-modules/integrations/sendgrid/sendgrid.module";
+import { CampaignRuntimeSummaryService } from "./services/campaign-runtime-summary.service";
+import { CampaignPauseService } from "./services/campaign-pause.service";
 
 @Module({
   imports: [SendGridModule],
@@ -40,6 +42,8 @@ import { SendGridModule } from "../../transitional-compatibility/v1-modules/inte
     CandidatePoolPopulationService,
     LaunchPopulationOrchestrationService,
     CampaignPipelineStatusService,
+    CampaignRuntimeSummaryService,
+    CampaignPauseService,
     MessageCompositionService,
     SendGridDispatchService
   ]
