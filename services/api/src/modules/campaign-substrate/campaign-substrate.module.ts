@@ -17,8 +17,11 @@ import { LaneANormalizationService, SeamOnlyLaneACsvProvider } from "./services/
 import { LaunchPopulationOrchestrationService } from "./services/launch-population-orchestration.service";
 import { CampaignPipelineStatusService } from "./services/campaign-pipeline-status.service";
 import { MessageCompositionService } from "./services/message-composition.service";
+import { SendGridDispatchService } from "./services/sendgrid-dispatch.service";
+import { SendGridModule } from "../../transitional-compatibility/v1-modules/integrations/sendgrid/sendgrid.module";
 
 @Module({
+  imports: [SendGridModule],
   controllers: [CampaignSubstrateCatalogController, CampaignSubstrateCampaignController, CandidateSourceRunsController],
   providers: [
     CampaignSubstrateCatalogService,
@@ -37,7 +40,8 @@ import { MessageCompositionService } from "./services/message-composition.servic
     CandidatePoolPopulationService,
     LaunchPopulationOrchestrationService,
     CampaignPipelineStatusService,
-    MessageCompositionService
+    MessageCompositionService,
+    SendGridDispatchService
   ]
 })
 export class CampaignSubstrateModule {}
