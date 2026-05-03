@@ -16,6 +16,7 @@ import { CandidatePoolPopulationService } from "./services/candidate-pool-popula
 import { LaneANormalizationService, SeamOnlyLaneACsvProvider } from "./services/lane-a-normalization.service";
 import { LaunchPopulationOrchestrationService } from "./services/launch-population-orchestration.service";
 import { CampaignPipelineStatusService } from "./services/campaign-pipeline-status.service";
+import { MessageCompositionService } from "./services/message-composition.service";
 
 @Module({
   controllers: [CampaignSubstrateCatalogController, CampaignSubstrateCampaignController, CandidateSourceRunsController],
@@ -35,7 +36,8 @@ import { CampaignPipelineStatusService } from "./services/campaign-pipeline-stat
     CandidateDedupeService,
     CandidatePoolPopulationService,
     LaunchPopulationOrchestrationService,
-    CampaignPipelineStatusService
+    CampaignPipelineStatusService,
+    MessageCompositionService
   ]
 })
 export class CampaignSubstrateModule {}
