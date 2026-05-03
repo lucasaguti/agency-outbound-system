@@ -5,7 +5,11 @@ import { PrismaService } from "../../../infrastructure/prisma/prisma.service";
 export class CampaignLaunchAuditService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async createEvent(campaignLaunchRecordId: string, eventType: "REQUESTED" | "ACCEPTED" | "REJECTED", detailsJson?: unknown) {
+  async createEvent(
+    campaignLaunchRecordId: string,
+    eventType: "REQUESTED" | "ACCEPTED" | "REJECTED" | "ACTIVATION_QUEUED",
+    detailsJson?: unknown
+  ) {
     return this.prisma.client.launchRecordEvent.create({
       data: {
         campaignLaunchRecordId,

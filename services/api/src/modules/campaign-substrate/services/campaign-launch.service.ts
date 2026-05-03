@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import { CampaignLaunchRecordStatus, CampaignStatus } from "@repo/db";
+import { ActivationStatus, BackgroundJobStatus, BackgroundJobType, CampaignLaunchRecordStatus, CampaignStatus } from "@repo/db";
 import { PrismaService } from "../../../infrastructure/prisma/prisma.service";
 import type { RequestContext } from "../../auth/session-auth.types";
 import { CampaignReadinessSnapshotService } from "./campaign-readiness-snapshot.service";
@@ -82,20 +82,57 @@ export class CampaignLaunchService {
         }
       });
 
+      const queuedAt = new Date();
+
+      await tx.campaignActivationRecord.create({
+        data: {
+          campaignId,
+          campaignLaunchRecordId: launchRecord.id,
+          status: ActivationStatus.QUEUED,
+          queuedAt
+        }
+      });
+
+      await tx.backgroundJob.create({
+        data: {
+          campaignId,
+          jobType: BackgroundJobType.CAMPAIGN_ACTIVATION,
+          status: BackgroundJobStatus.QUEUED,
+          scheduledAt: queuedAt,
+          payloadJson: {
+            campaignId,
+            campaignLaunchRecordId: launchRecord.id
+          },
+          idempotencyKey: `campaign_activation:${campaignId}:${launchRecord.id}`
+        }
+      });
+
+      const updatedLaunchRecord = await tx.campaignLaunchRecord.update({
+        where: { id: launchRecord.id },
+        data: {
+          status: CampaignLaunchRecordStatus.ACTIVATION_QUEUED,
+          activationQueuedAt: queuedAt
+        }
+      });
+
       await tx.campaign.update({
         where: { id: campaignId },
         data: {
           status: "LAUNCHED" as CampaignStatus,
           launchedAt: new Date(),
-          latestLaunchRecordId: launchRecord.id
+          latestLaunchRecordId: updatedLaunchRecord.id
         }
       });
 
-      return launchRecord;
+      return updatedLaunchRecord;
     });
 
     await this.launchAuditService.createEvent(accepted.id, "REQUESTED", { campaignId, userId: context.userId });
     await this.launchAuditService.createEvent(accepted.id, "ACCEPTED", { readinessSnapshotId: readiness.snapshot.id });
+    await this.launchAuditService.createEvent(accepted.id, "ACTIVATION_QUEUED", {
+      campaignId,
+      campaignLaunchRecordId: accepted.id
+    });
 
     return {
       accepted: true,

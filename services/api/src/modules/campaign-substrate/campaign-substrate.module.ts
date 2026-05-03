@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { CampaignSubstrateCatalogController } from "./controllers/campaign-substrate-catalog.controller";
 import { CampaignSubstrateCampaignController } from "./controllers/campaign-substrate-campaign.controller";
 import { CandidateSourceRunsController } from "./controllers/candidate-source-runs.controller";
+import { DispatchJobsController } from "./controllers/dispatch-jobs.controller";
 import { CampaignSubstrateCatalogService } from "./services/campaign-substrate-catalog.service";
 import { CampaignSubstrateCampaignService } from "./services/campaign-substrate-campaign.service";
 import { CampaignLaneInputService } from "./services/campaign-lane-input.service";
@@ -24,7 +25,7 @@ import { CampaignPauseService } from "./services/campaign-pause.service";
 
 @Module({
   imports: [SendGridModule],
-  controllers: [CampaignSubstrateCatalogController, CampaignSubstrateCampaignController, CandidateSourceRunsController],
+  controllers: [CampaignSubstrateCatalogController, CampaignSubstrateCampaignController, CandidateSourceRunsController, DispatchJobsController],
   providers: [
     CampaignSubstrateCatalogService,
     CampaignSubstrateCampaignService,

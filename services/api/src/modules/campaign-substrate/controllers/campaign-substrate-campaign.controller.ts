@@ -9,6 +9,7 @@ import { CampaignLaunchService } from "../services/campaign-launch.service";
 import { CampaignLaunchAuditService } from "../services/campaign-launch-audit.service";
 import { LaunchPopulationOrchestrationService } from "../services/launch-population-orchestration.service";
 import { CampaignPipelineStatusService } from "../services/campaign-pipeline-status.service";
+import { CampaignPauseService } from "../services/campaign-pause.service";
 
 @Controller("campaigns")
 export class CampaignSubstrateCampaignController {
@@ -20,7 +21,8 @@ export class CampaignSubstrateCampaignController {
     private readonly launchService: CampaignLaunchService,
     private readonly launchAuditService: CampaignLaunchAuditService,
     private readonly launchPopulationOrchestrationService: LaunchPopulationOrchestrationService,
-    private readonly pipelineStatusService: CampaignPipelineStatusService
+    private readonly pipelineStatusService: CampaignPipelineStatusService,
+    private readonly pauseService: CampaignPauseService
   ) {}
 
   @Get("dashboard")
@@ -123,6 +125,31 @@ export class CampaignSubstrateCampaignController {
     @Req() req: Request & { authContext?: { userId: string; role: "ADMIN"; sessionId: string } }
   ) {
     return this.launchService.requestLaunch(id, req.authContext);
+  }
+
+  @Get(":id/runtime")
+  getRuntime(@Param("id") id: string) {
+    return this.pipelineStatusService.getRuntime(id);
+  }
+
+  @Post(":id/pause")
+  pauseCampaign(@Param("id") id: string) {
+    return this.pauseService.pauseCampaign(id);
+  }
+
+  @Post(":id/unpause")
+  unpauseCampaign(@Param("id") id: string) {
+    return this.pauseService.unpauseCampaign(id);
+  }
+
+  @Get(":id/dispatch-jobs")
+  getDispatchJobs(@Param("id") id: string, @Query("page") page?: string, @Query("pageSize") pageSize?: string) {
+    return this.pipelineStatusService.listDispatchJobs(id, page ? Number(page) : 1, pageSize ? Number(pageSize) : 50);
+  }
+
+  @Get(":id/enrollments")
+  getEnrollments(@Param("id") id: string, @Query("page") page?: string, @Query("pageSize") pageSize?: string) {
+    return this.pipelineStatusService.listEnrollments(id, page ? Number(page) : 1, pageSize ? Number(pageSize) : 50);
   }
 
   @Post(":id/run-launch-population")
