@@ -7,6 +7,8 @@ import { phase2Request, type UiState } from "../../_lib/phase2-api";
 type Workspace = any;
 type RuntimePayload = any;
 type DispatchListPayload = { rows: any[]; total: number; page: number; pageSize: number };
+type ReplenishmentSummary = any;
+type ReplenishmentRunsPayload = { rows: any[]; page: number; pageSize: number };
 
 export default function CampaignWorkspacePage() {
   const params = useParams<{ id: string }>();
@@ -16,6 +18,10 @@ export default function CampaignWorkspacePage() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [runtime, setRuntime] = useState<RuntimePayload | null>(null);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
+  const [replenishment, setReplenishment] = useState<ReplenishmentSummary | null>(null);
+  const [replenishmentRuns, setReplenishmentRuns] = useState<ReplenishmentRunsPayload>({ rows: [], page: 1, pageSize: 25 });
+  const [replenishmentError, setReplenishmentError] = useState<string | null>(null);
+  const [retryingReplenishment, setRetryingReplenishment] = useState(false);
   const [saving, setSaving] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [pausing, setPausing] = useState(false);
@@ -53,6 +59,21 @@ export default function CampaignWorkspacePage() {
     }
   }
 
+  async function loadReplenishment() {
+    if (!id) return;
+    try {
+      const [summary, runs] = await Promise.all([
+        phase2Request<ReplenishmentSummary>(`/campaigns/${id}/replenishment`),
+        phase2Request<ReplenishmentRunsPayload>(`/campaigns/${id}/replenishment-runs?page=1&pageSize=25`)
+      ]);
+      setReplenishment(summary);
+      setReplenishmentRuns(runs);
+      setReplenishmentError(null);
+    } catch (error) {
+      setReplenishmentError(error instanceof Error ? error.message : String(error));
+    }
+  }
+
   async function loadDispatchJobs() {
     if (!id) return;
     setDispatchLoading(true);
@@ -80,6 +101,7 @@ export default function CampaignWorkspacePage() {
   useEffect(() => {
     void (async () => {
       await Promise.all([loadWorkspace(), loadRuntime()]);
+      await loadReplenishment();
     })();
   }, [id]);
 
@@ -131,6 +153,22 @@ export default function CampaignWorkspacePage() {
   const dispatchEvents = selectedDispatchJob?.dispatchEvents ?? [];
   const attempts = selectedDispatchJob?.sendGridAttempts ?? [];
   const artifact = selectedDispatchJob?.messageArtifact ?? null;
+
+  const laneMode = String(workspace?.campaign?.laneMode ?? "");
+  const latestRun = replenishment?.latestRun;
+  const latestEvaluation = replenishment?.latestEvaluation;
+  const poolSufficiency = replenishment?.poolSufficiency;
+  const retryEnabled = latestRun?.status === "FAILED";
+
+  async function retryFailedReplenishmentRun() {
+    setRetryingReplenishment(true);
+    try {
+      await phase2Request(`/campaigns/${id}/replenishment/retry`, { method: "POST" });
+      await loadReplenishment();
+    } finally {
+      setRetryingReplenishment(false);
+    }
+  }
 
   return (
     <section style={{ display: "grid", gap: 16, maxWidth: 1200 }}>
@@ -208,6 +246,76 @@ export default function CampaignWorkspacePage() {
             <p>Latest planning run: {runtime?.latestPlanningRun?.status ?? "NONE"}</p>
             <p>Last runtime event at: {runtimeSummary?.lastEventAt ? new Date(runtimeSummary.lastEventAt).toLocaleString() : "—"}</p>
             <p style={{ opacity: 0.75 }}>Replies and Telegram are not available in this workspace runtime view.</p>
+          </section>
+
+          <section style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
+            <h2 style={{ marginTop: 0 }}>Weekly Replenishment</h2>
+            {replenishmentError ? <p style={{ color: "#b91c1c" }}>Replenishment load failed: {replenishmentError}</p> : null}
+            {laneMode === "A" ? <p>Weekly replenishment not applicable for lane A.</p> : null}
+            {laneMode === "DUAL" ? <p>Weekly replenishment uses lane B only. CSV is not reprocessed after launch.</p> : null}
+            {campaignStatus === "PAUSED" ? <p>Replenishment paused while campaign is paused.</p> : null}
+
+            {laneMode !== "A" ? (
+              <>
+                <p>Enabled: <strong>{replenishment?.profile?.isEnabled ? "YES" : "NO"}</strong></p>
+                <p>Lane source: <strong>{replenishment?.profile?.applicableLaneSource ?? "B"}</strong></p>
+                <p>Weekly required candidates: <strong>{poolSufficiency?.weeklyRequiredCandidates ?? replenishment?.profile?.weeklyRequiredCandidates ?? "—"}</strong></p>
+                <p>Target pool size: <strong>{poolSufficiency?.targetPoolSize ?? replenishment?.profile?.targetPoolSize ?? "—"}</strong></p>
+                <p>Current READY count: <strong>{poolSufficiency?.readyCandidateCount ?? "—"}</strong></p>
+                <p>Current deficit: <strong>{poolSufficiency?.deficitCount ?? latestEvaluation?.deficitCount ?? "—"}</strong></p>
+                <p>Next scheduled replenishment: <strong>{replenishment?.nextScheduledAt ? new Date(replenishment.nextScheduledAt).toLocaleString() : "—"}</strong></p>
+                <p>Latest run result: <strong>{latestRun?.status ?? "NONE"}</strong></p>
+                <p>Skip/failure reason: <strong>{latestRun?.skipReason ?? latestRun?.failureReason ?? latestEvaluation?.skipReason ?? "—"}</strong></p>
+                {retryEnabled ? (
+                  <button onClick={retryFailedReplenishmentRun} disabled={retryingReplenishment}>
+                    {retryingReplenishment ? "Retrying..." : "Retry failed run"}
+                  </button>
+                ) : null}
+              </>
+            ) : null}
+
+            <h3 style={{ marginBottom: 0 }}>Replenishment history</h3>
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 960 }}>
+                <thead>
+                  <tr>
+                    {[
+                      "week",
+                      "status",
+                      "requested",
+                      "inserted",
+                      "rejected",
+                      "suppressed",
+                      "reason",
+                      "completed"
+                    ].map((h) => (
+                      <th key={h} style={{ textAlign: "left", borderBottom: "1px solid #e5e7eb", padding: 8 }}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {(replenishmentRuns.rows ?? []).map((row: any) => (
+                    <tr key={row.id}>
+                      <td style={{ padding: 8, borderBottom: "1px solid #f3f4f6" }}>
+                        {row.weekStartAt ? new Date(row.weekStartAt).toLocaleDateString() : "—"} - {row.weekEndAt ? new Date(row.weekEndAt).toLocaleDateString() : "—"}
+                      </td>
+                      <td style={{ padding: 8, borderBottom: "1px solid #f3f4f6" }}>{row.status ?? "—"}</td>
+                      <td style={{ padding: 8, borderBottom: "1px solid #f3f4f6" }}>{row.requestedCandidateCount ?? "—"}</td>
+                      <td style={{ padding: 8, borderBottom: "1px solid #f3f4f6" }}>{row.insertedCount ?? "—"}</td>
+                      <td style={{ padding: 8, borderBottom: "1px solid #f3f4f6" }}>{row.rejectedCount ?? "—"}</td>
+                      <td style={{ padding: 8, borderBottom: "1px solid #f3f4f6" }}>{row.suppressedCount ?? "—"}</td>
+                      <td style={{ padding: 8, borderBottom: "1px solid #f3f4f6" }}>{row.reason ?? "—"}</td>
+                      <td style={{ padding: 8, borderBottom: "1px solid #f3f4f6" }}>{row.completedAt ? new Date(row.completedAt).toLocaleString() : "—"}</td>
+                    </tr>
+                  ))}
+                  {(replenishmentRuns.rows ?? []).length === 0 ? (
+                    <tr>
+                      <td colSpan={8} style={{ padding: 8 }}>No replenishment runs yet.</td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </table>
+            </div>
           </section>
 
           {dispatchOpen ? (
