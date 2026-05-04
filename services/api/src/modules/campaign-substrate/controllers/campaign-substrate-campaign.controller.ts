@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Put, Query, Req } from "@nestjs/common";
+import { Body, Controller, ForbiddenException, Get, Param, Patch, Post, Put, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { CampaignDispatchScheduleInputDto, CampaignTemplateAssignmentInputDto, UpsertCampaignDto } from "../dto/campaign.dto";
 import { CampaignSubstrateCampaignService } from "../services/campaign-substrate-campaign.service";
@@ -10,6 +10,7 @@ import { CampaignLaunchAuditService } from "../services/campaign-launch-audit.se
 import { LaunchPopulationOrchestrationService } from "../services/launch-population-orchestration.service";
 import { CampaignPipelineStatusService } from "../services/campaign-pipeline-status.service";
 import { CampaignPauseService } from "../services/campaign-pause.service";
+import { ReplenishmentApiService } from "../services/replenishment-api.service";
 
 @Controller("campaigns")
 export class CampaignSubstrateCampaignController {
@@ -22,8 +23,15 @@ export class CampaignSubstrateCampaignController {
     private readonly launchAuditService: CampaignLaunchAuditService,
     private readonly launchPopulationOrchestrationService: LaunchPopulationOrchestrationService,
     private readonly pipelineStatusService: CampaignPipelineStatusService,
-    private readonly pauseService: CampaignPauseService
+    private readonly pauseService: CampaignPauseService,
+    private readonly replenishmentApiService: ReplenishmentApiService
   ) {}
+
+  private assertAdmin(req: Request & { authContext?: { userId: string; role: "ADMIN"; sessionId: string } }) {
+    if (!req.authContext?.userId || req.authContext.role !== "ADMIN") {
+      throw new ForbiddenException("admin_access_required");
+    }
+  }
 
   @Get("dashboard")
   getDashboard() {
@@ -185,6 +193,53 @@ export class CampaignSubstrateCampaignController {
   @Get(":id/pool-summary")
   getPoolSummary(@Param("id") id: string) {
     return this.pipelineStatusService.getPoolSummary(id);
+  }
+
+  @Get(":id/replenishment")
+  getReplenishmentSummary(
+    @Param("id") id: string,
+    @Req() req: Request & { authContext?: { userId: string; role: "ADMIN"; sessionId: string } }
+  ) {
+    this.assertAdmin(req);
+    return this.replenishmentApiService.getCampaignReplenishmentSummary(id);
+  }
+
+  @Get(":id/replenishment-runs")
+  getReplenishmentRuns(
+    @Param("id") id: string,
+    @Query("page") page: string | undefined,
+    @Query("pageSize") pageSize: string | undefined,
+    @Req() req: Request & { authContext?: { userId: string; role: "ADMIN"; sessionId: string } }
+  ) {
+    this.assertAdmin(req);
+    return this.replenishmentApiService.listCampaignReplenishmentRuns(id, page ? Number(page) : 1, pageSize ? Number(pageSize) : 25);
+  }
+
+  @Get("/replenishment-runs/:id")
+  getReplenishmentRunDetail(
+    @Param("id") id: string,
+    @Req() req: Request & { authContext?: { userId: string; role: "ADMIN"; sessionId: string } }
+  ) {
+    this.assertAdmin(req);
+    return this.replenishmentApiService.getReplenishmentRunDetail(id);
+  }
+
+  @Get(":id/pool-sufficiency")
+  getPoolSufficiency(
+    @Param("id") id: string,
+    @Req() req: Request & { authContext?: { userId: string; role: "ADMIN"; sessionId: string } }
+  ) {
+    this.assertAdmin(req);
+    return this.replenishmentApiService.getCampaignPoolSufficiency(id);
+  }
+
+  @Post(":id/replenishment/retry")
+  retryReplenishment(
+    @Param("id") id: string,
+    @Req() req: Request & { authContext?: { userId: string; role: "ADMIN"; sessionId: string } }
+  ) {
+    this.assertAdmin(req);
+    return this.replenishmentApiService.retryLatestFailedRun(id, req.authContext!);
   }
 
   @Get(":id/source-runs")
