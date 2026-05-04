@@ -5,6 +5,8 @@ import { useParams } from "next/navigation";
 import { phase2Request, type UiState } from "../../_lib/phase2-api";
 
 type Workspace = any;
+type RuntimePayload = any;
+type DispatchListPayload = { rows: any[]; total: number; page: number; pageSize: number };
 
 export default function CampaignWorkspacePage() {
   const params = useParams<{ id: string }>();
@@ -12,206 +14,127 @@ export default function CampaignWorkspacePage() {
 
   const [state, setState] = useState<UiState>("LOADING");
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [runtime, setRuntime] = useState<RuntimePayload | null>(null);
+  const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [launching, setLaunching] = useState(false);
-  const [runningPopulation, setRunningPopulation] = useState(false);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [pipelineError, setPipelineError] = useState<string | null>(null);
-  const [pipelineStatus, setPipelineStatus] = useState<any | null>(null);
-  const [candidatePreview, setCandidatePreview] = useState<any[]>([]);
+  const [pausing, setPausing] = useState(false);
+  const [unpausing, setUnpausing] = useState(false);
 
-  const [name, setName] = useState("");
-  const [laneMode, setLaneMode] = useState<"A" | "B" | "DUAL">("DUAL");
-  const [timezone, setTimezone] = useState("America/New_York");
-  const [dispatchDays, setDispatchDays] = useState<string[]>([]);
-  const [dailyDispatchTarget, setDailyDispatchTarget] = useState(25);
+  const [dispatchOpen, setDispatchOpen] = useState(false);
+  const [dispatchLoading, setDispatchLoading] = useState(false);
+  const [dispatchError, setDispatchError] = useState<string | null>(null);
+  const [dispatchList, setDispatchList] = useState<DispatchListPayload>({ rows: [], total: 0, page: 1, pageSize: 25 });
+  const [dispatchStatusFilter, setDispatchStatusFilter] = useState<string>("ALL");
 
-  const [playbookId, setPlaybookId] = useState("");
-  const [offerId, setOfferId] = useState("");
-  const [sequencePresetId, setSequencePresetId] = useState("");
-  const [geographicCoverageId, setGeographicCoverageId] = useState("");
-  const [sendingIdentityId, setSendingIdentityId] = useState("");
-
-  const [csvStorageKey, setCsvStorageKey] = useState("");
-  const [csvFilename, setCsvFilename] = useState("");
-  const [discoveryNotes, setDiscoveryNotes] = useState("");
+  const [selectedDispatchJob, setSelectedDispatchJob] = useState<any | null>(null);
+  const [selectedDispatchError, setSelectedDispatchError] = useState<string | null>(null);
 
   async function loadWorkspace() {
     if (!id) return;
     try {
       const data = await phase2Request<Workspace>(`/campaigns/${id}/workspace`);
       setWorkspace(data);
-
-      const c = data?.campaign;
-      setName(c?.campaignName ?? "");
-      setLaneMode((c?.laneMode ?? "DUAL") as "A" | "B" | "DUAL");
-      setTimezone(c?.dispatchSchedule?.timezone ?? "America/New_York");
-      setDispatchDays(c?.dispatchSchedule?.dispatchDaysJson ?? []);
-      setDailyDispatchTarget(c?.dispatchSchedule?.dailyDispatchTarget ?? 25);
-      setPlaybookId(c?.playbookId ?? "");
-      setOfferId(c?.offerProfileId ?? "");
-      setSequencePresetId(c?.sequencePresetId ?? "");
-      setGeographicCoverageId(c?.geographicCoverageId ?? "");
-      setSendingIdentityId(c?.sendingIdentityId ?? "");
-
       setState("READY");
-      await Promise.all([loadPipelineStatus(), loadCandidatePreview()]);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       setState(message.includes("UNAUTHORIZED") ? "UNAUTHORIZED" : "NETWORK_ERROR");
     }
   }
 
-  async function loadPipelineStatus() {
+  async function loadRuntime() {
     if (!id) return;
     try {
-      const status = await phase2Request<any>(`/campaigns/${id}/pipeline-status`);
-      setPipelineStatus(status);
-      setPipelineError(null);
+      const data = await phase2Request<RuntimePayload>(`/campaigns/${id}/runtime`);
+      setRuntime(data);
+      setRuntimeError(null);
     } catch (error) {
-      setPipelineError(error instanceof Error ? error.message : String(error));
+      setRuntimeError(error instanceof Error ? error.message : String(error));
     }
   }
 
-  async function loadCandidatePreview() {
+  async function loadDispatchJobs() {
     if (!id) return;
+    setDispatchLoading(true);
     try {
-      const res = await phase2Request<{ rows: any[] }>(`/campaigns/${id}/candidates?page=1&pageSize=10`);
-      setCandidatePreview(res?.rows ?? []);
-    } catch {
-      setCandidatePreview([]);
+      const data = await phase2Request<DispatchListPayload>(`/campaigns/${id}/dispatch-jobs?page=1&pageSize=50`);
+      setDispatchList(data);
+      setDispatchError(null);
+    } catch (error) {
+      setDispatchError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setDispatchLoading(false);
+    }
+  }
+
+  async function loadDispatchJob(dispatchJobId: string) {
+    setSelectedDispatchError(null);
+    try {
+      const data = await phase2Request<any>(`/dispatch-jobs/${dispatchJobId}`);
+      setSelectedDispatchJob(data);
+    } catch (error) {
+      setSelectedDispatchError(error instanceof Error ? error.message : String(error));
     }
   }
 
   useEffect(() => {
-    loadWorkspace();
+    void (async () => {
+      await Promise.all([loadWorkspace(), loadRuntime()]);
+    })();
   }, [id]);
 
-  const schedule = workspace?.campaign?.dispatchSchedule;
   const readiness = workspace?.latestReadinessSnapshot;
   const checks = workspace?.latestReadinessChecks ?? [];
   const overallReady = Boolean(readiness?.overallReady);
+  const campaignStatus = String(workspace?.campaign?.status ?? "");
 
-  const planning = useMemo(() => {
-    if (!schedule) return null;
-    return {
-      activeDispatchDaysCount: schedule.activeDispatchDaysCount,
-      weeklyRequiredCandidates: schedule.weeklyRequiredCandidates,
-      targetPoolSize: schedule.targetPoolSize
-    };
-  }, [schedule]);
-
-  function toggleDay(day: string) {
-    setDispatchDays((prev) => (prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]));
-  }
-
-  async function saveBasics() {
-    setSaving(true);
-    try {
-      await phase2Request(`/campaigns/${id}/basics`, {
-        method: "PATCH",
-        body: JSON.stringify({ name, laneMode, timezone, dispatchDays, dailyDispatchTarget })
-      });
-      await loadWorkspace();
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function saveComponents() {
-    setSaving(true);
-    try {
-      await phase2Request(`/campaigns/${id}/components`, {
-        method: "PATCH",
-        body: JSON.stringify({ playbookId, offerId, sequencePresetId, geographicCoverageId, sendingIdentityId })
-      });
-      await loadWorkspace();
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function saveLaneInputs() {
-    setSaving(true);
-    try {
-      await phase2Request(`/campaigns/${id}/lane-inputs`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          csvUpload:
-            laneMode === "A" || laneMode === "DUAL"
-              ? { storageKey: csvStorageKey, originalFilename: csvFilename }
-              : undefined,
-          discoveryConfig:
-            laneMode === "B" || laneMode === "DUAL"
-              ? { geographyModeSnapshot: "TARGETED", discoveryNotes }
-              : undefined
-        })
-      });
-      await loadWorkspace();
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function validateReadiness() {
-    setSaving(true);
-    try {
-      await phase2Request(`/campaigns/${id}/validate-readiness`, { method: "POST" });
-      await loadWorkspace();
-    } finally {
-      setSaving(false);
-    }
-  }
+  const canLaunch = campaignStatus === "APPROVED" && overallReady;
+  const canPause = campaignStatus === "ACTIVE";
+  const canUnpause = campaignStatus === "PAUSED";
 
   async function launchCampaign() {
     setLaunching(true);
     try {
       await phase2Request(`/campaigns/${id}/launch`, { method: "POST" });
-      setConfirmOpen(false);
-      await loadWorkspace();
+      await Promise.all([loadWorkspace(), loadRuntime()]);
     } finally {
       setLaunching(false);
     }
   }
 
-  async function runLaunchPopulation() {
-    setRunningPopulation(true);
-    setPipelineError(null);
+  async function pauseCampaign() {
+    setPausing(true);
     try {
-      await phase2Request(`/campaigns/${id}/run-launch-population`, { method: "POST" });
-      await Promise.all([loadWorkspace(), loadPipelineStatus(), loadCandidatePreview()]);
-    } catch (error) {
-      setPipelineError(error instanceof Error ? error.message : String(error));
+      await phase2Request(`/campaigns/${id}/pause`, { method: "POST" });
+      await Promise.all([loadWorkspace(), loadRuntime(), dispatchOpen ? loadDispatchJobs() : Promise.resolve()]);
     } finally {
-      setRunningPopulation(false);
+      setPausing(false);
     }
   }
 
-  const latestSourceRuns = pipelineStatus?.sourceRuns ?? [];
-  const laneARun = latestSourceRuns.find((row: any) => row.sourceLane === "A") ?? null;
-  const laneBRun = latestSourceRuns.find((row: any) => row.sourceLane === "B") ?? null;
-  const latestPopulationRecord = pipelineStatus?.latestPopulationRecord ?? null;
-  const poolSummary = pipelineStatus?.poolSummary ?? null;
-  const canRunPopulation =
-    String(workspace?.campaign?.status ?? "") === "LAUNCHED" &&
-    !latestPopulationRecord &&
-    !runningPopulation;
-
-  function populationLabel() {
-    if (runningPopulation) return "Launching...";
-    if (pipelineError) return "Population failed";
-    if (laneARun?.status === "RUNNING") return "Running Lane A normalization...";
-    if (laneBRun?.status === "RUNNING") return "Running Lane B identification...";
-    if ((laneARun?.status === "SUCCEEDED" || laneBRun?.status === "SUCCEEDED") && !latestPopulationRecord) return "Populating pool...";
-    if (laneARun?.status === "PARTIAL" || laneBRun?.status === "PARTIAL") return "Partial completion";
-    if (laneARun?.status === "FAILED" || laneBRun?.status === "FAILED") return "Population failed";
-    if (latestPopulationRecord) return "Launch population complete";
-    return "Launch accepted; runtime activation pending future phase";
+  async function unpauseCampaign() {
+    setUnpausing(true);
+    try {
+      await phase2Request(`/campaigns/${id}/unpause`, { method: "POST" });
+      await Promise.all([loadWorkspace(), loadRuntime(), dispatchOpen ? loadDispatchJobs() : Promise.resolve()]);
+    } finally {
+      setUnpausing(false);
+    }
   }
 
+  const filteredDispatchJobs = useMemo(() => {
+    if (dispatchStatusFilter === "ALL") return dispatchList.rows;
+    return dispatchList.rows.filter((row) => String(row.status) === dispatchStatusFilter);
+  }, [dispatchList.rows, dispatchStatusFilter]);
+
+  const runtimeSummary = runtime?.runtimeSummary;
+  const dispatchEvents = selectedDispatchJob?.dispatchEvents ?? [];
+  const attempts = selectedDispatchJob?.sendGridAttempts ?? [];
+  const artifact = selectedDispatchJob?.messageArtifact ?? null;
+
   return (
-    <section style={{ display: "grid", gap: 16, maxWidth: 1000 }}>
-      <h1 style={{ margin: 0 }}>Campaign workspace</h1>
+    <section style={{ display: "grid", gap: 16, maxWidth: 1200 }}>
+      <h1 style={{ margin: 0 }}>Campaign workspace runtime</h1>
       {state === "LOADING" && <p>Loading…</p>}
       {state === "UNAUTHORIZED" && <p>Unauthorized.</p>}
       {state === "NETWORK_ERROR" && <p>Network error.</p>}
@@ -219,153 +142,28 @@ export default function CampaignWorkspacePage() {
       {state === "READY" && workspace?.campaign ? (
         <>
           <section style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
-            <h2 style={{ marginTop: 0 }}>Section 1 — Campaign basics</h2>
-            <label>Campaign name<input value={name} onChange={(e) => setName(e.target.value)} style={{ width: "100%" }} /></label>
-            <label>Lane mode
-              <select value={laneMode} onChange={(e) => setLaneMode(e.target.value as "A" | "B" | "DUAL")}>
-                <option value="A">A</option><option value="B">B</option><option value="DUAL">DUAL</option>
-              </select>
-            </label>
-            <label>Timezone<input value={timezone} onChange={(e) => setTimezone(e.target.value)} style={{ width: "100%" }} /></label>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-              {["MONDAY","TUESDAY","WEDNESDAY","THURSDAY","FRIDAY","SATURDAY","SUNDAY"].map((day) => (
-                <label key={day}><input type="checkbox" checked={dispatchDays.includes(day)} onChange={() => toggleDay(day)} /> {day}</label>
-              ))}
-            </div>
-            <label>Daily dispatch target<input type="number" min={1} value={dailyDispatchTarget} onChange={(e) => setDailyDispatchTarget(Number(e.target.value || 0))} /></label>
-            {planning ? <p>Planning: {planning.activeDispatchDaysCount} active days, {planning.weeklyRequiredCandidates} weekly required, pool {planning.targetPoolSize}</p> : null}
-            <button onClick={saveBasics} disabled={saving || !name.trim() || !timezone.trim() || dispatchDays.length === 0 || dailyDispatchTarget <= 0}>Save draft</button>
-          </section>
-
-          <section style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
-            <h2 style={{ marginTop: 0 }}>Section 6 — Launch-time candidate pipeline</h2>
-            <p><strong>{populationLabel()}</strong></p>
-            <p>Candidate pool populated state only. Launch accepted; runtime activation pending future phase.</p>
-            <ul>
-              <li>Latest launch record status: {String(workspace?.campaign?.latestLaunchRecordId ? "ACCEPTED" : "NONE")}</li>
-              <li>Lane A run status: {String(laneARun?.status ?? "N/A")}</li>
-              <li>Lane B run status: {String(laneBRun?.status ?? "N/A")}</li>
-              <li>Latest pipeline timestamp: {String(latestPopulationRecord?.createdAt ?? laneARun?.updatedAt ?? laneBRun?.updatedAt ?? "N/A")}</li>
-            </ul>
-            {canRunPopulation ? (
-              <button onClick={runLaunchPopulation} disabled={runningPopulation}>Run launch population</button>
-            ) : (
-              <button disabled>{latestPopulationRecord ? "Population already completed" : "Run launch population unavailable"}</button>
-            )}
-            {runningPopulation && <p>Running launch population...</p>}
-            {pipelineError && <p style={{ color: "#b91c1c" }}>Pipeline error: {pipelineError}</p>}
-          </section>
-
-          <section style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
-            <h2 style={{ marginTop: 0 }}>Section 7 — Candidate pool preview</h2>
-            <p>
-              Ready: <strong>{poolSummary?.readyCount ?? 0}</strong> · Rejected: <strong>{poolSummary?.rejectedCount ?? 0}</strong> · Suppressed: <strong>{poolSummary?.suppressedCount ?? 0}</strong>
-            </p>
-            <div style={{ overflowX: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                <thead>
-                  <tr>
-                    <th style={{ textAlign: "left", borderBottom: "1px solid #e5e7eb", padding: 6 }}>Organization</th>
-                    <th style={{ textAlign: "left", borderBottom: "1px solid #e5e7eb", padding: 6 }}>Role/Title</th>
-                    <th style={{ textAlign: "left", borderBottom: "1px solid #e5e7eb", padding: 6 }}>Full name</th>
-                    <th style={{ textAlign: "left", borderBottom: "1px solid #e5e7eb", padding: 6 }}>Work email</th>
-                    <th style={{ textAlign: "left", borderBottom: "1px solid #e5e7eb", padding: 6 }}>Lane</th>
-                    <th style={{ textAlign: "left", borderBottom: "1px solid #e5e7eb", padding: 6 }}>Confidence</th>
-                    <th style={{ textAlign: "left", borderBottom: "1px solid #e5e7eb", padding: 6 }}>Pool status</th>
-                    <th style={{ textAlign: "left", borderBottom: "1px solid #e5e7eb", padding: 6 }}>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {candidatePreview.map((row) => (
-                    <tr key={row.id}>
-                      <td style={{ padding: 6, borderBottom: "1px solid #f3f4f6" }}>{row.accountName ?? row.websiteOrDomain ?? "—"}</td>
-                      <td style={{ padding: 6, borderBottom: "1px solid #f3f4f6" }}>{row.title ?? "—"}</td>
-                      <td style={{ padding: 6, borderBottom: "1px solid #f3f4f6" }}>{[row.firstName, row.lastName].filter(Boolean).join(" ") || "—"}</td>
-                      <td style={{ padding: 6, borderBottom: "1px solid #f3f4f6" }}>{row.email ?? "—"}</td>
-                      <td style={{ padding: 6, borderBottom: "1px solid #f3f4f6" }}>{row.sourceLane ?? "—"}</td>
-                      <td style={{ padding: 6, borderBottom: "1px solid #f3f4f6" }}>{row.normalizedPayloadJson?.confidenceScore ?? "—"}</td>
-                      <td style={{ padding: 6, borderBottom: "1px solid #f3f4f6" }}>{row.status ?? "—"}</td>
-                      <td style={{ padding: 6, borderBottom: "1px solid #f3f4f6" }}>
-                        <button disabled style={{ marginRight: 6 }}>View details</button>
-                        <button disabled style={{ marginRight: 6 }}>Inspect provenance</button>
-                        <button disabled>Dedupe notes</button>
-                      </td>
-                    </tr>
-                  ))}
-                  {candidatePreview.length === 0 && (
-                    <tr><td colSpan={8} style={{ padding: 8 }}>No candidates available yet.</td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
-            <h2 style={{ marginTop: 0 }}>Section 8 — Pipeline diagnostics</h2>
-            <details>
-              <summary>Show diagnostics</summary>
-              <ul>
-                <li>Raw input count (latest lane A): {String(laneARun?.inputCount ?? 0)}</li>
-                <li>Raw input count (latest lane B): {String(laneBRun?.inputCount ?? 0)}</li>
-                <li>Source run metadata: {JSON.stringify((laneARun ?? laneBRun)?.diagnosticsJson ?? {}, null, 2)}</li>
-                <li>Normalization run metadata: {JSON.stringify((pipelineStatus?.normalizationRuns ?? [])[0]?.diagnosticsJson ?? {}, null, 2)}</li>
-                <li>Dedupe decision counts: rejected={poolSummary?.rejectedCount ?? 0}, suppressed={poolSummary?.suppressedCount ?? 0}</li>
-                <li>Provenance preview: {candidatePreview[0]?.provenanceJson ? JSON.stringify(candidatePreview[0].provenanceJson) : "N/A"}</li>
-              </ul>
-            </details>
-          </section>
-
-          <section style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
-            <h2 style={{ marginTop: 0 }}>Section 2 — Required launch components</h2>
-            <label>Playbook ID<input value={playbookId} onChange={(e) => setPlaybookId(e.target.value)} style={{ width: "100%" }} /></label>
-            <label>Offer ID<input value={offerId} onChange={(e) => setOfferId(e.target.value)} style={{ width: "100%" }} /></label>
-            <label>Sequence preset ID<input value={sequencePresetId} onChange={(e) => setSequencePresetId(e.target.value)} style={{ width: "100%" }} /></label>
-            <p>Sequence resolution: {workspace?.campaign?.sequenceId ? `Resolved (${workspace.campaign.sequenceId})` : "Not resolved"}</p>
-            <label>Geographic coverage ID<input value={geographicCoverageId} onChange={(e) => setGeographicCoverageId(e.target.value)} style={{ width: "100%" }} /></label>
-            <label>Sending identity ID<input value={sendingIdentityId} onChange={(e) => setSendingIdentityId(e.target.value)} style={{ width: "100%" }} /></label>
-            <p>Manage identities: <a href="/app/sending-identities">/app/sending-identities</a></p>
-            <button onClick={saveComponents} disabled={saving}>Save components</button>
-          </section>
-
-          <section style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
-            <h2 style={{ marginTop: 0 }}>Section 3 — Lane-specific inputs</h2>
-            {(laneMode === "A" || laneMode === "DUAL") && (
-              <>
-                <strong>Lane A CSV metadata</strong>
-                <label>Storage key<input value={csvStorageKey} onChange={(e) => setCsvStorageKey(e.target.value)} style={{ width: "100%" }} /></label>
-                <label>Original filename<input value={csvFilename} onChange={(e) => setCsvFilename(e.target.value)} style={{ width: "100%" }} /></label>
-              </>
-            )}
-            {(laneMode === "B" || laneMode === "DUAL") && (
-              <>
-                <strong>Lane B discovery config</strong>
-                <label>Discovery notes<textarea value={discoveryNotes} onChange={(e) => setDiscoveryNotes(e.target.value)} style={{ width: "100%" }} /></label>
-                <p>OpenAI capability is reflected in launch-authority readiness checks below.</p>
-              </>
-            )}
-            <button onClick={saveLaneInputs} disabled={saving}>Save lane inputs</button>
-          </section>
-
-          {(laneMode === "B" || laneMode === "DUAL") && (
-            <section style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, opacity: 0.85 }}>
-              <h2 style={{ marginTop: 0 }}>Section 4 — Candidate test placeholder</h2>
-              <p>Future feature only. No execution in Phase 3.</p>
-              <button disabled>Run candidate test (future)</button>
-            </section>
-          )}
-
-          <section style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
-            <h2 style={{ marginTop: 0 }}>Section 5 — Launch readiness</h2>
+            <h2 style={{ marginTop: 0 }}>Launch panel</h2>
+            <p>Status: <strong>{campaignStatus || "UNKNOWN"}</strong></p>
             <p>Overall ready: <strong>{overallReady ? "YES" : "NO"}</strong></p>
-            <ul>
-              <li>Access/Auth: {String(readiness?.accessAuthReadyStatus ?? "UNKNOWN")}</li>
-              <li>Substrate: {String(readiness?.campaignSubstrateReadyStatus ?? "UNKNOWN")}</li>
-              <li>Lane input: {String(readiness?.laneInputReadyStatus ?? "UNKNOWN")}</li>
-              <li>Sending identity: {String(readiness?.sendingIdentityReadyStatus ?? "UNKNOWN")}</li>
-              <li>Launch authority: {String(readiness?.launchAuthorityReadyStatus ?? "UNKNOWN")}</li>
-            </ul>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button onClick={launchCampaign} disabled={!canLaunch || launching}>{launching ? "Launching..." : "Launch"}</button>
+              <button onClick={pauseCampaign} disabled={!canPause || pausing}>{pausing ? "Pausing..." : "Pause"}</button>
+              <button onClick={unpauseCampaign} disabled={!canUnpause || unpausing}>{unpausing ? "Unpausing..." : "Unpause"}</button>
+              <button
+                onClick={async () => {
+                  setDispatchOpen((v) => !v);
+                  if (!dispatchOpen) await loadDispatchJobs();
+                }}
+                disabled={dispatchLoading}
+              >
+                {dispatchOpen ? "Hide dispatch jobs" : "View dispatch jobs"}
+              </button>
+            </div>
+            {!canLaunch && <small>Launch requires APPROVED campaign and passing readiness checks.</small>}
+            {!canPause && <small>Pause is only available when campaign is ACTIVE.</small>}
+            {!canUnpause && <small>Unpause is only available when campaign is PAUSED.</small>}
             <details>
-              <summary>Show check details</summary>
+              <summary>Readiness checks</summary>
               <ul>
                 {checks.map((check: any) => (
                   <li key={check.id ?? `${check.groupKey}-${check.checkKey}-${check.orderIndex}`}>
@@ -374,29 +172,130 @@ export default function CampaignWorkspacePage() {
                 ))}
               </ul>
             </details>
+          </section>
 
-            <div style={{ display: "flex", gap: 8 }}>
-              <button onClick={validateReadiness} disabled={saving}>Revalidate readiness</button>
-              <button onClick={() => setConfirmOpen(true)} disabled={!overallReady || launching}>Launch campaign</button>
-            </div>
+          <section style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
+            <h2 style={{ marginTop: 0 }}>Activation panel</h2>
+            {runtimeError ? <p style={{ color: "#b91c1c" }}>Runtime load failed: {runtimeError}</p> : null}
+            <p>Latest launch: {runtime?.latestLaunchRecord?.status ?? "NONE"}</p>
+            <p>Activation: {runtime?.latestActivationRecord?.status ?? "NONE"}</p>
+            {String(runtime?.latestActivationRecord?.status ?? "") === "FAILED" ? (
+              <p style={{ color: "#b91c1c" }}>
+                Activation failed: {runtime?.latestActivationRecord?.failureReason ?? "unknown"}. Next action: fix readiness/provider blockers and relaunch.
+              </p>
+            ) : null}
+          </section>
 
-            {confirmOpen && (
-              <div style={{ border: "1px solid #f59e0b", borderRadius: 8, padding: 10 }}>
-                <p><strong>Confirm launch</strong></p>
-                <p>Campaign: {name}</p>
-                <p>Lane: {laneMode}</p>
-                <p>Daily target: {dailyDispatchTarget}</p>
-                <p>Warning: candidate population and dispatch runtime are later phases. Phase 3 launch records accepted intent only.</p>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <button onClick={launchCampaign} disabled={launching}>Confirm launch</button>
-                  <button onClick={() => setConfirmOpen(false)} disabled={launching}>Cancel</button>
-                </div>
+          <section style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
+            <h2 style={{ marginTop: 0 }}>Dispatch health panel</h2>
+            <p>Queued: <strong>{runtimeSummary?.queuedDispatchJobs ?? 0}</strong></p>
+            <p>Ready to send: <strong>{runtimeSummary?.readyToSendDispatchJobs ?? 0}</strong></p>
+            <p>Sent: <strong>{runtimeSummary?.sentDispatchJobs ?? 0}</strong></p>
+            <p>Failed: <strong>{runtimeSummary?.failedDispatchJobs ?? 0}</strong></p>
+            <p>Last sent at: {runtimeSummary?.lastSentAt ? new Date(runtimeSummary.lastSentAt).toLocaleString() : "—"}</p>
+            {(runtimeSummary?.failedDispatchJobs ?? 0) > 0 ? <small>Provider/config blockers may exist. Inspect failed jobs and attempts below.</small> : null}
+          </section>
+
+          <section style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
+            <h2 style={{ marginTop: 0 }}>Candidate pool summary panel</h2>
+            <p>Ready candidates: <strong>{runtimeSummary?.readyCandidateCount ?? 0}</strong></p>
+            <p>Active enrollments: <strong>{runtimeSummary?.activeEnrollmentCount ?? 0}</strong></p>
+            <p>Total enrollments: <strong>{runtimeSummary?.totalEnrollments ?? 0}</strong></p>
+          </section>
+
+          <section style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
+            <h2 style={{ marginTop: 0 }}>Activity feed panel</h2>
+            <p>Latest planning run: {runtime?.latestPlanningRun?.status ?? "NONE"}</p>
+            <p>Last runtime event at: {runtimeSummary?.lastEventAt ? new Date(runtimeSummary.lastEventAt).toLocaleString() : "—"}</p>
+            <p style={{ opacity: 0.75 }}>Replies and Telegram are not available in this workspace runtime view.</p>
+          </section>
+
+          {dispatchOpen ? (
+            <section style={{ border: "1px solid #111827", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
+              <h2 style={{ marginTop: 0 }}>Dispatch jobs inspection</h2>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <label>Status filter</label>
+                <select value={dispatchStatusFilter} onChange={(e) => setDispatchStatusFilter(e.target.value)}>
+                  <option value="ALL">ALL</option>
+                  <option value="QUEUED">QUEUED</option>
+                  <option value="COMPOSING">COMPOSING</option>
+                  <option value="READY_TO_SEND">READY_TO_SEND</option>
+                  <option value="DISPATCHING">DISPATCHING</option>
+                  <option value="SENT">SENT</option>
+                  <option value="FAILED">FAILED</option>
+                </select>
+                <button onClick={loadDispatchJobs} disabled={dispatchLoading}>{dispatchLoading ? "Refreshing..." : "Retry/Refresh"}</button>
               </div>
-            )}
+              {dispatchError ? <p style={{ color: "#b91c1c" }}>Dispatch load failed: {dispatchError}</p> : null}
+              <div style={{ overflowX: "auto" }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1100 }}>
+                  <thead>
+                    <tr>
+                      {[
+                        "candidate",
+                        "sequence step",
+                        "scheduled time",
+                        "composition state",
+                        "send state",
+                        "provider message id",
+                        "failure reason",
+                        "inspect"
+                      ].map((h) => (
+                        <th key={h} style={{ textAlign: "left", borderBottom: "1px solid #e5e7eb", padding: 8 }}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredDispatchJobs.map((row) => (
+                      <tr key={row.id}>
+                        <td style={{ padding: 8, borderBottom: "1px solid #f3f4f6" }}>{row?.enrollment?.outboundCandidate?.email ?? row?.enrollment?.outboundCandidateId ?? "—"}</td>
+                        <td style={{ padding: 8, borderBottom: "1px solid #f3f4f6" }}>{row?.sequenceStepId ?? "—"}</td>
+                        <td style={{ padding: 8, borderBottom: "1px solid #f3f4f6" }}>{row?.scheduledAt ? new Date(row.scheduledAt).toLocaleString() : "—"}</td>
+                        <td style={{ padding: 8, borderBottom: "1px solid #f3f4f6" }}>{row?.compositionStatus ?? "—"}</td>
+                        <td style={{ padding: 8, borderBottom: "1px solid #f3f4f6" }}>{row?.status ?? "—"}</td>
+                        <td style={{ padding: 8, borderBottom: "1px solid #f3f4f6" }}>{row?.providerMessageId ?? "—"}</td>
+                        <td style={{ padding: 8, borderBottom: "1px solid #f3f4f6" }}>{row?.failureReason ?? "—"}</td>
+                        <td style={{ padding: 8, borderBottom: "1px solid #f3f4f6" }}>
+                          <button onClick={() => loadDispatchJob(row.id)}>Inspect</button>
+                        </td>
+                      </tr>
+                    ))}
+                    {filteredDispatchJobs.length === 0 ? (
+                      <tr><td colSpan={8} style={{ padding: 8 }}>No jobs for selected filter.</td></tr>
+                    ) : null}
+                  </tbody>
+                </table>
+              </div>
+
+              {selectedDispatchError ? <p style={{ color: "#b91c1c" }}>Inspect failed: {selectedDispatchError}</p> : null}
+              {selectedDispatchJob ? (
+                <div style={{ border: "1px solid #e5e7eb", borderRadius: 8, padding: 10, display: "grid", gap: 8 }}>
+                  <h3 style={{ margin: 0 }}>Selected dispatch job details</h3>
+                  <p>Job: {selectedDispatchJob.id}</p>
+                  <details>
+                    <summary>Message artifact</summary>
+                    <pre style={{ whiteSpace: "pre-wrap" }}>{JSON.stringify(artifact, null, 2)}</pre>
+                  </details>
+                  <details>
+                    <summary>SendGrid attempts</summary>
+                    <pre style={{ whiteSpace: "pre-wrap" }}>{JSON.stringify(attempts, null, 2)}</pre>
+                  </details>
+                  <details>
+                    <summary>Runtime event log</summary>
+                    <pre style={{ whiteSpace: "pre-wrap" }}>{JSON.stringify(dispatchEvents, null, 2)}</pre>
+                  </details>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
+
+          <section style={{ border: "1px dashed #9ca3af", borderRadius: 10, padding: 12, opacity: 0.8 }}>
+            <h2 style={{ marginTop: 0 }}>Future placeholders</h2>
+            <button disabled>Reply handling (future)</button>
+            <button disabled style={{ marginLeft: 8 }}>Telegram alerts (future)</button>
           </section>
 
           {saving && <p>Saving…</p>}
-          {launching && <p>Submitting launch request…</p>}
         </>
       ) : null}
     </section>
