@@ -24,6 +24,8 @@ import { CampaignRuntimeSummaryService } from "./services/campaign-runtime-summa
 import { CampaignPauseService } from "./services/campaign-pause.service";
 import { CampaignReplenishmentProfileService } from "./services/campaign-replenishment-profile.service";
 import { WeeklyReplenishmentSchedulerService } from "./services/weekly-replenishment-scheduler.service";
+import { WeeklyReplenishmentEvaluationService } from "./services/weekly-replenishment-evaluation.service";
+import { WeeklyReplenishmentRunService } from "./services/weekly-replenishment-run.service";
 
 @Module({
   imports: [SendGridModule],
@@ -48,6 +50,8 @@ import { WeeklyReplenishmentSchedulerService } from "./services/weekly-replenish
     CampaignRuntimeSummaryService,
     CampaignPauseService,
     CampaignReplenishmentProfileService,
+    WeeklyReplenishmentEvaluationService,
+    WeeklyReplenishmentRunService,
     WeeklyReplenishmentSchedulerService,
     MessageCompositionService,
     SendGridDispatchService

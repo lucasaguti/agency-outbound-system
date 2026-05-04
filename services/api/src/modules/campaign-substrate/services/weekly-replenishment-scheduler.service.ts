@@ -1,6 +1,8 @@
 import { Injectable } from "@nestjs/common";
 import { BackgroundJobStatus, BackgroundJobType, CampaignStatus, ReplenishmentEligibilityStatus } from "@repo/db";
 import { PrismaService } from "../../../infrastructure/prisma/prisma.service";
+import { WeeklyReplenishmentEvaluationService } from "./weekly-replenishment-evaluation.service";
+import { WeeklyReplenishmentRunService } from "./weekly-replenishment-run.service";
 
 export function startOfIsoWeekUtc(input: Date): Date {
   const d = new Date(Date.UTC(input.getUTCFullYear(), input.getUTCMonth(), input.getUTCDate()));
@@ -17,7 +19,11 @@ export function shouldQueueWeeklyEvaluation(existingEvaluationCount: number): bo
 
 @Injectable()
 export class WeeklyReplenishmentSchedulerService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly evaluationService: WeeklyReplenishmentEvaluationService,
+    private readonly runService: WeeklyReplenishmentRunService
+  ) {}
 
   async queueDueWeeklyEvaluations(now = new Date()) {
     const weekStartAt = startOfIsoWeekUtc(now);
@@ -48,37 +54,15 @@ export class WeeklyReplenishmentSchedulerService {
       });
       if (!shouldQueueWeeklyEvaluation(existing ? 1 : 0)) continue;
 
-      const evaluation = await this.prisma.client.weeklyReplenishmentEvaluation.create({
-        data: {
-          campaignId: profile.campaignId,
-          campaignReplenishmentProfileId: profile.id,
-          weekStartAt,
-          weekEndAt,
-          evaluationAt: now,
-          eligibilityStatus: ReplenishmentEligibilityStatus.ELIGIBLE,
-          readyCandidateCountSnapshot: 0,
-          weeklyRequiredCandidatesSnapshot: profile.weeklyRequiredCandidates,
-          targetPoolSizeSnapshot: profile.targetPoolSize,
-          deficitCount: profile.targetPoolSize
-        }
+      const evaluation = await this.evaluationService.createOrGetWeeklyEvaluation({
+        campaignId: profile.campaignId,
+        campaignReplenishmentProfileId: profile.id,
+        weekStartAt,
+        weekEndAt,
+        evaluationAt: now
       });
 
-      await this.prisma.client.backgroundJob.create({
-        data: {
-          campaignId: profile.campaignId,
-          jobType: BackgroundJobType.WEEKLY_REPLENISHMENT,
-          status: BackgroundJobStatus.QUEUED,
-          scheduledAt: now,
-          payloadJson: {
-            campaignId: profile.campaignId,
-            campaignReplenishmentProfileId: profile.id,
-            weeklyReplenishmentEvaluationId: evaluation.id,
-            timezone: profile.timezoneSnapshot,
-            weeklyAnchorDay: profile.weeklyAnchorDay,
-            weeklyAnchorTime: profile.weeklyAnchorTime
-          }
-        }
-      });
+      await this.runService.createRunForEvaluation(evaluation.id);
 
       queued += 1;
     }
