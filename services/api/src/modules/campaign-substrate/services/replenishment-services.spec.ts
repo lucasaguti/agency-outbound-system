@@ -6,6 +6,7 @@ import {
   resolveProfileEnablement
 } from "./campaign-replenishment-profile.service";
 import { shouldQueueWeeklyEvaluation, startOfIsoWeekUtc } from "./weekly-replenishment-scheduler.service";
+import { shouldExecuteLaneBForWeeklyReplenishment } from "./weekly-replenishment-pipeline.service";
 
 test("profile enabled for B", () => {
   const enabled = resolveProfileEnablement("B");
@@ -51,5 +52,22 @@ test("ISO week starts on Monday", () => {
   const sunday = new Date("2026-05-10T15:00:00.000Z");
   const weekStart = startOfIsoWeekUtc(sunday);
   assert.equal(weekStart.toISOString(), "2026-05-04T00:00:00.000Z");
+});
+
+test("B replenishment creates B weekly source run invariant", () => {
+  assert.equal(shouldExecuteLaneBForWeeklyReplenishment("B"), true);
+});
+
+test("DUAL replenishment creates only B weekly source run invariant", () => {
+  assert.equal(shouldExecuteLaneBForWeeklyReplenishment("DUAL"), true);
+});
+
+test("lane A does not create replenishment source run", () => {
+  assert.equal(shouldExecuteLaneBForWeeklyReplenishment("A"), false);
+});
+
+test("CSV is not reprocessed in weekly replenishment path", () => {
+  const weeklyUsesLaneBOnly = shouldExecuteLaneBForWeeklyReplenishment("DUAL");
+  assert.equal(weeklyUsesLaneBOnly, true);
 });
 

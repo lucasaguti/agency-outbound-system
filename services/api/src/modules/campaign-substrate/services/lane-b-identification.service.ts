@@ -63,7 +63,29 @@ export class LaneBIdentificationService {
   ) {}
 
   async runLaunchIdentification(campaignId: string, context: RequestContext | undefined) {
-    const campaign = await this.prisma.client.campaign.findUnique({ where: { id: campaignId } });
+    return this.runIdentification({ campaignId, context, runType: SourceRunType.LAUNCH, requestedCandidateCount: undefined });
+  }
+
+  async runWeeklyReplenishmentIdentification(input: {
+    campaignId: string;
+    requestedCandidateCount: number;
+    context?: RequestContext;
+  }) {
+    return this.runIdentification({
+      campaignId: input.campaignId,
+      context: input.context,
+      runType: SourceRunType.WEEKLY_REPLENISHMENT,
+      requestedCandidateCount: input.requestedCandidateCount
+    });
+  }
+
+  private async runIdentification(input: {
+    campaignId: string;
+    context: RequestContext | undefined;
+    runType: SourceRunType;
+    requestedCandidateCount?: number;
+  }) {
+    const campaign = await this.prisma.client.campaign.findUnique({ where: { id: input.campaignId } });
     if (!campaign) throw new NotFoundException("Campaign not found");
 
     const laneMode = (campaign.laneMode as "B" | "DUAL" | "A" | null) ?? null;
@@ -72,7 +94,7 @@ export class LaneBIdentificationService {
     }
 
     const [discoveryConfig, providerCapability] = await Promise.all([
-      this.prisma.client.campaignCandidateDiscoveryConfig.findFirst({ where: { campaignId }, orderBy: { updatedAt: "desc" } }),
+      this.prisma.client.campaignCandidateDiscoveryConfig.findFirst({ where: { campaignId: input.campaignId }, orderBy: { updatedAt: "desc" } }),
       this.prisma.client.providerCapabilityState.findUnique({ where: { providerKey: "OPENAI" } })
     ]);
 
@@ -93,23 +115,24 @@ export class LaneBIdentificationService {
 
     const sourceRun = await this.prisma.client.candidateSourceRun.create({
       data: {
-        campaignId,
+        campaignId: input.campaignId,
         sourceLane: CandidateSourceLane.B,
-        runType: SourceRunType.LAUNCH,
+        runType: input.runType,
         status: SourceRunStatus.RUNNING,
-        initiatedByUserId: context?.userId,
+        initiatedByUserId: input.context?.userId,
         diagnosticsJson: {
           llmModelUsed: this.modelSnapshot,
           webSearchEnabledSnapshot: true,
+          requestedCandidateCount: input.requestedCandidateCount,
           executionPhase: "lane_b_identification"
         }
       }
     });
 
     const normalizationRun = await this.prisma.client.candidateNormalizationRun.create({
-      data: {
-        campaignId,
-        candidateSourceRunId: sourceRun.id,
+        data: {
+          campaignId: input.campaignId,
+          candidateSourceRunId: sourceRun.id,
         status: SourceRunStatus.RUNNING,
         diagnosticsJson: {
           laneSource: "B",
@@ -120,7 +143,7 @@ export class LaneBIdentificationService {
 
     try {
       const providerResult = await this.provider.identify({
-        campaignId,
+        campaignId: input.campaignId,
         discoveryConfigId: discoveryConfig.id,
         laneMode,
         model: this.modelSnapshot
@@ -148,7 +171,7 @@ export class LaneBIdentificationService {
       if (providerResult.outputs.length > 0) {
         await this.prisma.client.rawCandidateInput.createMany({
           data: providerResult.outputs.map((row) => ({
-            campaignId,
+            campaignId: input.campaignId,
             candidateSourceRunId: sourceRun.id,
             sourceLane: CandidateSourceLane.B,
             sourceRef: row.organizationWebsite ?? row.linkedInUrl ?? row.workEmail ?? null,
