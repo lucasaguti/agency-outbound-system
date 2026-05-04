@@ -22,6 +22,8 @@ import { SendGridDispatchService } from "./services/sendgrid-dispatch.service";
 import { SendGridModule } from "../../transitional-compatibility/v1-modules/integrations/sendgrid/sendgrid.module";
 import { CampaignRuntimeSummaryService } from "./services/campaign-runtime-summary.service";
 import { CampaignPauseService } from "./services/campaign-pause.service";
+import { CampaignReplenishmentProfileService } from "./services/campaign-replenishment-profile.service";
+import { WeeklyReplenishmentSchedulerService } from "./services/weekly-replenishment-scheduler.service";
 
 @Module({
   imports: [SendGridModule],
@@ -45,6 +47,8 @@ import { CampaignPauseService } from "./services/campaign-pause.service";
     CampaignPipelineStatusService,
     CampaignRuntimeSummaryService,
     CampaignPauseService,
+    CampaignReplenishmentProfileService,
+    WeeklyReplenishmentSchedulerService,
     MessageCompositionService,
     SendGridDispatchService
   ]

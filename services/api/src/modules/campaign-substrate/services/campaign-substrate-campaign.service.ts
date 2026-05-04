@@ -3,10 +3,14 @@ import { CampaignStatus, SendingIdentityStatus, SubstrateCompletenessStatus } fr
 import { PrismaService } from "../../../infrastructure/prisma/prisma.service";
 import type { RequestContext } from "../../auth/session-auth.types";
 import { UpsertCampaignDto } from "../dto/campaign.dto";
+import { CampaignReplenishmentProfileService } from "./campaign-replenishment-profile.service";
 
 @Injectable()
 export class CampaignSubstrateCampaignService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly replenishmentProfileService: CampaignReplenishmentProfileService
+  ) {}
 
   async getDashboard() {
     const startOfToday = new Date();
@@ -147,6 +151,7 @@ export class CampaignSubstrateCampaignService {
     }
 
     await this.recomputeSubstrateSnapshot(campaign.id, context);
+    await this.replenishmentProfileService.ensureForCampaign(campaign.id);
     return this.getCampaignDetail(campaign.id);
   }
 
@@ -196,6 +201,7 @@ export class CampaignSubstrateCampaignService {
     }
 
     await this.recomputeSubstrateSnapshot(id, context);
+    await this.replenishmentProfileService.ensureForCampaign(id);
     return this.getCampaignDetail(id);
   }
 
@@ -203,6 +209,7 @@ export class CampaignSubstrateCampaignService {
     this.assertAdminContext(context);
     await this.getCampaignDetail(id);
     await this.upsertDispatchSchedule(id, schedule, context);
+    await this.replenishmentProfileService.ensureForCampaign(id);
     await this.recomputeSubstrateSnapshot(id, context);
     return this.getCampaignDetail(id);
   }
