@@ -295,6 +295,7 @@ enum BackgroundJobType {
   SENDGRID_DISPATCH
   DISPATCH_EXECUTION
   RUNTIME_SUMMARY_REFRESH
+  WEEKLY_REPLENISHMENT
 }
 
 enum BackgroundJobStatus {
@@ -351,6 +352,36 @@ enum SourceRunStatus {
   SUCCEEDED
   FAILED
   PARTIAL
+}
+
+enum WeeklyReplenishmentStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  SKIPPED
+}
+
+enum ReplenishmentSkipReason {
+  NOT_APPLICABLE_LANE_A
+  CAMPAIGN_NOT_ACTIVE
+  CAMPAIGN_PAUSED
+  NO_DISCOVERY_CONFIG
+  OPENAI_NOT_CONFIGURED
+  OPENAI_WEB_SEARCH_DISABLED
+  TARGET_ALREADY_MET
+  NO_VALID_SENDING_SUBSTRATE
+}
+
+enum ReplenishmentEligibilityStatus {
+  ELIGIBLE
+  INELIGIBLE
+  BLOCKED
+}
+
+enum CandidatePoolPopulationType {
+  LAUNCH
+  WEEKLY_REPLENISHMENT
 }
 
 enum CandidatePoolStatus {
@@ -1352,6 +1383,10 @@ model Campaign {
   outboundCandidates             OutboundCandidate[]
   candidateDedupeDecisions       CandidateDedupeDecision[]
   candidatePoolPopulationRecords CandidatePoolPopulationRecord[]
+  replenishmentProfile           CampaignReplenishmentProfile?
+  weeklyReplenishmentEvaluations WeeklyReplenishmentEvaluation[]
+  weeklyReplenishmentRuns        WeeklyReplenishmentRun[]
+  poolSufficiencySnapshots       CampaignPoolSufficiencySnapshot[]
   candidatePoolSummary           CampaignCandidatePoolSummary?
   candidatePoolTarget            CampaignPoolTarget?
   lastReadinessSnapshot          CampaignReadinessSnapshot?           @relation("CampaignLastReadinessSnapshot", fields: [lastReadinessSnapshotId], references: [id], onDelete: SetNull)
@@ -1611,6 +1646,7 @@ model CandidateSourceRun {
   outboundCandidates             OutboundCandidate[]
   candidateDedupeDecisions       CandidateDedupeDecision[]
   candidatePoolPopulationRecords CandidatePoolPopulationRecord[]
+  weeklyReplenishmentRuns        WeeklyReplenishmentRun[]             @relation("WeeklyReplenishmentRunSourceRun")
 
   @@index([campaignId, createdAt])
   @@index([status, createdAt])
@@ -1636,6 +1672,7 @@ model CandidateNormalizationRun {
   campaign           Campaign            @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   candidateSourceRun CandidateSourceRun  @relation(fields: [candidateSourceRunId], references: [id], onDelete: Cascade)
   outboundCandidates OutboundCandidate[]
+  weeklyReplenishmentRuns WeeklyReplenishmentRun[]                   @relation("WeeklyReplenishmentRunNormalizationRun")
 
   @@index([campaignId, createdAt])
   @@index([candidateSourceRunId, createdAt])
@@ -1725,6 +1762,7 @@ model CandidatePoolPopulationRecord {
   campaignId             String
   campaignLaunchRecordId String?
   candidateSourceRunId   String?
+  populationType         CandidatePoolPopulationType @default(LAUNCH)
   insertedCount          Int      @default(0)
   rejectedCount          Int      @default(0)
   suppressedCount        Int      @default(0)
@@ -1735,6 +1773,7 @@ model CandidatePoolPopulationRecord {
   campaign             Campaign              @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   campaignLaunchRecord CampaignLaunchRecord? @relation(fields: [campaignLaunchRecordId], references: [id], onDelete: SetNull)
   candidateSourceRun   CandidateSourceRun?   @relation(fields: [candidateSourceRunId], references: [id], onDelete: SetNull)
+  weeklyReplenishmentRuns WeeklyReplenishmentRun[]                   @relation("WeeklyReplenishmentRunPopulationRecord")
 
   @@index([campaignId, createdAt])
   @@index([campaignLaunchRecordId, createdAt])
@@ -1774,6 +1813,103 @@ model CampaignPoolTarget {
   campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
 
   @@index([updatedAt])
+}
+
+model CampaignReplenishmentProfile {
+  id                              String  @id @default(cuid())
+  campaignId                      String  @unique
+  isEnabled                       Boolean @default(true)
+  applicableLaneSource            CandidateSourceLane @default(B)
+  timezoneSnapshot                String
+  weeklyAnchorDay                 String  @default("MONDAY")
+  weeklyAnchorTime                String  @default("00:05")
+  dailyDispatchTargetSnapshot     Int
+  activeDispatchDaysCountSnapshot Int
+  weeklyRequiredCandidates        Int
+  bufferPercent                   Int     @default(20)
+  targetPoolSize                  Int
+  createdAt                       DateTime @default(now())
+  updatedAt                       DateTime @updatedAt
+
+  campaign    Campaign                      @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  evaluations WeeklyReplenishmentEvaluation[]
+  runs        WeeklyReplenishmentRun[]
+
+  @@index([campaignId])
+  @@index([isEnabled, updatedAt])
+}
+
+model WeeklyReplenishmentEvaluation {
+  id                             String                        @id @default(cuid())
+  campaignId                     String
+  campaignReplenishmentProfileId String
+  weekStartAt                    DateTime
+  weekEndAt                      DateTime
+  evaluationAt                   DateTime                      @default(now())
+  eligibilityStatus              ReplenishmentEligibilityStatus
+  skipReason                     ReplenishmentSkipReason?
+  readyCandidateCountSnapshot    Int
+  weeklyRequiredCandidatesSnapshot Int
+  targetPoolSizeSnapshot         Int
+  deficitCount                   Int
+  createdAt                      DateTime                      @default(now())
+
+  campaign             Campaign                     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  replenishmentProfile CampaignReplenishmentProfile @relation(fields: [campaignReplenishmentProfileId], references: [id], onDelete: Cascade)
+  runs                 WeeklyReplenishmentRun[]
+
+  @@index([campaignId, weekStartAt])
+  @@index([campaignReplenishmentProfileId, createdAt])
+  @@unique([campaignId, campaignReplenishmentProfileId, weekStartAt])
+}
+
+model WeeklyReplenishmentRun {
+  id                             String                    @id @default(cuid())
+  campaignId                     String
+  campaignReplenishmentProfileId String
+  weeklyReplenishmentEvaluationId String
+  status                         WeeklyReplenishmentStatus @default(QUEUED)
+  skipReason                     ReplenishmentSkipReason?
+  requestedCandidateCount        Int
+  insertedCount                  Int                       @default(0)
+  rejectedCount                  Int                       @default(0)
+  suppressedCount                Int                       @default(0)
+  laneBSourceRunId               String?
+  laneBNormalizationRunId        String?
+  populationRecordId             String?
+  startedAt                      DateTime?
+  completedAt                    DateTime?
+  failureReason                  String?
+  createdAt                      DateTime                  @default(now())
+
+  campaign             Campaign                     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  replenishmentProfile CampaignReplenishmentProfile @relation(fields: [campaignReplenishmentProfileId], references: [id], onDelete: Cascade)
+  evaluation           WeeklyReplenishmentEvaluation @relation(fields: [weeklyReplenishmentEvaluationId], references: [id], onDelete: Cascade)
+  laneBSourceRun       CandidateSourceRun?          @relation("WeeklyReplenishmentRunSourceRun", fields: [laneBSourceRunId], references: [id], onDelete: SetNull)
+  laneBNormalizationRun CandidateNormalizationRun?  @relation("WeeklyReplenishmentRunNormalizationRun", fields: [laneBNormalizationRunId], references: [id], onDelete: SetNull)
+  populationRecord     CandidatePoolPopulationRecord? @relation("WeeklyReplenishmentRunPopulationRecord", fields: [populationRecordId], references: [id], onDelete: SetNull)
+
+  @@index([campaignId, status, createdAt])
+  @@index([campaignReplenishmentProfileId, createdAt])
+  @@index([weeklyReplenishmentEvaluationId])
+  @@index([laneBSourceRunId])
+  @@index([laneBNormalizationRunId])
+  @@index([populationRecordId])
+}
+
+model CampaignPoolSufficiencySnapshot {
+  id                      String   @id @default(cuid())
+  campaignId              String
+  readyCandidateCount     Int
+  weeklyRequiredCandidates Int
+  targetPoolSize          Int
+  deficitCount            Int
+  sufficiencyStatus       String
+  computedAt              DateTime @default(now())
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, computedAt])
 }
 
 model LaunchRecordEvent {
