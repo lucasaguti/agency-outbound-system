@@ -664,6 +664,49 @@ enum ProviderKey {
   TELEGRAM
 }
 
+enum CandidateTestRunType {
+  DRY_PREVIEW
+  LIVE_PREVIEW
+}
+
+enum CandidateTestRunStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELED
+}
+
+enum ReplyThreadStatus {
+  OPEN
+  CLOSED
+}
+
+enum ReplyDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum ReplyMessageStatus {
+  RECEIVED
+  SENT
+  FAILED
+}
+
+enum TelegramNotificationStatus {
+  QUEUED
+  SENT
+  FAILED
+  SKIPPED
+}
+
+enum ReplyDetectionStatus {
+  RECEIVED
+  LINKED
+  UNMATCHED
+  FAILED
+}
+
 enum ClientUserRole {
   VIEWER
   APPROVER
@@ -1185,6 +1228,8 @@ model SendingIdentity {
   providerAuthSnapshots   SendingIdentityProviderAuthSnapshot[]
   dispatchJobs            DispatchJob[]
   sendGridDispatchAttempts SendGridDispatchAttempt[]
+  replyThreads            ReplyThread[]
+  replyDispatchAttempts   ReplyDispatchAttempt[]
 
   @@unique([clientId, fromEmail])
   @@index([clientId, status])
@@ -1389,6 +1434,10 @@ model Campaign {
   poolSufficiencySnapshots       CampaignPoolSufficiencySnapshot[]
   candidatePoolSummary           CampaignCandidatePoolSummary?
   candidatePoolTarget            CampaignPoolTarget?
+  candidateTestRuns              CandidateTestRun[]
+  inboundReplyDetectionEvents    InboundReplyDetectionEvent[]
+  replyThreads                   ReplyThread[]
+  campaignReplySummary           CampaignReplySummary?
   lastReadinessSnapshot          CampaignReadinessSnapshot?           @relation("CampaignLastReadinessSnapshot", fields: [lastReadinessSnapshotId], references: [id], onDelete: SetNull)
   latestLaunchRecord             CampaignLaunchRecord?                @relation("CampaignLatestLaunchRecord", fields: [latestLaunchRecordId], references: [id], onDelete: SetNull)
 
@@ -1726,6 +1775,7 @@ model OutboundCandidate {
   enrollments               CampaignEnrollment[]
   dispatchJobs              DispatchJob[]
   dispatchEvents            DispatchEvent[]
+  replyThreads              ReplyThread[]
 
   @@unique([campaignId, dedupeFingerprint])
   @@index([campaignId, status, createdAt])
@@ -2093,6 +2143,9 @@ model DispatchJob {
   messageArtifact     MessageArtifact?    @relation(fields: [messageArtifactId], references: [id], onDelete: SetNull)
   sendGridAttempts    SendGridDispatchAttempt[]
   dispatchEvents      DispatchEvent[]
+  matchedInboundReplyDetectionEvents InboundReplyDetectionEvent[] @relation("InboundReplyDetectionEventMatchedDispatchJob")
+  originatingReplyThreads            ReplyThread[]                @relation("ReplyThreadOriginatingDispatchJob")
+  sourceReplyMessages                ReplyMessage[]               @relation("ReplyMessageSourceDispatchJob")
 
   @@index([campaignId, status, createdAt])
   @@index([dispatchPlanningRunId])
@@ -3412,6 +3465,235 @@ model SuppressionRecord {
   @@index([email])
 }
 
+model CandidateTestRun {
+  id                             String                 @id @default(cuid())
+  campaignId                     String
+  createdByUserId                String
+  runType                        CandidateTestRunType
+  status                         CandidateTestRunStatus @default(QUEUED)
+  laneModeSnapshot               String
+  discoveryConfigSnapshotJson    Json
+  geographyModeSnapshot          String
+  geographicCoverageSnapshotJson Json?
+  llmModelUsed                   String
+  webSearchEnabledSnapshot       Boolean
+  maxCandidates                  Int                    @default(5)
+  startedAt                      DateTime?
+  completedAt                    DateTime?
+  failureReason                  String?
+  createdAt                      DateTime               @default(now())
+
+  campaign      Campaign       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  createdByUser OperatorUser   @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+  results       CandidateTestResult[]
+  artifacts     CandidateTestArtifact[]
+
+  @@index([campaignId, createdAt])
+  @@index([campaignId, status, createdAt])
+  @@index([status, createdAt])
+}
+
+model CandidateTestResult {
+  id                            String   @id @default(cuid())
+  candidateTestRunId            String
+  organizationNameNormalized    String
+  organizationDomain            String?
+  organizationWebsite           String?
+  organizationGeography         String?
+  fullNameNormalized            String?
+  roleTitle                     String?
+  workEmail                     String?
+  linkedInUrl                   String?
+  confidenceScore               Float?
+  qualityMetadataJson           Json?
+  provenanceJson                Json
+  orderIndex                    Int
+  createdAt                     DateTime @default(now())
+
+  candidateTestRun CandidateTestRun @relation(fields: [candidateTestRunId], references: [id], onDelete: Cascade)
+
+  @@index([candidateTestRunId, orderIndex])
+  @@index([candidateTestRunId, createdAt])
+}
+
+model CandidateTestArtifact {
+  id                 String   @id @default(cuid())
+  candidateTestRunId String
+  artifactType       String
+  payloadJson        Json
+  createdAt          DateTime @default(now())
+
+  candidateTestRun CandidateTestRun @relation(fields: [candidateTestRunId], references: [id], onDelete: Cascade)
+
+  @@index([candidateTestRunId, createdAt])
+}
+
+model InboundReplyDetectionEvent {
+  id                String               @id @default(cuid())
+  provider          String
+  providerMessageId String?
+  providerThreadKey String?
+  detectedFromEmail String
+  detectedToEmail   String
+  detectedSubject   String?
+  detectedAt        DateTime
+  rawPayloadJson    Json
+  status            ReplyDetectionStatus @default(RECEIVED)
+  failureReason     String?
+  matchedCampaignId String?
+  matchedDispatchJobId String?
+  matchedReplyThreadId String?
+  createdAt         DateTime             @default(now())
+
+  matchedCampaign    Campaign?    @relation(fields: [matchedCampaignId], references: [id], onDelete: SetNull)
+  matchedDispatchJob DispatchJob? @relation("InboundReplyDetectionEventMatchedDispatchJob", fields: [matchedDispatchJobId], references: [id], onDelete: SetNull)
+  matchedReplyThread ReplyThread? @relation("InboundReplyDetectionEventMatchedReplyThread", fields: [matchedReplyThreadId], references: [id], onDelete: SetNull)
+  replyMessages      ReplyMessage[]
+
+  @@index([providerMessageId])
+  @@index([providerThreadKey])
+  @@index([status, detectedAt])
+  @@index([matchedCampaignId, detectedAt])
+  @@index([matchedDispatchJobId, detectedAt])
+  @@index([matchedReplyThreadId, detectedAt])
+}
+
+model ReplyThread {
+  id                       String            @id @default(cuid())
+  campaignId               String
+  outboundCandidateId      String?
+  sendingIdentityId        String
+  originatingDispatchJobId String?
+  providerThreadKey        String?
+  providerMessageIdRoot    String?
+  subject                  String
+  status                   ReplyThreadStatus @default(OPEN)
+  firstInboundAt           DateTime?
+  lastMessageAt            DateTime?
+  createdAt                DateTime          @default(now())
+  updatedAt                DateTime          @updatedAt
+
+  campaign                 Campaign                     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  outboundCandidate        OutboundCandidate?           @relation(fields: [outboundCandidateId], references: [id], onDelete: SetNull)
+  sendingIdentity          SendingIdentity              @relation(fields: [sendingIdentityId], references: [id], onDelete: Restrict)
+  originatingDispatchJob   DispatchJob?                 @relation("ReplyThreadOriginatingDispatchJob", fields: [originatingDispatchJobId], references: [id], onDelete: SetNull)
+  matchedDetectionEvents   InboundReplyDetectionEvent[] @relation("InboundReplyDetectionEventMatchedReplyThread")
+  messages                 ReplyMessage[]
+  dispatchAttempts         ReplyDispatchAttempt[]
+  telegramReplyNotifications TelegramReplyNotification[]
+
+  @@index([campaignId, status, lastMessageAt])
+  @@index([outboundCandidateId])
+  @@index([sendingIdentityId])
+  @@index([originatingDispatchJobId])
+  @@index([providerThreadKey])
+}
+
+model ReplyMessage {
+  id                         String            @id @default(cuid())
+  replyThreadId              String
+  direction                  ReplyDirection
+  status                     ReplyMessageStatus
+  providerMessageId          String?
+  inReplyToProviderMessageId String?
+  fromEmail                  String
+  toEmail                    String
+  subject                    String
+  bodyText                   String
+  bodyHtml                   String?
+  receivedAt                 DateTime?
+  sentAt                     DateTime?
+  sourceDetectionEventId     String?
+  sourceDispatchJobId        String?
+  isInboundUnread            Boolean           @default(false)
+  createdAt                  DateTime          @default(now())
+
+  replyThread           ReplyThread                  @relation(fields: [replyThreadId], references: [id], onDelete: Cascade)
+  sourceDetectionEvent  InboundReplyDetectionEvent? @relation(fields: [sourceDetectionEventId], references: [id], onDelete: SetNull)
+  sourceDispatchJob     DispatchJob?                 @relation("ReplyMessageSourceDispatchJob", fields: [sourceDispatchJobId], references: [id], onDelete: SetNull)
+  dispatchAttempts      ReplyDispatchAttempt[]
+  telegramNotifications TelegramReplyNotification[]
+
+  @@index([replyThreadId, createdAt])
+  @@index([replyThreadId, direction, createdAt])
+  @@index([sourceDetectionEventId])
+  @@index([sourceDispatchJobId])
+  @@index([providerMessageId])
+}
+
+model ReplyDispatchAttempt {
+  id                   String            @id @default(cuid())
+  replyMessageId       String
+  replyThreadId        String
+  sendingIdentityId    String
+  provider             String
+  providerMessageId    String?
+  status               ReplyMessageStatus
+  startedAt            DateTime?
+  completedAt          DateTime?
+  failureReason        String?
+  providerResponseJson Json?
+  createdAt            DateTime          @default(now())
+
+  replyMessage    ReplyMessage    @relation(fields: [replyMessageId], references: [id], onDelete: Cascade)
+  replyThread     ReplyThread     @relation(fields: [replyThreadId], references: [id], onDelete: Cascade)
+  sendingIdentity SendingIdentity @relation(fields: [sendingIdentityId], references: [id], onDelete: Restrict)
+
+  @@index([replyMessageId, createdAt])
+  @@index([replyThreadId, createdAt])
+  @@index([sendingIdentityId, createdAt])
+  @@index([providerMessageId])
+}
+
+model CampaignReplySummary {
+  id                     String   @id @default(cuid())
+  campaignId             String   @unique
+  totalReplyThreadCount  Int      @default(0)
+  openReplyThreadCount   Int      @default(0)
+  inboundReplyCount      Int      @default(0)
+  unreadInboundReplyCount Int     @default(0)
+  outboundReplyCount     Int      @default(0)
+  lastReplyAt            DateTime?
+  updatedAt              DateTime @updatedAt
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([updatedAt])
+}
+
+model TelegramIntegration {
+  id           String   @id @default(cuid())
+  isEnabled    Boolean  @default(false)
+  botTokenRef  String
+  targetChatId String
+  updatedAt    DateTime @updatedAt
+
+  replyNotifications TelegramReplyNotification[]
+}
+
+model TelegramReplyNotification {
+  id                    String                     @id @default(cuid())
+  telegramIntegrationId String
+  replyThreadId         String
+  inboundReplyMessageId String
+  status                TelegramNotificationStatus @default(QUEUED)
+  payloadSnapshotJson   Json
+  queuedAt              DateTime?
+  sentAt                DateTime?
+  failedAt              DateTime?
+  failureReason         String?
+  createdAt             DateTime                   @default(now())
+
+  telegramIntegration TelegramIntegration @relation(fields: [telegramIntegrationId], references: [id], onDelete: Cascade)
+  replyThread         ReplyThread          @relation(fields: [replyThreadId], references: [id], onDelete: Cascade)
+  inboundReplyMessage ReplyMessage         @relation(fields: [inboundReplyMessageId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([telegramIntegrationId, createdAt])
+  @@index([replyThreadId, createdAt])
+  @@index([inboundReplyMessageId])
+}
+
 model EventLedgerEntry {
   id                  String      @id @default(cuid())
   entityType          String
@@ -3483,6 +3765,7 @@ model OperatorUser {
   campaignCsvUploads    CampaignCsvUpload[]
   campaignLaunchRecords CampaignLaunchRecord[]
   candidateSourceRuns   CandidateSourceRun[]
+  candidateTestRuns     CandidateTestRun[]
 }
 
 model ClientUser {
