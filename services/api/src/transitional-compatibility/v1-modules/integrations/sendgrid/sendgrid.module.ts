@@ -1,5 +1,5 @@
 import { Module } from "@nestjs/common";
-import { PrismaModule } from "../../../infrastructure/prisma/prisma.module";
+import { PrismaModule } from "@infra/prisma/prisma.module";
 import { EventLedgerModule } from "../../event-ledger/event-ledger.module";
 import { RepliesModule } from "../../replies/replies.module";
 import { InboundParseService } from "./inbound-parse/inbound-parse.service";

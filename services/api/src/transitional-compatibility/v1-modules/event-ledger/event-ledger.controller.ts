@@ -1,6 +1,6 @@
 import { Controller, Get, Query } from "@nestjs/common";
 import { IsOptional, IsString } from "class-validator";
-import { PrincipalTypes } from "../../common/decorators/principal-types.decorator";
+import { PrincipalTypes } from "@common/decorators/principal-types.decorator";
 import { EventLedgerService } from "./event-ledger.service";
 
 class EventTimelineQueryDto {

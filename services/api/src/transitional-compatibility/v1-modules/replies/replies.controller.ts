@@ -1,9 +1,9 @@
 import { Body, Controller, Get, Post } from "@nestjs/common";
 import { ReplyClassification } from "@repo/db";
 import { IsEnum, IsString } from "class-validator";
-import { PrincipalTypes } from "../../common/decorators/principal-types.decorator";
-import { RequestContext } from "../../common/decorators/request-context.decorator";
-import type { TenantRequestContext } from "../../common/types/request-context.type";
+import { PrincipalTypes } from "@common/decorators/principal-types.decorator";
+import { RequestContext } from "@common/decorators/request-context.decorator";
+import type { TenantRequestContext } from "@common/types/request-context.type";
 import { RepliesService } from "./replies.service";
 
 class ManualReclassifyDto {

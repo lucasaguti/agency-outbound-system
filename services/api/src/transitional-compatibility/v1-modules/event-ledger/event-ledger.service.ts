@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
 import type { Prisma } from "@repo/db";
-import type { NormalizedEventWriteInput } from "../../common/types/event-ledger.type";
-import { PrismaService } from "../../infrastructure/prisma/prisma.service";
+import type { NormalizedEventWriteInput } from "@common/types/event-ledger.type";
+import { PrismaService } from "@infra/prisma/prisma.service";
 
 @Injectable()
 export class EventLedgerService {

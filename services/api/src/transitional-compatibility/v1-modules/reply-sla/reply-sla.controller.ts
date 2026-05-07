@@ -1,7 +1,7 @@
 import { Controller, Get, Post } from "@nestjs/common";
-import { PrincipalTypes } from "../../common/decorators/principal-types.decorator";
-import { RequestContext } from "../../common/decorators/request-context.decorator";
-import type { TenantRequestContext } from "../../common/types/request-context.type";
+import { PrincipalTypes } from "@common/decorators/principal-types.decorator";
+import { RequestContext } from "@common/decorators/request-context.decorator";
+import type { TenantRequestContext } from "@common/types/request-context.type";
 import { ReplySlaService } from "./reply-sla.service";
 
 @PrincipalTypes("operator", "client")

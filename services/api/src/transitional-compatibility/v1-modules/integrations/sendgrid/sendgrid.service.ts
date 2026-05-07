@@ -10,7 +10,7 @@ import {
   SuppressionReason,
   SuppressionScope
 } from "@repo/db";
-import { PrismaService } from "../../../infrastructure/prisma/prisma.service";
+import { PrismaService } from "@infra/prisma/prisma.service";
 import { EventLedgerService } from "../../event-ledger/event-ledger.service";
 import { NotificationsService } from "../../notifications/notifications.service";
 import type {

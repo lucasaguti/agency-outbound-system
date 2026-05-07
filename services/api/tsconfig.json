@@ -1,6 +1,13 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@api/*": ["src/*"],
+      "@common/*": ["src/common/*"],
+      "@infra/*": ["src/infrastructure/*"],
+      "@v1/*": ["src/transitional-compatibility/v1-modules/*"]
+    },
     "rootDir": "src",
     "outDir": "dist"
   },

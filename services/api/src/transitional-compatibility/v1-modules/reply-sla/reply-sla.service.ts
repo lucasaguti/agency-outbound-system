@@ -6,7 +6,7 @@ import {
   ReplySlaStatus,
   prisma
 } from "@repo/db";
-import type { TenantRequestContext } from "../../common/types/request-context.type";
+import type { TenantRequestContext } from "@common/types/request-context.type";
 import { EventLedgerService } from "../event-ledger/event-ledger.service";
 import { NotificationsService } from "../notifications/notifications.service";
 

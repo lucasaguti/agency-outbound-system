@@ -1,6 +1,6 @@
 import { Body, Controller, Headers, Post, Req } from "@nestjs/common";
 import type { Request } from "express";
-import { Public } from "../../../common/decorators/public.decorator";
+import { Public } from "@common/decorators/public.decorator";
 import { RepliesService } from "../../replies/replies.service";
 import { InboundParseService } from "./inbound-parse/inbound-parse.service";
 import { SendGridService } from "./sendgrid.service";
