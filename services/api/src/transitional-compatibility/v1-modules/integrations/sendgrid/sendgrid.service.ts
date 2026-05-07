@@ -24,6 +24,14 @@ import type {
 export class SendGridService {
   private readonly env = loadAppEnv();
 
+  private asString(value: unknown): string | undefined {
+    return typeof value === "string" ? value : undefined;
+  }
+
+  private asNumber(value: unknown): number | undefined {
+    return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  }
+
   constructor(
     private readonly prismaService: PrismaService,
     private readonly eventLedgerService: EventLedgerService,
@@ -170,35 +178,36 @@ export class SendGridService {
       providerMessageId: event.sg_message_id,
       fallbackProviderMessageId: event.message_id
     });
+    const resolvedMessageId = this.asString(message?.id);
 
     await this.eventLedgerService.writeNormalizedEvent({
       entityType: "message",
-      entityId: message?.id ?? messageIdFromArgs ?? "unknown",
+      entityId: resolvedMessageId ?? messageIdFromArgs ?? "unknown",
       eventType: `messages.provider_event_${normalizedType}`,
       eventSource: EventSource.SENDGRID_EVENT_WEBHOOK,
       normalizedPayload: {
         event,
         normalizedType,
-        resolvedMessageId: message?.id ?? null
+        resolvedMessageId: resolvedMessageId ?? null
       }
     });
 
-    if (!message) {
+    if (!message || !resolvedMessageId) {
       return;
     }
 
     const nextStatus = this.toMessageStatus(normalizedType);
     if (nextStatus) {
       await this.prismaService.client.message.update({
-        where: { id: message.id },
+        where: { id: resolvedMessageId },
         data: { status: nextStatus }
       });
     }
 
-    await this.writeDeliveryTruthEvent(message.id, normalizedType, event);
+    await this.writeDeliveryTruthEvent(resolvedMessageId, normalizedType, event);
 
     if (normalizedType === "bounce" || normalizedType === "complaint") {
-      await this.handleSuppressionAndThresholds(message.id, normalizedType, event);
+      await this.handleSuppressionAndThresholds(resolvedMessageId, normalizedType, event);
     }
   }
 
@@ -276,9 +285,16 @@ export class SendGridService {
       }
     });
 
-    if (!message?.thread || !message.sendingIdentityId || !message.sendingIdentity) {
+    if (!message?.thread || !message.sendingIdentity) {
       return;
     }
+
+    const campaignId = this.asString(message.thread.campaignId);
+    const clientId = this.asString(message.thread.clientId);
+    const contactId = this.asString(message.thread.contactId);
+    const sourceThreadId = this.asString(message.threadId);
+    const sendingIdentityId = this.asString(message.sendingIdentityId);
+    if (!campaignId || !clientId || !contactId || !sourceThreadId || !sendingIdentityId) return;
 
     const suppressionReason =
       type === "bounce" ? SuppressionReason.HARD_BOUNCE : SuppressionReason.SPAM_COMPLAINT;
@@ -286,23 +302,23 @@ export class SendGridService {
     await this.prismaService.client.suppressionRecord.create({
       data: {
         scope: SuppressionScope.CAMPAIGN,
-        clientId: message.thread.clientId,
-        campaignId: message.thread.campaignId,
-        contactId: message.thread.contactId,
+        clientId,
+        campaignId,
+        contactId,
         email: event.email,
         reason: suppressionReason,
         activeFlag: true,
-        sourceCampaignId: message.thread.campaignId,
-        sourceThreadId: message.threadId
+        sourceCampaignId: campaignId,
+        sourceThreadId
       }
     });
 
     const totalAttempts = await this.prismaService.client.message.count({
       where: {
         thread: {
-          campaignId: message.thread.campaignId
+          campaignId
         },
-        sendingIdentityId: message.sendingIdentityId,
+        sendingIdentityId,
         status: {
           in: [MessageStatus.SENT, MessageStatus.DELIVERED, MessageStatus.BOUNCED, MessageStatus.DROPPED, MessageStatus.FAILED]
         }
@@ -317,33 +333,33 @@ export class SendGridService {
       const bounceCount = await this.prismaService.client.message.count({
         where: {
           thread: {
-            campaignId: message.thread.campaignId
+            campaignId
           },
-          sendingIdentityId: message.sendingIdentityId,
+          sendingIdentityId,
           status: MessageStatus.BOUNCED
         }
       });
 
-      const threshold = message.sendingIdentity.bounceThreshold ?? 1;
+      const threshold = this.asNumber(message.sendingIdentity.bounceThreshold) ?? 1;
       const ratio = bounceCount / totalAttempts;
       if (ratio >= threshold) {
-        await this.autoPauseCampaign(message.thread.campaignId, "bounce_spike", ratio, threshold);
+        await this.autoPauseCampaign(campaignId, "bounce_spike", ratio, threshold);
       }
       return;
     }
 
     const complaintCount = await this.prismaService.client.suppressionRecord.count({
       where: {
-        campaignId: message.thread.campaignId,
+        campaignId,
         reason: SuppressionReason.SPAM_COMPLAINT,
         activeFlag: true
       }
     });
 
-    const threshold = message.sendingIdentity.complaintThreshold ?? 1;
+    const threshold = this.asNumber(message.sendingIdentity.complaintThreshold) ?? 1;
     const ratio = complaintCount / totalAttempts;
     if (ratio >= threshold) {
-      await this.autoPauseCampaign(message.thread.campaignId, "complaint_spike", ratio, threshold);
+      await this.autoPauseCampaign(campaignId, "complaint_spike", ratio, threshold);
     }
   }
 

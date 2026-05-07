@@ -16,6 +16,14 @@ export class AuthService implements OnModuleInit {
 
   constructor(private readonly prismaService: PrismaService) {}
 
+  private asString(value: unknown): string | undefined {
+    return typeof value === "string" ? value : undefined;
+  }
+
+  private asDate(value: unknown): Date | undefined {
+    return value instanceof Date ? value : undefined;
+  }
+
   async onModuleInit(): Promise<void> {
     await this.ensureSeedAdmin();
   }
@@ -83,10 +91,14 @@ export class AuthService implements OnModuleInit {
     this.enforceRateLimit(email, this.readIp(req));
     const user = await this.prismaService.client.operatorUser.findUnique({ where: { email } });
 
-    if (!user || user.status !== "ACTIVE" || user.role !== "ADMIN" || !compareSync(dto.password, user.passwordHash)) {
+    const userId = this.asString(user?.id);
+    const userEmail = this.asString(user?.email);
+    const passwordHash = this.asString(user?.passwordHash);
+
+    if (!user || user.status !== "ACTIVE" || user.role !== "ADMIN" || !passwordHash || !compareSync(dto.password, passwordHash)) {
       await this.writeAuthAuditEvent({
         eventType: "LOGIN_FAILED",
-        userId: user?.id,
+        userId,
         emailTried: email,
         ipAddress: this.readIp(req),
         userAgent: this.readUserAgent(req) ?? undefined,
@@ -99,7 +111,7 @@ export class AuthService implements OnModuleInit {
     const expiresAt = new Date(now + this.sessionTtlHours * 60 * 60 * 1000);
     const session = await this.prismaService.client.authSession.create({
       data: {
-        userId: user.id,
+        userId: userId ?? "",
         status: "ACTIVE",
         expiresAt,
         requestMeta: {
@@ -112,16 +124,16 @@ export class AuthService implements OnModuleInit {
     });
 
     await this.prismaService.client.operatorUser.update({
-      where: { id: user.id },
+      where: { id: userId ?? "" },
       data: { updatedAt: new Date() }
     });
-
-    this.setSessionCookie(res, session.id, expiresAt);
+    const sessionId = this.asString(session.id);
+    this.setSessionCookie(res, sessionId ?? "", expiresAt);
     await this.writeAuthAuditEvent({
       eventType: "LOGIN_SUCCEEDED",
-      userId: user.id,
-      sessionId: session.id,
-      emailTried: user.email,
+      userId,
+      sessionId,
+      emailTried: userEmail,
       ipAddress: this.readIp(req),
       userAgent: this.readUserAgent(req) ?? undefined,
       payload: { status: "ok" }
@@ -129,12 +141,12 @@ export class AuthService implements OnModuleInit {
 
     return {
       session: {
-        id: session.id,
+        id: sessionId,
         expiresAt: expiresAt.toISOString()
       },
       user: {
-        id: user.id,
-        email: user.email,
+        id: userId,
+        email: userEmail,
         role: "ADMIN"
       }
     };
@@ -201,12 +213,16 @@ export class AuthService implements OnModuleInit {
     if (!row) return null;
     if (row.status !== "ACTIVE") return null;
     if (row.revokedAt) return null;
-    if (row.expiresAt.getTime() <= Date.now()) return null;
+    const expiresAt = this.asDate(row.expiresAt);
+    if (!expiresAt || expiresAt.getTime() <= Date.now()) return null;
+    const resolvedUserId = this.asString(row.userId);
+    const resolvedSessionId = this.asString(row.id);
+    if (!resolvedUserId || !resolvedSessionId) return null;
     if (row.user.status !== "ACTIVE" || row.user.role !== "ADMIN") return null;
     return {
-      userId: row.userId,
+      userId: resolvedUserId,
       role: "ADMIN",
-      sessionId: row.id
+      sessionId: resolvedSessionId
     };
   }
 

@@ -21,6 +21,10 @@ import { ReplySlaService } from "../reply-sla/reply-sla.service";
 
 @Injectable()
 export class RepliesService {
+  private asString(value: unknown): string | undefined {
+    return typeof value === "string" ? value : undefined;
+  }
+
   constructor(
     private readonly eventLedgerService: EventLedgerService,
     private readonly replySlaService: ReplySlaService,
@@ -40,6 +44,12 @@ export class RepliesService {
     if (!thread) {
       throw new NotFoundException("Unable to associate inbound reply to an existing thread");
     }
+    const threadId = this.asString(thread.id);
+    const campaignId = this.asString(thread.campaignId);
+    const contactId = this.asString(thread.contactId);
+    if (!threadId || !campaignId || !contactId) {
+      throw new NotFoundException("Thread identity is invalid");
+    }
 
     const now = new Date();
     const classification = this.classifyReply(payload.subject ?? "", payload.text ?? payload.html ?? "");
@@ -47,22 +57,26 @@ export class RepliesService {
 
     const inboundMessage = await prisma.message.create({
       data: {
-        threadId: thread.id,
+        threadId,
         direction: MessageDirection.INBOUND,
         messageType: MessageType.REPLY,
         subject: payload.subject ?? "(no subject)",
         bodyRendered: payload.text ?? payload.html ?? "",
         status: MessageStatus.DELIVERED,
         providerMessageId: payload.providerMessageId,
-        sendingIdentityId: thread.messages[0]?.sendingIdentityId,
+        sendingIdentityId: this.asString(thread.messages?.[0]?.sendingIdentityId) ?? null,
         timestamp: now
       }
     });
+    const inboundMessageId = this.asString(inboundMessage.id);
+    if (!inboundMessageId) {
+      throw new NotFoundException("Inbound message id missing");
+    }
 
     const reply = await prisma.reply.create({
       data: {
-        threadId: thread.id,
-        messageId: inboundMessage.id,
+        threadId,
+        messageId: inboundMessageId,
         replyClassification: classification,
         classificationSource: ClassificationSource.AUTOMATIC,
         requiresHumanTakeover,
@@ -71,29 +85,33 @@ export class RepliesService {
         priorityLevel: this.classificationPriority(classification)
       }
     });
+    const replyId = this.asString(reply.id);
+    if (!replyId) {
+      throw new NotFoundException("Reply id missing");
+    }
 
     await this.eventLedgerService.writeNormalizedEvent({
       entityType: "reply",
-      entityId: reply.id,
+      entityId: replyId,
       eventType: "replies.inbound_reply_received",
       eventSource: EventSource.SENDGRID_INBOUND_PARSE,
       normalizedPayload: {
-        threadId: thread.id,
-        messageId: inboundMessage.id,
+        threadId,
+        messageId: inboundMessageId,
         classification
       }
     });
 
     await this.notificationsService.notifyInboundReplyReceived({
-      replyId: reply.id,
-      threadId: thread.id,
-      campaignId: thread.campaignId,
+      replyId,
+      threadId,
+      campaignId,
       classification
     });
 
     await this.eventLedgerService.writeNormalizedEvent({
       entityType: "reply",
-      entityId: reply.id,
+      entityId: replyId,
       eventType: "replies.reply_classified",
       eventSource: EventSource.SYSTEM_RULE,
       normalizedPayload: {
@@ -104,7 +122,7 @@ export class RepliesService {
 
     if (requiresHumanTakeover) {
       await prisma.thread.update({
-        where: { id: thread.id },
+        where: { id: threadId },
         data: {
           ownershipType: ThreadOwnershipType.OPERATOR,
           threadStatus: ThreadStatus.PAUSED_FOR_REVIEW,
@@ -114,8 +132,8 @@ export class RepliesService {
 
       const stopped = await prisma.sequenceEnrollment.updateMany({
         where: {
-          contactId: thread.contactId,
-          campaignId: thread.campaignId,
+          contactId,
+          campaignId,
           status: {
             in: [
               SequenceEnrollmentStatus.QUEUED,
@@ -132,21 +150,21 @@ export class RepliesService {
       if (stopped.count > 0) {
         await this.eventLedgerService.writeNormalizedEvent({
           entityType: "sequence_enrollment",
-          entityId: thread.contactId,
+          entityId: contactId,
           eventType: "sequence-enrollments.sequence_stopped_on_reply",
           eventSource: EventSource.SYSTEM_RULE,
           normalizedPayload: {
-            campaignId: thread.campaignId,
-            contactId: thread.contactId,
+            campaignId,
+            contactId,
             stoppedCount: stopped.count
           }
         });
       }
 
-      await this.replySlaService.startSlaForReply(reply.id, thread.id, thread.campaignId);
+      await this.replySlaService.startSlaForReply(replyId, threadId, campaignId);
     } else {
       await prisma.thread.update({
-        where: { id: thread.id },
+        where: { id: threadId },
         data: {
           lastActivityAt: now,
           ownershipType: ThreadOwnershipType.SYSTEM,
@@ -156,9 +174,9 @@ export class RepliesService {
     }
 
     return {
-      threadId: thread.id,
-      messageId: inboundMessage.id,
-      replyId: reply.id,
+      threadId,
+      messageId: inboundMessageId,
+      replyId,
       classification,
       requiresHumanTakeover
     };
@@ -189,10 +207,14 @@ export class RepliesService {
         priorityLevel: this.classificationPriority(classification)
       }
     });
+    const updatedReplyId = this.asString(reply.id);
+    if (!updatedReplyId) {
+      throw new NotFoundException("Reply id missing");
+    }
 
     await this.eventLedgerService.writeNormalizedEvent({
       entityType: "reply",
-      entityId: reply.id,
+      entityId: updatedReplyId,
       eventType: "replies.reply_classified",
       eventSource: EventSource.OPERATOR_ACTION,
       normalizedPayload: {
@@ -203,12 +225,18 @@ export class RepliesService {
     });
 
     if (requiresHumanTakeover && !existing.replySlaRecord) {
-      await this.replySlaService.startSlaForReply(reply.id, existing.threadId, existing.thread.campaignId);
+      const existingThreadId = this.asString(existing.threadId);
+      const existingCampaignId = this.asString(existing.thread.campaignId);
+      if (existingThreadId && existingCampaignId) {
+        await this.replySlaService.startSlaForReply(updatedReplyId, existingThreadId, existingCampaignId);
+      }
     }
 
     if (!requiresHumanTakeover && existing.replySlaRecord) {
+      const replySlaRecordId = this.asString(existing.replySlaRecord.id);
+      if (!replySlaRecordId) return reply;
       await prisma.replySLARecord.update({
-        where: { id: existing.replySlaRecord.id },
+        where: { id: replySlaRecordId },
         data: { status: "WAIVED" }
       });
     }
@@ -290,9 +318,14 @@ export class RepliesService {
       return null;
     }
 
+    const clientId = this.asString(sendingIdentity.clientId);
+    if (!clientId) {
+      return null;
+    }
+
     const contact = await prisma.contact.findFirst({
       where: {
-        clientId: sendingIdentity.clientId,
+        clientId,
         email: input.senderEmail
       }
     });
@@ -301,10 +334,15 @@ export class RepliesService {
       return null;
     }
 
+    const contactId = this.asString(contact.id);
+    if (!contactId) {
+      return null;
+    }
+
     return prisma.thread.findFirst({
       where: {
-        clientId: sendingIdentity.clientId,
-        contactId: contact.id
+        clientId,
+        contactId
       },
       include: {
         messages: { orderBy: { timestamp: "desc" }, take: 1 }

@@ -12,6 +12,18 @@ import { NotificationsService } from "../notifications/notifications.service";
 
 @Injectable()
 export class ReplySlaService {
+  private asString(value: unknown): string | undefined {
+    return typeof value === "string" ? value : undefined;
+  }
+
+  private asNumber(value: unknown): number | undefined {
+    return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  }
+
+  private asDate(value: unknown): Date | undefined {
+    return value instanceof Date ? value : undefined;
+  }
+
   constructor(
     private readonly eventLedgerService: EventLedgerService,
     private readonly notificationsService: NotificationsService
@@ -27,7 +39,7 @@ export class ReplySlaService {
       throw new NotFoundException("Campaign not found for reply SLA");
     }
 
-    const slaMinutes = campaign.clientProfile.replySlaMinutes;
+    const slaMinutes = this.asNumber(campaign.clientProfile.replySlaMinutes) ?? 60;
     const startedAt = new Date();
     const dueAt = new Date(startedAt.getTime() + slaMinutes * 60_000);
 
@@ -57,9 +69,10 @@ export class ReplySlaService {
       }
     });
 
+    const recordId = this.asString(record.id) ?? replyId;
     await this.eventLedgerService.writeNormalizedEvent({
       entityType: "reply_sla",
-      entityId: record.id,
+      entityId: recordId,
       eventType: "reply-sla.reply_sla_started",
       eventSource: EventSource.SYSTEM_RULE,
       normalizedPayload: {
@@ -99,13 +112,17 @@ export class ReplySlaService {
     return records
       .map((record) => {
         const now = Date.now();
-        const msRemaining = record.dueAt.getTime() - now;
+        const dueAt = this.asDate(record.dueAt);
+        if (!dueAt) return null;
+        const msRemaining = dueAt.getTime() - now;
         return {
           ...record,
+          dueAt,
           msRemaining,
           priorityLevel: record.reply.priorityLevel
         };
       })
+      .filter((record): record is NonNullable<typeof record> => record !== null)
       .sort((a, b) => {
         const byPriority =
           priorityRank[(a.priorityLevel ?? PriorityLevel.NORMAL) as PriorityLevel] -
@@ -134,20 +151,22 @@ export class ReplySlaService {
 
     for (const record of nearing) {
       await prisma.thread.update({
-        where: { id: record.threadId },
+        where: { id: this.asString(record.threadId) ?? "" },
         data: { replySlaStatus: ReplySlaStatus.NEARING_BREACH }
       });
 
+      const dueAt = this.asDate(record.dueAt);
+      if (!dueAt) continue;
       await this.eventLedgerService.writeNormalizedEvent({
         entityType: "reply_sla",
-        entityId: record.id,
+        entityId: this.asString(record.id) ?? "unknown",
         eventType: "reply-sla.reply_sla_nearing_breach",
         eventSource: EventSource.SYSTEM_RULE,
         normalizedPayload: {
           replyId: record.replyId,
           threadId: record.threadId,
           campaignId: record.campaignId,
-          dueAt: record.dueAt.toISOString(),
+          dueAt: dueAt.toISOString(),
           alertedAt: now.toISOString()
         }
       });
@@ -156,7 +175,7 @@ export class ReplySlaService {
         replyId: record.replyId,
         threadId: record.threadId,
         campaignId: record.campaignId,
-        dueAt: record.dueAt.toISOString()
+        dueAt: dueAt.toISOString()
       });
     }
 
@@ -168,28 +187,33 @@ export class ReplySlaService {
     });
 
     for (const record of overdue) {
+      const recordId = this.asString(record.id);
+      const threadId = this.asString(record.threadId);
+      const dueAt = this.asDate(record.dueAt);
+      if (!recordId || !threadId || !dueAt) continue;
+
       await prisma.replySLARecord.update({
-        where: { id: record.id },
+        where: { id: recordId },
         data: {
           status: ReplySLARecordStatus.BREACHED
         }
       });
 
       await prisma.thread.update({
-        where: { id: record.threadId },
+        where: { id: threadId },
         data: { replySlaStatus: ReplySlaStatus.BREACHED }
       });
 
       await this.eventLedgerService.writeNormalizedEvent({
         entityType: "reply_sla",
-        entityId: record.id,
+        entityId: recordId,
         eventType: "reply-sla.reply_sla_breached",
         eventSource: EventSource.SYSTEM_RULE,
         normalizedPayload: {
           replyId: record.replyId,
           threadId: record.threadId,
           campaignId: record.campaignId,
-          dueAt: record.dueAt.toISOString(),
+          dueAt: dueAt.toISOString(),
           breachedAt: now.toISOString()
         }
       });
@@ -198,7 +222,7 @@ export class ReplySlaService {
         replyId: record.replyId,
         threadId: record.threadId,
         campaignId: record.campaignId,
-        dueAt: record.dueAt.toISOString(),
+        dueAt: dueAt.toISOString(),
         breachedAt: now.toISOString()
       });
     }
