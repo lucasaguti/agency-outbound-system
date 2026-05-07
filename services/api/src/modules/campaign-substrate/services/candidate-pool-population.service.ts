@@ -13,6 +13,10 @@ export class CandidatePoolPopulationService {
     private readonly dedupeService: CandidateDedupeService
   ) {}
 
+  private asNumber(value: unknown): number | undefined {
+    return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  }
+
   private toJson(value: unknown): Prisma.InputJsonValue {
     return JSON.parse(JSON.stringify(value ?? {})) as Prisma.InputJsonValue;
   }
@@ -127,8 +131,8 @@ export class CandidatePoolPopulationService {
       }
     });
 
-    const dailyDispatchTarget = campaign.dispatchSchedule?.dailyDispatchTarget ?? 0;
-    const activeDispatchDaysCount = campaign.dispatchSchedule?.activeDispatchDaysCount ?? 0;
+    const dailyDispatchTarget = this.asNumber(campaign.dispatchSchedule?.dailyDispatchTarget) ?? 0;
+    const activeDispatchDaysCount = this.asNumber(campaign.dispatchSchedule?.activeDispatchDaysCount) ?? 0;
     const weeklyRequiredCandidates = dailyDispatchTarget * activeDispatchDaysCount;
     const targetPoolSize = Math.round(weeklyRequiredCandidates * 1.2);
 

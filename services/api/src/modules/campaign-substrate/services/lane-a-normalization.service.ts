@@ -42,6 +42,14 @@ export class LaneANormalizationService {
     private readonly provider: SeamOnlyLaneACsvProvider
   ) {}
 
+  private asString(value: unknown): string | undefined {
+    return typeof value === "string" ? value : undefined;
+  }
+
+  private asLaneMode(value: unknown): "A" | "B" | "DUAL" | undefined {
+    return value === "A" || value === "B" || value === "DUAL" ? value : undefined;
+  }
+
   private toJson(value: unknown): Prisma.InputJsonValue {
     return JSON.parse(JSON.stringify(value ?? {})) as Prisma.InputJsonValue;
   }
@@ -50,7 +58,8 @@ export class LaneANormalizationService {
     const campaign = await this.prisma.client.campaign.findUnique({ where: { id: campaignId } });
     if (!campaign) throw new NotFoundException("Campaign not found");
     if (String(campaign.status) !== "LAUNCHED") throw new BadRequestException("campaign_not_launched");
-    if (!campaign.laneMode || !["A", "DUAL"].includes(campaign.laneMode)) {
+    const laneMode = this.asLaneMode(campaign.laneMode);
+    if (!laneMode || !["A", "DUAL"].includes(laneMode)) {
       throw new BadRequestException("Lane A normalization is only allowed for lane A or DUAL campaigns");
     }
 
@@ -78,11 +87,12 @@ export class LaneANormalizationService {
         }
       }
     });
+    const sourceRunId = this.asString(sourceRun.id) ?? "";
 
     const normalizationRun = await this.prisma.client.candidateNormalizationRun.create({
       data: {
         campaignId,
-        candidateSourceRunId: sourceRun.id,
+        candidateSourceRunId: sourceRunId,
         status: SourceRunStatus.RUNNING,
         diagnosticsJson: {
           laneSource: "A",
@@ -90,6 +100,7 @@ export class LaneANormalizationService {
         }
       }
     });
+    const normalizationRunId = this.asString(normalizationRun.id) ?? "";
 
     try {
       const providerResult = await this.provider.normalize();
@@ -106,17 +117,17 @@ export class LaneANormalizationService {
           confidenceScore: row.confidenceScore,
           qualityMetadataJson: row.qualityMetadataJson ?? {},
           provenanceJson: row.provenanceJson ?? {},
-          laneSource: CandidateSourceLane.A,
-          sourceRunId: sourceRun.id,
-          normalizationRunId: normalizationRun.id
-        })
+            laneSource: CandidateSourceLane.A,
+            sourceRunId,
+            normalizationRunId
+          })
       );
 
       if (providerResult.outputs.length > 0) {
         await this.prisma.client.rawCandidateInput.createMany({
           data: providerResult.outputs.map((row) => ({
             campaignId,
-            candidateSourceRunId: sourceRun.id,
+            candidateSourceRunId: sourceRunId,
             sourceLane: CandidateSourceLane.A,
             sourceRef: row.workEmail ?? row.organizationDomain ?? row.organizationWebsite ?? null,
             payloadJson: this.toJson({ ...row, model: this.modelSnapshot, evidence: row.rawEvidence ?? row.provenanceJson ?? null })
@@ -130,7 +141,7 @@ export class LaneANormalizationService {
       const finalStatus = rejectedCount > 0 && normalizedCount > 0 ? SourceRunStatus.PARTIAL : SourceRunStatus.SUCCEEDED;
 
       await this.prisma.client.candidateNormalizationRun.update({
-        where: { id: normalizationRun.id },
+        where: { id: normalizationRunId },
         data: {
           status: finalStatus,
           totalInputs: providerResult.outputs.length,
@@ -141,7 +152,7 @@ export class LaneANormalizationService {
       });
 
       await this.prisma.client.candidateSourceRun.update({
-        where: { id: sourceRun.id },
+        where: { id: sourceRunId },
         data: {
           status: finalStatus,
           completedAt: new Date(),
@@ -150,15 +161,15 @@ export class LaneANormalizationService {
         }
       });
 
-      return { sourceRunId: sourceRun.id, normalizationRunId: normalizationRun.id, candidates: normalizedDtos, decisions };
+      return { sourceRunId, normalizationRunId, candidates: normalizedDtos, decisions };
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : "lane_a_provider_failed";
       await this.prisma.client.candidateNormalizationRun.update({
-        where: { id: normalizationRun.id },
+        where: { id: normalizationRunId },
         data: { status: SourceRunStatus.FAILED, completedAt: new Date(), diagnosticsJson: { error: errorMessage } }
       });
       await this.prisma.client.candidateSourceRun.update({
-        where: { id: sourceRun.id },
+        where: { id: sourceRunId },
         data: { status: SourceRunStatus.FAILED, completedAt: new Date(), errorSummary: errorMessage }
       });
       throw error;

@@ -24,6 +24,10 @@ import { UpsertSequencePresetDto } from "../dto/sequence.dto";
 export class CampaignSubstrateCatalogService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private asString(value: unknown): string | undefined {
+    return typeof value === "string" ? value : undefined;
+  }
+
   listPlaybooks() {
     return this.prisma.client.industryPlaybook.findMany({ orderBy: { createdAt: "desc" } });
   }
@@ -75,8 +79,8 @@ export class CampaignSubstrateCatalogService {
     if (!playbook || !client) throw new NotFoundException("Missing required Playbook/Client seed data");
     return this.prisma.client.offerProfile.create({
       data: {
-        clientId: client.id,
-        playbookId: playbook.id,
+        clientId: this.asString(client.id) ?? "",
+        playbookId: this.asString(playbook.id) ?? "",
         offerName: dto.name,
         status: dto.isActive === false ? OfferStatus.ARCHIVED : OfferStatus.APPROVED,
         offerType: "OUTCOME_BASED",
@@ -116,7 +120,7 @@ export class CampaignSubstrateCatalogService {
     if (!playbook) throw new NotFoundException("Missing required Playbook seed data");
     return this.prisma.client.sequencePreset.create({
       data: {
-        playbookId: playbook.id,
+        playbookId: this.asString(playbook.id) ?? "",
         name: dto.name,
         status: dto.isActive === false ? SequencePresetStatus.ARCHIVED : SequencePresetStatus.APPROVED,
         stepCount: dto.steps.length,
@@ -207,7 +211,7 @@ export class CampaignSubstrateCatalogService {
     if (!playbook) throw new NotFoundException("Missing required Playbook seed data");
     return this.prisma.client.template.create({
       data: {
-        playbookId: playbook.id,
+        playbookId: this.asString(playbook.id) ?? "",
         templateName: dto.name,
         templateType: TemplateType.FIRST_TOUCH,
         status: dto.isActive === false ? TemplateStatus.ARCHIVED : TemplateStatus.APPROVED,
@@ -306,15 +310,16 @@ export class CampaignSubstrateCatalogService {
   async createSendingIdentity(dto: UpsertSendingIdentityDto) {
     const client = await this.prisma.client.client.findFirst({ orderBy: { createdAt: "asc" } });
     if (!client) throw new NotFoundException("Missing required Client seed data");
+    const clientId = this.asString(client.id) ?? "";
     if (dto.isDefault) {
       await this.prisma.client.sendingIdentity.updateMany({
-        where: { clientId: client.id, complaintThreshold: 1 },
+        where: { clientId, complaintThreshold: 1 },
         data: { complaintThreshold: 0 }
       });
     }
     return this.prisma.client.sendingIdentity.create({
       data: {
-        clientId: client.id,
+        clientId,
         domainType: SendingIdentityDomainType.SENDING_SUBDOMAIN,
         domainName: dto.fromEmail.split("@")[1] ?? "example.com",
         fromName: dto.fromName,
@@ -330,9 +335,10 @@ export class CampaignSubstrateCatalogService {
 
   async updateSendingIdentity(id: string, dto: UpsertSendingIdentityDto) {
     const current = await this.getSendingIdentity(id);
+    const currentClientId = this.asString(current.clientId) ?? "";
     if (dto.isDefault) {
       await this.prisma.client.sendingIdentity.updateMany({
-        where: { clientId: current.clientId, complaintThreshold: 1, id: { not: id } },
+        where: { clientId: currentClientId, complaintThreshold: 1, id: { not: id } },
         data: { complaintThreshold: 0 }
       });
     }

@@ -2,9 +2,7 @@ import { Injectable } from "@nestjs/common";
 import {
   CandidatePoolStatus,
   ReplenishmentEligibilityStatus,
-  ReplenishmentSkipReason,
-  type Campaign,
-  type CampaignReplenishmentProfile
+  ReplenishmentSkipReason
 } from "@repo/db";
 import { PrismaService } from "../../../infrastructure/prisma/prisma.service";
 import {
@@ -19,6 +17,10 @@ export function shouldCreateWeeklyEvaluation(existingEvaluationCount: number): b
 
 @Injectable()
 export class WeeklyReplenishmentEvaluationService {
+  private asNumber(value: unknown): number | undefined {
+    return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  }
+
   constructor(private readonly prisma: PrismaService) {}
 
   async createOrGetWeeklyEvaluation(input: {
@@ -54,8 +56,23 @@ export class WeeklyReplenishmentEvaluationService {
       throw new Error("campaign_or_profile_not_found");
     }
 
-    const eligibility = this.evaluateEligibilityForCampaign({ campaign, profile });
-    const deficitCount = computeDeficit(profile.targetPoolSize, readyCandidateCount);
+    const weeklyRequiredCandidates = this.asNumber(profile.weeklyRequiredCandidates);
+    const targetPoolSize = this.asNumber(profile.targetPoolSize);
+    if (weeklyRequiredCandidates === undefined || targetPoolSize === undefined) {
+      throw new Error("campaign_replenishment_profile_numeric_fields_invalid");
+    }
+
+    const eligibility = this.evaluateEligibilityForCampaign({
+      campaign: {
+        status: campaign["status"],
+        laneMode: campaign["laneMode"],
+        pausedAt: campaign["pausedAt"]
+      },
+      profile: {
+        isEnabled: profile["isEnabled"]
+      }
+    });
+    const deficitCount = computeDeficit(targetPoolSize, readyCandidateCount);
 
     const evaluation = await this.prisma.client.weeklyReplenishmentEvaluation.create({
       data: {
@@ -67,24 +84,24 @@ export class WeeklyReplenishmentEvaluationService {
         eligibilityStatus: eligibility.status,
         skipReason: eligibility.skipReason,
         readyCandidateCountSnapshot: readyCandidateCount,
-        weeklyRequiredCandidatesSnapshot: profile.weeklyRequiredCandidates,
-        targetPoolSizeSnapshot: profile.targetPoolSize,
+        weeklyRequiredCandidatesSnapshot: weeklyRequiredCandidates,
+        targetPoolSizeSnapshot: targetPoolSize,
         deficitCount
       }
     });
 
     const sufficiencyStatus = computePoolSufficiencyStatus(
       readyCandidateCount,
-      profile.weeklyRequiredCandidates,
-      profile.targetPoolSize
+      weeklyRequiredCandidates,
+      targetPoolSize
     );
 
     await this.prisma.client.campaignPoolSufficiencySnapshot.create({
       data: {
         campaignId: input.campaignId,
         readyCandidateCount,
-        weeklyRequiredCandidates: profile.weeklyRequiredCandidates,
-        targetPoolSize: profile.targetPoolSize,
+        weeklyRequiredCandidates,
+        targetPoolSize,
         deficitCount,
         sufficiencyStatus,
         computedAt: input.evaluationAt ?? new Date()
@@ -94,12 +111,15 @@ export class WeeklyReplenishmentEvaluationService {
     return evaluation;
   }
 
-  private evaluateEligibilityForCampaign(input: { campaign: Campaign; profile: CampaignReplenishmentProfile }) {
+  private evaluateEligibilityForCampaign(input: {
+    campaign: { status: unknown; laneMode: unknown; pausedAt: unknown };
+    profile: { isEnabled: unknown };
+  }) {
     const eligibility = evaluateReplenishmentEligibility({
       campaignStatus: String(input.campaign.status),
       laneMode: (input.campaign.laneMode as "A" | "B" | "DUAL" | null) ?? null,
       isPaused: Boolean(input.campaign.pausedAt) || String(input.campaign.status) === "PAUSED",
-      replenishmentProfileEnabled: input.profile.isEnabled,
+      replenishmentProfileEnabled: Boolean(input.profile.isEnabled),
       discoveryConfigPresent: true,
       openAiConfigured: true,
       openAiWebSearchEnabled: true,

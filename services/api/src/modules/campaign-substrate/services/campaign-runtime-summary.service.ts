@@ -6,6 +6,14 @@ import { PrismaService } from "../../../infrastructure/prisma/prisma.service";
 export class CampaignRuntimeSummaryService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private asString(value: unknown): string | null {
+    return typeof value === "string" ? value : null;
+  }
+
+  private asDate(value: unknown): Date | null {
+    return value instanceof Date ? value : null;
+  }
+
   async refresh(campaignId: string) {
     const campaign = await this.prisma.client.campaign.findUnique({
       where: { id: campaignId },
@@ -47,14 +55,19 @@ export class CampaignRuntimeSummaryService {
     const latestLaunchRecordId = campaign.launchRecords[0]?.id ?? null;
     const latestActivationRecord = campaign.activationRecords[0] ?? null;
     const latestPlanningRunId = campaign.dispatchPlanningRuns[0]?.id ?? null;
+    const launchRecordId = this.asString(latestLaunchRecordId);
+    const activationRecordId = this.asString(latestActivationRecord?.id ?? null);
+    const planningRunId = this.asString(latestPlanningRunId);
+    const lastPlannedAt = this.asDate(campaign.dispatchPlanningRuns[0]?.createdAt ?? null);
+    const campaignStatus = this.asString(campaign.status) ?? "UNKNOWN";
 
     return this.prisma.client.campaignRuntimeSummary.upsert({
       where: { campaignId },
       create: {
         campaignId,
-        launchRecordId: latestLaunchRecordId,
-        latestActivationRecordId: latestActivationRecord?.id ?? null,
-        latestPlanningRunId,
+        launchRecordId,
+        latestActivationRecordId: activationRecordId,
+        latestPlanningRunId: planningRunId,
         activationStatus: latestActivationRecord ? this.toActivationStatus(String(latestActivationRecord.status)) : null,
         readyCandidateCount,
         activeEnrollmentCount,
@@ -64,18 +77,18 @@ export class CampaignRuntimeSummaryService {
         sentDispatchJobs,
         failedDispatchJobs,
         repliedCount,
-        lastPlannedAt: campaign.dispatchPlanningRuns[0]?.createdAt ?? null,
+        lastPlannedAt,
         lastSentAt: null,
         lastEventAt: new Date(),
         summaryJson: {
           source: "campaign-runtime-summary-service.step08",
-          campaignStatus: campaign.status
+          campaignStatus
         } as Prisma.InputJsonValue
       },
       update: {
-        launchRecordId: latestLaunchRecordId,
-        latestActivationRecordId: latestActivationRecord?.id ?? null,
-        latestPlanningRunId,
+        launchRecordId,
+        latestActivationRecordId: activationRecordId,
+        latestPlanningRunId: planningRunId,
         activationStatus: latestActivationRecord ? this.toActivationStatus(String(latestActivationRecord.status)) : null,
         readyCandidateCount,
         activeEnrollmentCount,
@@ -85,11 +98,11 @@ export class CampaignRuntimeSummaryService {
         sentDispatchJobs,
         failedDispatchJobs,
         repliedCount,
-        lastPlannedAt: campaign.dispatchPlanningRuns[0]?.createdAt ?? null,
+        lastPlannedAt,
         lastEventAt: new Date(),
         summaryJson: {
           source: "campaign-runtime-summary-service.step08",
-          campaignStatus: campaign.status
+          campaignStatus
         } as Prisma.InputJsonValue
       }
     });

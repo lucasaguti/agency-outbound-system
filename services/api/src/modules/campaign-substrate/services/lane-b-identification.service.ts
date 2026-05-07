@@ -53,6 +53,10 @@ class SeamOnlyLaneBWebIdentificationProvider implements LaneBWebIdentificationPr
 export class LaneBIdentificationService {
   private readonly modelSnapshot = "gpt-5.4";
 
+  private asString(value: unknown): string | undefined {
+    return typeof value === "string" && value.trim().length > 0 ? value : undefined;
+  }
+
   private toJson(value: unknown): Prisma.InputJsonValue {
     return JSON.parse(JSON.stringify(value ?? {})) as Prisma.InputJsonValue;
   }
@@ -99,7 +103,7 @@ export class LaneBIdentificationService {
     ]);
 
     const readiness = validateLaneSourceReadiness({
-      campaignStatus: campaign.status,
+      campaignStatus: this.asString(campaign.status) ?? null,
       laneMode,
       discoveryConfigPresent: Boolean(discoveryConfig),
       openAiConfigured: Boolean(providerCapability?.isConfigured && providerCapability?.isEnabled),
@@ -129,10 +133,15 @@ export class LaneBIdentificationService {
       }
     });
 
+    const sourceRunId = this.asString(sourceRun.id);
+    if (!sourceRunId) {
+      throw new BadRequestException("lane_b_source_run_id_unavailable");
+    }
+
     const normalizationRun = await this.prisma.client.candidateNormalizationRun.create({
-        data: {
-          campaignId: input.campaignId,
-          candidateSourceRunId: sourceRun.id,
+      data: {
+        campaignId: input.campaignId,
+        candidateSourceRunId: sourceRunId,
         status: SourceRunStatus.RUNNING,
         diagnosticsJson: {
           laneSource: "B",
@@ -141,10 +150,20 @@ export class LaneBIdentificationService {
       }
     });
 
+    const normalizationRunId = this.asString(normalizationRun.id);
+    if (!normalizationRunId) {
+      throw new BadRequestException("lane_b_normalization_run_id_unavailable");
+    }
+
+    const discoveryConfigId = this.asString(discoveryConfig.id);
+    if (!discoveryConfigId) {
+      throw new BadRequestException("lane_b_discovery_config_id_missing");
+    }
+
     try {
       const providerResult = await this.provider.identify({
         campaignId: input.campaignId,
-        discoveryConfigId: discoveryConfig.id,
+        discoveryConfigId,
         laneMode,
         model: this.modelSnapshot
       });
@@ -163,8 +182,8 @@ export class LaneBIdentificationService {
           qualityMetadataJson: row.qualityMetadataJson ?? {},
           provenanceJson: row.provenanceJson ?? {},
           laneSource: CandidateSourceLane.B,
-          sourceRunId: sourceRun.id,
-          normalizationRunId: normalizationRun.id
+          sourceRunId,
+          normalizationRunId
         })
       );
 
@@ -172,7 +191,7 @@ export class LaneBIdentificationService {
         await this.prisma.client.rawCandidateInput.createMany({
           data: providerResult.outputs.map((row) => ({
             campaignId: input.campaignId,
-            candidateSourceRunId: sourceRun.id,
+            candidateSourceRunId: sourceRunId,
             sourceLane: CandidateSourceLane.B,
             sourceRef: row.organizationWebsite ?? row.linkedInUrl ?? row.workEmail ?? null,
             payloadJson: this.toJson({
@@ -190,7 +209,7 @@ export class LaneBIdentificationService {
       const finalStatus = rejectedCount > 0 && normalizedCount > 0 ? SourceRunStatus.PARTIAL : SourceRunStatus.SUCCEEDED;
 
       await this.prisma.client.candidateNormalizationRun.update({
-        where: { id: normalizationRun.id },
+        where: { id: normalizationRunId },
         data: {
           status: finalStatus,
           totalInputs: providerResult.outputs.length,
@@ -210,7 +229,7 @@ export class LaneBIdentificationService {
       });
 
       await this.prisma.client.candidateSourceRun.update({
-        where: { id: sourceRun.id },
+        where: { id: sourceRunId },
         data: {
           status: finalStatus,
           completedAt: new Date(),
@@ -219,7 +238,7 @@ export class LaneBIdentificationService {
           diagnosticsJson: {
             llmModelUsed: this.modelSnapshot,
             webSearchEnabledSnapshot: true,
-            normalizationRunId: normalizationRun.id,
+            normalizationRunId,
             decisionSummary: {
               accepted: normalizedCount,
               rejected: rejectedCount
@@ -229,15 +248,15 @@ export class LaneBIdentificationService {
       });
 
       return {
-        sourceRunId: sourceRun.id,
-        normalizationRunId: normalizationRun.id,
+        sourceRunId,
+        normalizationRunId,
         candidates: normalizedDtos,
         decisions
       };
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : "lane_b_provider_failed";
       await this.prisma.client.candidateNormalizationRun.update({
-        where: { id: normalizationRun.id },
+        where: { id: normalizationRunId },
         data: {
           status: SourceRunStatus.FAILED,
           completedAt: new Date(),
@@ -249,7 +268,7 @@ export class LaneBIdentificationService {
         }
       });
       await this.prisma.client.candidateSourceRun.update({
-        where: { id: sourceRun.id },
+        where: { id: sourceRunId },
         data: {
           status: SourceRunStatus.FAILED,
           completedAt: new Date(),

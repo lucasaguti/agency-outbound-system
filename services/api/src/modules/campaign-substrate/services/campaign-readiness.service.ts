@@ -16,6 +16,22 @@ import { LaunchReadinessGroupKeys, LaunchReadinessStatuses, type ReadinessCheckR
 export class CampaignReadinessService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private asString(value: unknown): string | null {
+    return typeof value === "string" ? value : null;
+  }
+
+  private asNumber(value: unknown): number | null {
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  }
+
+  private asStringArray(value: unknown): string[] | null {
+    return Array.isArray(value) && value.every((v) => typeof v === "string") ? value : null;
+  }
+
+  private asLaneMode(value: unknown): "A" | "B" | "DUAL" | null {
+    return value === "A" || value === "B" || value === "DUAL" ? value : null;
+  }
+
   async computeReadiness(campaignId: string, context: RequestContext | undefined) {
     const campaign = await this.prisma.client.campaign.findUnique({
       where: { id: campaignId },
@@ -60,28 +76,28 @@ export class CampaignReadinessService {
 
     checks.push(
       ...validateCampaignBasics({
-        name: campaign.campaignName,
-        laneMode: (campaign.laneMode as "A" | "B" | "DUAL" | null) ?? null,
-        timezone: campaign.dispatchSchedule?.timezone,
-        dispatchDays: campaign.dispatchSchedule?.dispatchDaysJson,
-        dailyDispatchTarget: campaign.dispatchSchedule?.dailyDispatchTarget
+        name: this.asString(campaign.campaignName),
+        laneMode: this.asLaneMode(campaign.laneMode),
+        timezone: this.asString(campaign.dispatchSchedule?.timezone),
+        dispatchDays: this.asStringArray(campaign.dispatchSchedule?.dispatchDaysJson),
+        dailyDispatchTarget: this.asNumber(campaign.dispatchSchedule?.dailyDispatchTarget)
       }),
       ...validateComponents({
-        playbookId: campaign.playbookId,
-        offerId: campaign.offerProfileId,
-        sequencePresetId: campaign.sequencePresetId,
-        sequenceId: campaign.sequenceId,
+        playbookId: this.asString(campaign.playbookId),
+        offerId: this.asString(campaign.offerProfileId),
+        sequencePresetId: this.asString(campaign.sequencePresetId),
+        sequenceId: this.asString(campaign.sequenceId),
         templateAssignmentCount: campaign.templateAssignments.length,
-        geographicCoverageId: campaign.geographicCoverageId,
-        sendingIdentityId: campaign.sendingIdentityId
+        geographicCoverageId: this.asString(campaign.geographicCoverageId),
+        sendingIdentityId: this.asString(campaign.sendingIdentityId)
       }),
-      ...validateLaneInputs((campaign.laneMode as CampaignLaneMode | undefined) ?? undefined, {
+      ...validateLaneInputs((this.asLaneMode(campaign.laneMode) as CampaignLaneMode | null) ?? undefined, {
         csvUploadPresent: campaign.csvUploads.length > 0,
         discoveryConfigPresent: campaign.candidateDiscoveryConfigs.length > 0
       }),
       ...validateSendingIdentity({
         selected: Boolean(campaign.sendingIdentityId),
-        status: campaign.sendingIdentity?.status,
+        status: this.asString(campaign.sendingIdentity?.status),
         verified:
           Boolean(campaign.sendingIdentity?.spfStatus) &&
           Boolean(campaign.sendingIdentity?.dkimStatus) &&
@@ -89,14 +105,15 @@ export class CampaignReadinessService {
       })
     );
 
-    const laneNeedsOpenAi = campaign.laneMode === "B" || campaign.laneMode === "DUAL";
+    const laneMode = this.asLaneMode(campaign.laneMode);
+    const laneNeedsOpenAi = laneMode === "B" || laneMode === "DUAL";
     const openAiCapable =
       !laneNeedsOpenAi ||
       (providerCapability ? providerCapability.isConfigured && providerCapability.isEnabled && Boolean(providerCapability.webSearchEnabled) : false);
 
     checks.push(
       ...validateLaunch({
-        campaignStatus: campaign.status,
+        campaignStatus: this.asString(campaign.status),
         alreadyLaunched: campaign.launchRecords.length > 0 || Boolean(campaign.launchedAt),
         readinessGroupsPass: false,
         acceptedLaunchRecordExists: campaign.launchRecords.length > 0

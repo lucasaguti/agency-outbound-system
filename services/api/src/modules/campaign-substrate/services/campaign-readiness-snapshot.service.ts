@@ -6,6 +6,10 @@ import { CampaignReadinessService } from "./campaign-readiness.service";
 
 @Injectable()
 export class CampaignReadinessSnapshotService {
+  private asString(value: unknown): string | undefined {
+    return typeof value === "string" ? value : undefined;
+  }
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly readinessService: CampaignReadinessService
@@ -20,9 +24,10 @@ export class CampaignReadinessSnapshotService {
       orderBy: { computedAt: "desc" }
     });
     if (!snapshot) return null;
+    const snapshotId = this.asString(snapshot.id) ?? "";
 
     const checks = await this.prisma.client.campaignReadinessCheck.findMany({
-      where: { readinessSnapshotId: snapshot.id },
+      where: { readinessSnapshotId: snapshotId },
       orderBy: { orderIndex: "asc" }
     });
 
@@ -51,9 +56,10 @@ export class CampaignReadinessSnapshotService {
       });
 
       if (computed.checks.length > 0) {
+        const createdId = this.asString(created.id) ?? "";
         await tx.campaignReadinessCheck.createMany({
           data: computed.checks.map((check) => ({
-            readinessSnapshotId: created.id,
+            readinessSnapshotId: createdId,
             groupKey: check.groupKey,
             checkKey: check.checkKey,
             status: this.readinessService.toDbStatus(check.status),
@@ -74,7 +80,7 @@ export class CampaignReadinessSnapshotService {
       await tx.campaign.update({
         where: { id: campaignId },
         data: {
-          lastReadinessSnapshotId: created.id,
+          lastReadinessSnapshotId: this.asString(created.id) ?? null,
           status: statusNext
         }
       });
@@ -83,7 +89,7 @@ export class CampaignReadinessSnapshotService {
     });
 
     const checks = await this.prisma.client.campaignReadinessCheck.findMany({
-      where: { readinessSnapshotId: snapshot.id },
+      where: { readinessSnapshotId: this.asString(snapshot.id) ?? "" },
       orderBy: { orderIndex: "asc" }
     });
 

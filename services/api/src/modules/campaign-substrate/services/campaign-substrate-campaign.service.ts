@@ -7,6 +7,18 @@ import { CampaignReplenishmentProfileService } from "./campaign-replenishment-pr
 
 @Injectable()
 export class CampaignSubstrateCampaignService {
+  private asString(value: unknown): string | undefined {
+    return typeof value === "string" ? value : undefined;
+  }
+
+  private asNumber(value: unknown): number | undefined {
+    return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  }
+
+  private asBoolean(value: unknown): boolean | undefined {
+    return typeof value === "boolean" ? value : undefined;
+  }
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly replenishmentProfileService: CampaignReplenishmentProfileService
@@ -51,12 +63,12 @@ export class CampaignSubstrateCampaignService {
     ]);
 
     const launchedCampaigns = rows.filter((row) => String(row.status) === "LAUNCHED").length;
-    const campaignsWithPoolReady = rows.filter((row) => (row.candidatePoolSummary?.readyCount ?? 0) > 0).length;
+    const campaignsWithPoolReady = rows.filter((row) => (this.asNumber(row.candidatePoolSummary?.readyCount) ?? 0) > 0).length;
     const campaignsWithPartialOrFailedPopulation = rows.filter((row) => {
       const sourceStatuses = row.candidateSourceRuns.map((run) => String(run.status));
       return sourceStatuses.includes("FAILED") || sourceStatuses.includes("PARTIAL");
     }).length;
-    const totalReadyCandidates = rows.reduce((sum, row) => sum + (row.candidatePoolSummary?.readyCount ?? 0), 0);
+    const totalReadyCandidates = rows.reduce((sum, row) => sum + (this.asNumber(row.candidatePoolSummary?.readyCount) ?? 0), 0);
 
     return {
       totalCampaigns,
@@ -72,7 +84,7 @@ export class CampaignSubstrateCampaignService {
       totalFailedDispatchesToday,
       sendingIdentitySummary: sendingIdentities,
       rows: rows.map((row) => ({
-        id: row.id,
+        id: this.asString(row.id),
         campaignName: row.campaignName,
         status: row.status,
         laneMode: row.laneMode,
@@ -87,12 +99,12 @@ export class CampaignSubstrateCampaignService {
           if (statuses.includes("QUEUED")) return "QUEUED";
           return "NONE";
         })(),
-        candidatePoolReadyCount: row.candidatePoolSummary?.readyCount ?? 0,
-        activeEnrollmentCount: row.runtimeSummary?.activeEnrollmentCount ?? 0,
-        sentDispatchCount: row.runtimeSummary?.sentDispatchJobs ?? 0,
-        failedDispatchCount: row.runtimeSummary?.failedDispatchJobs ?? 0,
-        candidatePoolRejectedCount: row.candidatePoolSummary?.rejectedCount ?? 0,
-        candidatePoolSuppressedCount: row.candidatePoolSummary?.suppressedCount ?? 0,
+        candidatePoolReadyCount: this.asNumber(row.candidatePoolSummary?.readyCount) ?? 0,
+        activeEnrollmentCount: this.asNumber(row.runtimeSummary?.activeEnrollmentCount) ?? 0,
+        sentDispatchCount: this.asNumber(row.runtimeSummary?.sentDispatchJobs) ?? 0,
+        failedDispatchCount: this.asNumber(row.runtimeSummary?.failedDispatchJobs) ?? 0,
+        candidatePoolRejectedCount: this.asNumber(row.candidatePoolSummary?.rejectedCount) ?? 0,
+        candidatePoolSuppressedCount: this.asNumber(row.candidatePoolSummary?.suppressedCount) ?? 0,
         lastPopulationRunTime: row.candidatePoolPopulationRecords[0]?.createdAt ?? null,
         substrateCompleteness: row.substrateSnapshots[0]?.completenessStatus ?? SubstrateCompletenessStatus.INCOMPLETE,
         updatedAt: row.updatedAt
@@ -131,28 +143,29 @@ export class CampaignSubstrateCampaignService {
         campaignName: dto.name,
         laneMode: dto.laneMode,
         status: CampaignStatus.DRAFT,
-        clientId: base.clientId,
-        clientProfileId: base.clientProfileId,
-        playbookId: dto.playbookId ?? base.playbookId,
-        offerProfileId: dto.offerId ?? base.offerId,
-        sequencePresetId: dto.sequencePresetId ?? base.sequencePresetId,
+        clientId: this.asString(base.clientId) ?? null,
+        clientProfileId: this.asString(base.clientProfileId) ?? "",
+        playbookId: this.asString(dto.playbookId) ?? (this.asString(base.playbookId) ?? ""),
+        offerProfileId: this.asString(dto.offerId) ?? (this.asString(base.offerId) ?? ""),
+        sequencePresetId: this.asString(dto.sequencePresetId) ?? (this.asString(base.sequencePresetId) ?? ""),
         sendingIdentityId: dto.sendingIdentityId,
         geographicCoverageId: dto.geographicCoverageId,
         icpSummary: "Phase 2 draft",
         handoffType: "STANDARD"
       }
     });
+    const campaignIdResolved = this.asString(campaign.id) ?? "";
 
     if (dto.dispatchSchedule) {
-      await this.upsertDispatchSchedule(campaign.id, dto.dispatchSchedule, context);
+      await this.upsertDispatchSchedule(campaignIdResolved, dto.dispatchSchedule, context);
     }
     if (dto.templateAssignments?.length) {
-      await this.replaceTemplateAssignments(campaign.id, dto.templateAssignments, context);
+      await this.replaceTemplateAssignments(campaignIdResolved, dto.templateAssignments, context);
     }
 
-    await this.recomputeSubstrateSnapshot(campaign.id, context);
-    await this.replenishmentProfileService.ensureForCampaign(campaign.id);
-    return this.getCampaignDetail(campaign.id);
+    await this.recomputeSubstrateSnapshot(campaignIdResolved, context);
+    await this.replenishmentProfileService.ensureForCampaign(campaignIdResolved);
+    return this.getCampaignDetail(campaignIdResolved);
   }
 
   async getCampaignDetail(id: string) {
@@ -190,7 +203,7 @@ export class CampaignSubstrateCampaignService {
       }
     });
 
-    if (dto.sequencePresetId && dto.sequencePresetId !== existing.sequencePresetId) {
+    if (dto.sequencePresetId && dto.sequencePresetId !== this.asString(existing.sequencePresetId)) {
       await this.resolveSequence(id, dto.sequencePresetId, context);
     }
     if (dto.dispatchSchedule) {
@@ -225,7 +238,9 @@ export class CampaignSubstrateCampaignService {
       throw new BadRequestException("Sequence preset must be active");
     }
 
-    const activeSteps = preset.steps.filter((step) => step.isActive).sort((a, b) => a.stepNumber - b.stepNumber);
+    const activeSteps = preset.steps
+      .filter((step) => this.asBoolean(step.isActive) === true)
+      .sort((a, b) => (this.asNumber(a.stepNumber) ?? 0) - (this.asNumber(b.stepNumber) ?? 0));
     if (activeSteps.length === 0) {
       throw new BadRequestException("Sequence preset has no active steps");
     }
@@ -236,23 +251,23 @@ export class CampaignSubstrateCampaignService {
         data: {
           campaignId: id,
           sourceSequencePresetId: sequencePresetId,
-          name: preset.name,
+          name: this.asString(preset.name) ?? "Untitled Sequence",
           steps: {
             create: activeSteps.map((step) => ({
-              stepNumber: step.stepNumber,
-              name: step.name,
-              waitDaysAfterPrevious: step.waitDaysAfterPrevious,
-              isActive: step.isActive
+              stepNumber: this.asNumber(step.stepNumber) ?? 1,
+              name: this.asString(step.name) ?? "Step",
+              waitDaysAfterPrevious: this.asNumber(step.waitDaysAfterPrevious) ?? 0,
+              isActive: this.asBoolean(step.isActive) ?? true
             }))
           }
         },
         include: { steps: { orderBy: { stepNumber: "asc" } } }
       });
-      await tx.campaign.update({ where: { id }, data: { sequencePresetId, sequenceId: created.id } });
+      await tx.campaign.update({ where: { id }, data: { sequencePresetId, sequenceId: this.asString(created.id) ?? null } });
       return created;
     });
 
-    if (sequence.campaignId !== id || sequence.sourceSequencePresetId !== sequencePresetId) {
+    if (this.asString(sequence.campaignId) !== id || this.asString(sequence.sourceSequencePresetId) !== sequencePresetId) {
       throw new BadRequestException("Resolved sequence linkage is inconsistent");
     }
 
@@ -304,7 +319,7 @@ export class CampaignSubstrateCampaignService {
     this.assertAdminContext(context);
     const campaign = await this.getCampaignDetail(id);
     const details: string[] = [];
-    if (!campaign.campaignName?.trim()) details.push("campaignName");
+    if (!(this.asString(campaign.campaignName)?.trim())) details.push("campaignName");
     if (!campaign.laneMode) details.push("laneMode");
     if (!campaign.playbookId) details.push("playbook");
     if (!campaign.offerProfileId) details.push("offer");
@@ -315,8 +330,8 @@ export class CampaignSubstrateCampaignService {
 
     const hasActiveVerifiedIdentity =
       Boolean(campaign.sendingIdentityId) &&
-      campaign.sendingIdentity?.status === SendingIdentityStatus.ACTIVE &&
-      (campaign.sendingIdentity?.dailySafeSendCap ?? 0) > 0;
+      this.asString(campaign.sendingIdentity?.status) === SendingIdentityStatus.ACTIVE &&
+      (this.asNumber(campaign.sendingIdentity?.dailySafeSendCap) ?? 0) > 0;
     if (!hasActiveVerifiedIdentity) details.push("sendingIdentity");
 
     const activeTemplateAssignments = campaign.templateAssignments.filter((item) => Boolean(item.templateId));
@@ -404,11 +419,11 @@ export class CampaignSubstrateCampaignService {
       throw new NotFoundException("Missing baseline records to create campaign draft");
     }
     return {
-      clientId: client.id,
-      clientProfileId: profile.id,
-      playbookId: playbook.id,
-      offerId: offer.id,
-      sequencePresetId: sequencePreset.id
+      clientId: this.asString(client.id),
+      clientProfileId: this.asString(profile.id),
+      playbookId: this.asString(playbook.id),
+      offerId: this.asString(offer.id),
+      sequencePresetId: this.asString(sequencePreset.id)
     };
   }
 }

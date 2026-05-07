@@ -24,6 +24,24 @@ type DispatchResult = {
 export class SendGridDispatchService {
   private readonly env = loadAppEnv();
 
+  private asString(value: unknown): string | undefined {
+    return typeof value === "string" && value.trim().length > 0 ? value : undefined;
+  }
+
+  private asNullableString(value: unknown): string | null {
+    return typeof value === "string" && value.trim().length > 0 ? value : null;
+  }
+
+  private asDate(value: unknown): Date | undefined {
+    return value instanceof Date ? value : undefined;
+  }
+
+  private asEnrollmentStatus(value: unknown): EnrollmentStatus | undefined {
+    return Object.values(EnrollmentStatus).includes(value as EnrollmentStatus)
+      ? (value as EnrollmentStatus)
+      : undefined;
+  }
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly sendGridService: SendGridService,
@@ -41,14 +59,17 @@ export class SendGridDispatchService {
       where: { id: backgroundJobId },
       data: {
         status: BackgroundJobStatus.RUNNING,
-        startedAt: backgroundJob.startedAt ?? new Date(),
+        startedAt: this.asDate(backgroundJob.startedAt) ?? new Date(),
         attempts: { increment: 1 }
       }
     });
 
+    const backgroundCampaignId = this.asString(backgroundJob.campaignId);
+    if (!backgroundCampaignId) throw new BadRequestException("background_job_campaign_missing");
+
     const jobs = await this.prisma.client.dispatchJob.findMany({
       where: {
-        campaignId: backgroundJob.campaignId,
+        campaignId: backgroundCampaignId,
         backgroundJobId,
         status: DispatchJobStatus.READY_TO_SEND
       },
@@ -58,7 +79,9 @@ export class SendGridDispatchService {
 
     const outputs: DispatchResult[] = [];
     for (const job of jobs) {
-      outputs.push(await this.sendDispatchJob(job.id));
+      const jobId = this.asString(job.id);
+      if (!jobId) continue;
+      outputs.push(await this.sendDispatchJob(jobId));
     }
 
     await this.prisma.client.backgroundJob.update({
@@ -87,6 +110,11 @@ export class SendGridDispatchService {
       }
     });
     if (!dispatchJob) throw new NotFoundException("dispatch_job_not_found");
+    const resolvedDispatchJobId = this.asString(dispatchJob.id);
+    const resolvedCampaignId = this.asString(dispatchJob.campaignId);
+    if (!resolvedDispatchJobId || !resolvedCampaignId) {
+      throw new BadRequestException("dispatch_job_identity_invalid");
+    }
     if (dispatchJob.status !== DispatchJobStatus.READY_TO_SEND) {
       throw new BadRequestException("dispatch_job_not_ready_to_send");
     }
@@ -95,30 +123,37 @@ export class SendGridDispatchService {
     }
 
     const candidate = dispatchJob.enrollment?.outboundCandidate;
-    const toEmail = candidate?.email?.trim();
+    const toEmail = this.asString(candidate?.email);
     if (!toEmail) {
-      return this.failSend(dispatchJob.id, "candidate_email_missing");
+      return this.failSend(resolvedDispatchJobId, "candidate_email_missing");
     }
 
     const identity = dispatchJob.sendingIdentity;
     if (!identity || identity.status !== SendingIdentityStatus.ACTIVE) {
-      return this.failSend(dispatchJob.id, "sending_identity_not_active");
+      return this.failSend(resolvedDispatchJobId, "sending_identity_not_active");
     }
     if (!identity.spfStatus || !identity.dkimStatus) {
-      return this.failSend(dispatchJob.id, "sending_identity_not_verified");
+      return this.failSend(resolvedDispatchJobId, "sending_identity_not_verified");
     }
 
     const sendgridKey = this.env.SENDGRID_API_KEY?.trim();
     if (!sendgridKey || !sendgridKey.startsWith("SG.")) {
-      return this.failSend(dispatchJob.id, "sendgrid_not_configured_or_invalid");
+      return this.failSend(resolvedDispatchJobId, "sendgrid_not_configured_or_invalid");
     }
 
-    if (!dispatchJob.messageArtifact?.subject || !dispatchJob.messageArtifact?.bodyText) {
-      return this.failSend(dispatchJob.id, "message_artifact_incomplete");
+    const artifactSubject = this.asString(dispatchJob.messageArtifact?.subject);
+    const artifactBodyText = this.asString(dispatchJob.messageArtifact?.bodyText);
+    if (!artifactSubject || !artifactBodyText) {
+      return this.failSend(resolvedDispatchJobId, "message_artifact_incomplete");
+    }
+
+    const fromEmail = this.asString(identity.fromEmail);
+    if (!fromEmail) {
+      return this.failSend(resolvedDispatchJobId, "sending_identity_from_email_missing");
     }
 
     await this.prisma.client.dispatchJob.update({
-      where: { id: dispatchJob.id },
+      where: { id: resolvedDispatchJobId },
       data: {
         status: DispatchJobStatus.DISPATCHING
       }
@@ -126,46 +161,52 @@ export class SendGridDispatchService {
 
     const attempt = await this.prisma.client.sendGridDispatchAttempt.create({
       data: {
-        campaignId: dispatchJob.campaignId,
-        dispatchJobId: dispatchJob.id,
-        backgroundJobId: dispatchJob.backgroundJobId,
-        sendingIdentityId: dispatchJob.sendingIdentityId,
-        messageArtifactId: dispatchJob.messageArtifactId,
+        campaignId: resolvedCampaignId,
+        dispatchJobId: resolvedDispatchJobId,
+        backgroundJobId: this.asNullableString(dispatchJob.backgroundJobId),
+        sendingIdentityId: this.asNullableString(dispatchJob.sendingIdentityId),
+        messageArtifactId: this.asNullableString(dispatchJob.messageArtifactId),
         status: DispatchJobStatus.DISPATCHING,
         requestJson: {
           toDomain: toEmail.split("@")[1] ?? null,
-          fromDomain: identity.fromEmail.split("@")[1] ?? null,
-          subjectLength: dispatchJob.messageArtifact.subject.length
+          fromDomain: fromEmail.split("@")[1] ?? null,
+          subjectLength: artifactSubject.length
         } as Prisma.InputJsonValue
       }
     });
 
     const provider = await this.sendGridService.sendOutboundEmail({
-      fromEmail: identity.fromEmail,
-      fromName: identity.fromName,
+      fromEmail,
+      fromName: this.asString(identity.fromName),
       toEmail,
-      subject: dispatchJob.messageArtifact.subject,
-      textBody: dispatchJob.messageArtifact.bodyText,
+      subject: artifactSubject,
+      textBody: artifactBodyText,
       customArgs: {
-        dispatchJobId: dispatchJob.id,
-        campaignId: dispatchJob.campaignId,
-        enrollmentId: dispatchJob.enrollmentId
+        dispatchJobId: resolvedDispatchJobId,
+        campaignId: resolvedCampaignId,
+        enrollmentId: this.asString(dispatchJob.enrollmentId) ?? ""
       }
     });
 
     if (!provider.accepted) {
-      return this.failSend(dispatchJob.id, provider.reasonCode ?? "sendgrid_send_failed", attempt.id, {
+      return this.failSend(resolvedDispatchJobId, provider.reasonCode ?? "sendgrid_send_failed", this.asString(attempt.id), {
         statusCode: provider.statusCode,
         details: provider.details ?? null
       });
     }
 
     const now = new Date();
-    const statusNext = dispatchJob.enrollment.status === EnrollmentStatus.ENROLLED ? EnrollmentStatus.DISPATCHED : dispatchJob.enrollment.status;
+    const currentEnrollmentStatus = this.asEnrollmentStatus(dispatchJob.enrollment?.status);
+    const statusNext: EnrollmentStatus =
+      currentEnrollmentStatus === EnrollmentStatus.ENROLLED ? EnrollmentStatus.DISPATCHED : currentEnrollmentStatus ?? EnrollmentStatus.DISPATCHED;
+    const attemptId = this.asString(attempt.id);
+    if (!attemptId) {
+      throw new BadRequestException("sendgrid_attempt_id_missing");
+    }
 
     await this.prisma.client.$transaction(async (tx) => {
       await tx.sendGridDispatchAttempt.update({
-        where: { id: attempt.id },
+        where: { id: attemptId },
         data: {
           status: DispatchJobStatus.SENT,
           providerMessageId: provider.providerMessageId ?? null,
@@ -181,7 +222,7 @@ export class SendGridDispatchService {
       });
 
       await tx.dispatchJob.update({
-        where: { id: dispatchJob.id },
+        where: { id: resolvedDispatchJobId },
         data: {
           status: DispatchJobStatus.SENT,
           sentAt: now,
@@ -195,7 +236,7 @@ export class SendGridDispatchService {
       });
 
       await tx.campaignEnrollment.update({
-        where: { id: dispatchJob.enrollmentId },
+        where: { id: this.asString(dispatchJob.enrollmentId) ?? "" },
         data: {
           status: statusNext,
           lastDispatchedAt: now,
@@ -205,11 +246,11 @@ export class SendGridDispatchService {
 
       await tx.dispatchEvent.create({
         data: {
-          campaignId: dispatchJob.campaignId,
-          dispatchJobId: dispatchJob.id,
-          backgroundJobId: dispatchJob.backgroundJobId,
-          enrollmentId: dispatchJob.enrollmentId,
-          outboundCandidateId: dispatchJob.outboundCandidateId,
+          campaignId: resolvedCampaignId,
+          dispatchJobId: resolvedDispatchJobId,
+          backgroundJobId: this.asNullableString(dispatchJob.backgroundJobId),
+          enrollmentId: this.asNullableString(dispatchJob.enrollmentId),
+          outboundCandidateId: this.asNullableString(dispatchJob.outboundCandidateId),
           eventType: "SENT",
           detailsJson: {
             sendGridDispatchAttemptId: attempt.id,
@@ -220,9 +261,9 @@ export class SendGridDispatchService {
       });
 
       await tx.campaignRuntimeSummary.upsert({
-        where: { campaignId: dispatchJob.campaignId },
+        where: { campaignId: resolvedCampaignId },
         create: {
-          campaignId: dispatchJob.campaignId,
+          campaignId: resolvedCampaignId,
           sentDispatchJobs: 1,
           queuedDispatchJobs: 0,
           failedDispatchJobs: 0,
@@ -237,11 +278,11 @@ export class SendGridDispatchService {
       });
     });
 
-    await this.runtimeSummaryService.refresh(dispatchJob.campaignId);
+    await this.runtimeSummaryService.refresh(resolvedCampaignId);
 
     return {
-      dispatchJobId: dispatchJob.id,
-      attemptId: attempt.id,
+      dispatchJobId: resolvedDispatchJobId,
+      attemptId,
       providerMessageId: provider.providerMessageId,
       status: "SENT"
     };
@@ -254,6 +295,10 @@ export class SendGridDispatchService {
     providerResponse?: Record<string, unknown>
   ): Promise<never> {
     const dispatchJob = await this.prisma.client.dispatchJob.findUniqueOrThrow({ where: { id: dispatchJobId } });
+    const dispatchCampaignId = this.asString(dispatchJob.campaignId);
+    if (!dispatchCampaignId) {
+      throw new BadRequestException("dispatch_job_campaign_id_missing");
+    }
     const now = new Date();
 
     await this.prisma.client.$transaction(async (tx) => {
@@ -281,11 +326,11 @@ export class SendGridDispatchService {
 
       await tx.dispatchEvent.create({
         data: {
-          campaignId: dispatchJob.campaignId,
+          campaignId: dispatchCampaignId,
           dispatchJobId,
-          backgroundJobId: dispatchJob.backgroundJobId,
-          enrollmentId: dispatchJob.enrollmentId,
-          outboundCandidateId: dispatchJob.outboundCandidateId,
+          backgroundJobId: this.asNullableString(dispatchJob.backgroundJobId),
+          enrollmentId: this.asNullableString(dispatchJob.enrollmentId),
+          outboundCandidateId: this.asNullableString(dispatchJob.outboundCandidateId),
           eventType: "SEND_FAILED",
           detailsJson: {
             reason,
@@ -295,9 +340,9 @@ export class SendGridDispatchService {
       });
 
       await tx.campaignRuntimeSummary.upsert({
-        where: { campaignId: dispatchJob.campaignId },
+        where: { campaignId: dispatchCampaignId },
         create: {
-          campaignId: dispatchJob.campaignId,
+          campaignId: dispatchCampaignId,
           sentDispatchJobs: 0,
           queuedDispatchJobs: 0,
           failedDispatchJobs: 1,
@@ -310,7 +355,7 @@ export class SendGridDispatchService {
       });
     });
 
-    await this.runtimeSummaryService.refresh(dispatchJob.campaignId);
+    await this.runtimeSummaryService.refresh(dispatchCampaignId);
 
     throw new BadRequestException(reason);
   }

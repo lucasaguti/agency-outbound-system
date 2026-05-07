@@ -33,6 +33,10 @@ function computeNextAnchor(input: { weeklyAnchorDay?: string | null; weeklyAncho
 
 @Injectable()
 export class ReplenishmentApiService {
+  private asString(value: unknown): string | undefined {
+    return typeof value === "string" && value.trim().length > 0 ? value : undefined;
+  }
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly pipelineService: WeeklyReplenishmentPipelineService
@@ -64,7 +68,10 @@ export class ReplenishmentApiService {
       latestRun,
       poolSufficiency: latestSufficiency,
       nextScheduledAt: profile
-        ? computeNextAnchor({ weeklyAnchorDay: profile.weeklyAnchorDay, weeklyAnchorTime: profile.weeklyAnchorTime }).toISOString()
+        ? computeNextAnchor({
+            weeklyAnchorDay: this.asString(profile.weeklyAnchorDay) ?? null,
+            weeklyAnchorTime: this.asString(profile.weeklyAnchorTime) ?? null
+          }).toISOString()
         : null
     };
   }
@@ -128,8 +135,10 @@ export class ReplenishmentApiService {
       orderBy: { createdAt: "desc" }
     });
     if (!run) throw new BadRequestException("latest_failed_run_required");
+    const runId = this.asString(run.id);
+    if (!runId) throw new BadRequestException("latest_failed_run_id_missing");
     await this.prisma.client.weeklyReplenishmentRun.update({
-      where: { id: run.id },
+      where: { id: runId },
       data: {
         status: WeeklyReplenishmentStatus.QUEUED,
         failureReason: null,
@@ -137,7 +146,7 @@ export class ReplenishmentApiService {
         startedAt: null
       }
     });
-    return this.pipelineService.executeRun(run.id, authContext);
+    return this.pipelineService.executeRun(runId, authContext);
   }
 }
 

@@ -38,6 +38,18 @@ export function resolveProfileEnablement(laneMode: "A" | "B" | "DUAL" | null | u
 export class CampaignReplenishmentProfileService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private asString(value: unknown): string | undefined {
+    return typeof value === "string" ? value : undefined;
+  }
+
+  private asNumber(value: unknown): number | undefined {
+    return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  }
+
+  private asLaneMode(value: unknown): "A" | "B" | "DUAL" | undefined {
+    return value === "A" || value === "B" || value === "DUAL" ? value : undefined;
+  }
+
   async ensureForCampaign(campaignId: string) {
     const campaign = await this.prisma.client.campaign.findUnique({
       where: { id: campaignId },
@@ -45,7 +57,12 @@ export class CampaignReplenishmentProfileService {
     });
     if (!campaign) return null;
 
-    const enablement = resolveProfileEnablement(campaign.laneMode ?? undefined);
+    const laneMode = this.asLaneMode(campaign.laneMode);
+    const enablement = resolveProfileEnablement(laneMode);
+    const timezone = this.asString(campaign.dispatchSchedule?.timezone) ?? "UTC";
+    const dailyDispatchTarget = this.asNumber(campaign.dispatchSchedule?.dailyDispatchTarget) ?? 0;
+    const activeDispatchDaysCount = this.asNumber(campaign.dispatchSchedule?.activeDispatchDaysCount) ?? 0;
+
     if (!enablement.isEnabled) {
       const anchor = getDefaultWeeklyAnchor();
       return this.prisma.client.campaignReplenishmentProfile.upsert({
@@ -54,11 +71,11 @@ export class CampaignReplenishmentProfileService {
           campaignId,
           isEnabled: false,
           applicableLaneSource: enablement.applicableLaneSource,
-          timezoneSnapshot: campaign.dispatchSchedule?.timezone ?? "UTC",
+          timezoneSnapshot: timezone,
           weeklyAnchorDay: anchor.weeklyAnchorDay,
           weeklyAnchorTime: anchor.weeklyAnchorTime,
-          dailyDispatchTargetSnapshot: campaign.dispatchSchedule?.dailyDispatchTarget ?? 0,
-          activeDispatchDaysCountSnapshot: campaign.dispatchSchedule?.activeDispatchDaysCount ?? 0,
+          dailyDispatchTargetSnapshot: dailyDispatchTarget,
+          activeDispatchDaysCountSnapshot: activeDispatchDaysCount,
           weeklyRequiredCandidates: 0,
           bufferPercent: 20,
           targetPoolSize: 0
@@ -67,8 +84,6 @@ export class CampaignReplenishmentProfileService {
       });
     }
 
-    const dailyDispatchTarget = campaign.dispatchSchedule?.dailyDispatchTarget ?? 0;
-    const activeDispatchDaysCount = campaign.dispatchSchedule?.activeDispatchDaysCount ?? 0;
     const snapshot = buildReplenishmentSnapshot({ dailyDispatchTarget, activeDispatchDaysCount, bufferPercent: 20 });
     const anchor = getDefaultWeeklyAnchor();
 
@@ -78,7 +93,7 @@ export class CampaignReplenishmentProfileService {
         campaignId,
         isEnabled: true,
         applicableLaneSource: enablement.applicableLaneSource,
-        timezoneSnapshot: campaign.dispatchSchedule?.timezone ?? "UTC",
+        timezoneSnapshot: timezone,
         weeklyAnchorDay: anchor.weeklyAnchorDay,
         weeklyAnchorTime: anchor.weeklyAnchorTime,
         dailyDispatchTargetSnapshot: dailyDispatchTarget,
@@ -90,7 +105,7 @@ export class CampaignReplenishmentProfileService {
       update: {
         isEnabled: true,
         applicableLaneSource: enablement.applicableLaneSource,
-        timezoneSnapshot: campaign.dispatchSchedule?.timezone ?? "UTC",
+        timezoneSnapshot: timezone,
         weeklyAnchorDay: anchor.weeklyAnchorDay,
         weeklyAnchorTime: anchor.weeklyAnchorTime,
         dailyDispatchTargetSnapshot: dailyDispatchTarget,

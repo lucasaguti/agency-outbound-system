@@ -7,6 +7,10 @@ import { CandidatePoolPopulationService } from "./candidate-pool-population.serv
 
 @Injectable()
 export class LaunchPopulationOrchestrationService {
+  private asString(value: unknown): string | undefined {
+    return typeof value === "string" && value.trim().length > 0 ? value : undefined;
+  }
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly laneAService: LaneANormalizationService,
@@ -34,11 +38,13 @@ export class LaunchPopulationOrchestrationService {
 
     const latestAcceptedLaunchRecord = campaign.launchRecords[0];
     if (!latestAcceptedLaunchRecord) throw new BadRequestException("accepted_launch_record_required");
+    const launchRecordId = this.asString(latestAcceptedLaunchRecord.id);
+    if (!launchRecordId) throw new BadRequestException("accepted_launch_record_id_missing");
 
     const existingPopulation = await this.prisma.client.candidatePoolPopulationRecord.findFirst({
       where: {
         campaignId,
-        campaignLaunchRecordId: latestAcceptedLaunchRecord.id
+        campaignLaunchRecordId: launchRecordId
       },
       orderBy: { createdAt: "desc" }
     });
@@ -46,7 +52,7 @@ export class LaunchPopulationOrchestrationService {
       return {
         idempotent: true,
         campaignId,
-        campaignLaunchRecordId: latestAcceptedLaunchRecord.id,
+        campaignLaunchRecordId: launchRecordId,
         populationRecordId: existingPopulation.id,
         insertedCount: existingPopulation.insertedCount,
         rejectedCount: existingPopulation.rejectedCount,
@@ -105,7 +111,7 @@ export class LaunchPopulationOrchestrationService {
 
     const population = await this.poolPopulationService.populateForLaunch({
       campaignId,
-      campaignLaunchRecordId: latestAcceptedLaunchRecord.id,
+      campaignLaunchRecordId: launchRecordId,
       sourceRunId: canonicalSourceRunId,
       laneModeSnapshot: laneMode,
       candidates: mergedCandidates,
@@ -115,7 +121,7 @@ export class LaunchPopulationOrchestrationService {
     return {
       idempotent: false,
       campaignId,
-      campaignLaunchRecordId: latestAcceptedLaunchRecord.id,
+      campaignLaunchRecordId: launchRecordId,
       laneMode,
       laneResults,
       partial: laneMode === "DUAL" && successful.length === 1,

@@ -24,6 +24,18 @@ type ComposeResult = {
 export class MessageCompositionService {
   private readonly llmModelUsed = "gpt-5.2";
 
+  private asString(value: unknown): string | undefined {
+    return typeof value === "string" && value.trim().length > 0 ? value : undefined;
+  }
+
+  private asNullableString(value: unknown): string | null {
+    return typeof value === "string" && value.trim().length > 0 ? value : null;
+  }
+
+  private asDate(value: unknown): Date | undefined {
+    return value instanceof Date ? value : undefined;
+  }
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly runtimeSummaryService: CampaignRuntimeSummaryService
@@ -40,14 +52,19 @@ export class MessageCompositionService {
       where: { id: backgroundJobId },
       data: {
         status: BackgroundJobStatus.RUNNING,
-        startedAt: backgroundJob.startedAt ?? new Date(),
+        startedAt: this.asDate(backgroundJob.startedAt) ?? new Date(),
         attempts: { increment: 1 }
       }
     });
 
+    const backgroundCampaignId = this.asString(backgroundJob.campaignId);
+    if (!backgroundCampaignId) {
+      throw new BadRequestException("background_job_campaign_missing");
+    }
+
     const jobs = await this.prisma.client.dispatchJob.findMany({
       where: {
-        campaignId: backgroundJob.campaignId,
+        campaignId: backgroundCampaignId,
         backgroundJobId,
         status: { in: [DispatchJobStatus.QUEUED, DispatchJobStatus.COMPOSING] }
       },
@@ -57,7 +74,9 @@ export class MessageCompositionService {
 
     const outputs: ComposeResult[] = [];
     for (const job of jobs) {
-      outputs.push(await this.composeForDispatchJob(job.id));
+      const jobId = this.asString(job.id);
+      if (!jobId) continue;
+      outputs.push(await this.composeForDispatchJob(jobId));
     }
 
     await this.prisma.client.backgroundJob.update({
@@ -94,6 +113,12 @@ export class MessageCompositionService {
     });
 
     if (!dispatchJob) throw new NotFoundException("dispatch_job_not_found");
+    const resolvedDispatchJobId = this.asString(dispatchJob.id);
+    const resolvedCampaignId = this.asString(dispatchJob.campaignId);
+    if (!resolvedDispatchJobId || !resolvedCampaignId) {
+      throw new BadRequestException("dispatch_job_identity_invalid");
+    }
+
     if (!["QUEUED", "COMPOSING"].includes(String(dispatchJob.status))) {
       throw new BadRequestException("dispatch_job_not_composable");
     }
@@ -102,42 +127,43 @@ export class MessageCompositionService {
     }
 
     const templateAssignment = dispatchJob.campaign.templateAssignments.find(
-      (entry) => !dispatchJob.sequenceStepId || entry.sequenceStepId === dispatchJob.sequenceStepId
+      (entry) => !this.asString(dispatchJob.sequenceStepId) || entry.sequenceStepId === this.asString(dispatchJob.sequenceStepId)
     );
     const fallbackAssignment = dispatchJob.campaign.templateAssignments[0];
     const chosenTemplate = (templateAssignment ?? fallbackAssignment)?.template;
 
     if (!chosenTemplate) {
-      return this.failComposition(dispatchJob.id, "template_assignment_missing");
+      return this.failComposition(resolvedDispatchJobId, "template_assignment_missing");
     }
     if (chosenTemplate.status !== TemplateStatus.APPROVED) {
-      return this.failComposition(dispatchJob.id, "template_not_approved");
+      return this.failComposition(resolvedDispatchJobId, "template_not_approved");
     }
 
     const candidate = dispatchJob.enrollment?.outboundCandidate;
     if (!candidate) {
-      return this.failComposition(dispatchJob.id, "outbound_candidate_missing");
+      return this.failComposition(resolvedDispatchJobId, "outbound_candidate_missing");
     }
 
-    const firstName = (candidate.firstName ?? "there").trim() || "there";
-    const accountName = (candidate.accountName ?? "your team").trim() || "your team";
-    const roleTitle = (candidate.title ?? "").trim();
-    const playbookName = dispatchJob.campaign.playbook?.name ?? "our playbook";
-    const offerHeadline = dispatchJob.campaign.offerProfile?.offerName ?? "a practical next step";
-    const stepNumber =
+    const firstName = (this.asString(candidate.firstName) ?? "there").trim() || "there";
+    const accountName = (this.asString(candidate.accountName) ?? "your team").trim() || "your team";
+    const roleTitle = (this.asString(candidate.title) ?? "").trim();
+    const playbookName = this.asString(dispatchJob.campaign.playbook?.name) ?? "our playbook";
+    const offerHeadline = this.asString(dispatchJob.campaign.offerProfile?.offerName) ?? "a practical next step";
+    const stepNumberRaw =
       dispatchJob.sequenceStep?.stepNumber ??
-      dispatchJob.campaign.sequence?.steps.find((step) => step.id === dispatchJob.sequenceStepId)?.stepNumber ??
+      dispatchJob.campaign.sequence?.steps.find((step) => step.id === this.asString(dispatchJob.sequenceStepId))?.stepNumber ??
       1;
+    const stepNumber = typeof stepNumberRaw === "number" && Number.isFinite(stepNumberRaw) ? stepNumberRaw : 1;
 
     await this.prisma.client.dispatchJob.update({
-      where: { id: dispatchJob.id },
+      where: { id: resolvedDispatchJobId },
       data: {
         status: DispatchJobStatus.COMPOSING,
         compositionStatus: CompositionStatus.COMPOSING
       }
     });
 
-    const subject = this.renderTemplate(chosenTemplate.subjectFramework ?? "Quick idea for {{accountName}}", {
+    const subject = this.renderTemplate(this.asString(chosenTemplate.subjectFramework) ?? "Quick idea for {{accountName}}", {
       firstName,
       accountName,
       roleTitle,
@@ -145,7 +171,7 @@ export class MessageCompositionService {
       offerHeadline,
       stepNumber
     });
-    const bodyText = this.renderTemplate(chosenTemplate.bodyFramework, {
+    const bodyText = this.renderTemplate(this.asString(chosenTemplate.bodyFramework) ?? "", {
       firstName,
       accountName,
       roleTitle,
@@ -156,10 +182,10 @@ export class MessageCompositionService {
     const bodyHtml = `<p>${bodyText.replace(/\n/g, "</p><p>")}</p>`;
 
     const artifact = await this.prisma.client.messageArtifact.upsert({
-      where: { dispatchJobId: dispatchJob.id },
+      where: { dispatchJobId: resolvedDispatchJobId },
       create: {
-        campaignId: dispatchJob.campaignId,
-        dispatchJobId: dispatchJob.id,
+        campaignId: resolvedCampaignId,
+        dispatchJobId: resolvedDispatchJobId,
         status: CompositionStatus.READY,
         providerModel: this.llmModelUsed,
         subject,
@@ -169,7 +195,7 @@ export class MessageCompositionService {
         promptJson: {
           mode: "template_first_deterministic",
           templateId: chosenTemplate.id,
-          sequenceStepId: dispatchJob.sequenceStepId,
+          sequenceStepId: this.asNullableString(dispatchJob.sequenceStepId),
           llmModelUsed: this.llmModelUsed
         } as Prisma.InputJsonValue,
         outputJson: {
@@ -191,7 +217,7 @@ export class MessageCompositionService {
         promptJson: {
           mode: "template_first_deterministic",
           templateId: chosenTemplate.id,
-          sequenceStepId: dispatchJob.sequenceStepId,
+          sequenceStepId: this.asNullableString(dispatchJob.sequenceStepId),
           llmModelUsed: this.llmModelUsed
         } as Prisma.InputJsonValue,
         outputJson: {
@@ -204,11 +230,11 @@ export class MessageCompositionService {
     });
 
     await this.prisma.client.dispatchJob.update({
-      where: { id: dispatchJob.id },
+      where: { id: resolvedDispatchJobId },
       data: {
         status: DispatchJobStatus.READY_TO_SEND,
         compositionStatus: CompositionStatus.READY,
-        messageArtifactId: artifact.id,
+        messageArtifactId: this.asNullableString(artifact.id),
         metadataJson: {
           llmModelUsed: this.llmModelUsed,
           providerMode: "deterministic_template_fallback"
@@ -218,10 +244,10 @@ export class MessageCompositionService {
 
     await this.prisma.client.dispatchEvent.create({
       data: {
-        campaignId: dispatchJob.campaignId,
-        dispatchJobId: dispatchJob.id,
-        enrollmentId: dispatchJob.enrollmentId,
-        outboundCandidateId: dispatchJob.outboundCandidateId,
+        campaignId: resolvedCampaignId,
+        dispatchJobId: resolvedDispatchJobId,
+        enrollmentId: this.asNullableString(dispatchJob.enrollmentId),
+        outboundCandidateId: this.asNullableString(dispatchJob.outboundCandidateId),
         eventType: "MESSAGE_COMPOSED",
         detailsJson: {
           messageArtifactId: artifact.id,
@@ -231,11 +257,16 @@ export class MessageCompositionService {
       }
     });
 
-    await this.runtimeSummaryService.refresh(dispatchJob.campaignId);
+    await this.runtimeSummaryService.refresh(resolvedCampaignId);
+
+    const resolvedArtifactId = this.asString(artifact.id);
+    if (!resolvedArtifactId) {
+      throw new BadRequestException("message_artifact_id_missing");
+    }
 
     return {
-      dispatchJobId: dispatchJob.id,
-      messageArtifactId: artifact.id,
+      dispatchJobId: resolvedDispatchJobId,
+      messageArtifactId: resolvedArtifactId,
       subject,
       bodyText,
       bodyHtml,
@@ -244,10 +275,16 @@ export class MessageCompositionService {
   }
 
   private async failComposition(dispatchJobId: string, reason: string): Promise<never> {
+    const dispatchJob = await this.prisma.client.dispatchJob.findUniqueOrThrow({ where: { id: dispatchJobId } });
+    const resolvedCampaignId = this.asString(dispatchJob.campaignId);
+    if (!resolvedCampaignId) {
+      throw new BadRequestException("dispatch_job_campaign_id_missing");
+    }
+
     const artifact = await this.prisma.client.messageArtifact.upsert({
       where: { dispatchJobId },
       create: {
-        campaignId: (await this.prisma.client.dispatchJob.findUniqueOrThrow({ where: { id: dispatchJobId } })).campaignId,
+        campaignId: resolvedCampaignId,
         dispatchJobId,
         status: CompositionStatus.FAILED,
         providerModel: this.llmModelUsed,
@@ -266,7 +303,7 @@ export class MessageCompositionService {
       data: {
         status: DispatchJobStatus.FAILED,
         compositionStatus: CompositionStatus.FAILED,
-        messageArtifactId: artifact.id,
+        messageArtifactId: this.asNullableString(artifact.id),
         failedAt: new Date(),
         failureReason: reason
       }
@@ -274,16 +311,16 @@ export class MessageCompositionService {
 
     await this.prisma.client.dispatchEvent.create({
       data: {
-        campaignId: job.campaignId,
+        campaignId: resolvedCampaignId,
         dispatchJobId,
-        enrollmentId: job.enrollmentId,
-        outboundCandidateId: job.outboundCandidateId,
+        enrollmentId: this.asNullableString(job.enrollmentId),
+        outboundCandidateId: this.asNullableString(job.outboundCandidateId),
         eventType: "MESSAGE_COMPOSITION_FAILED",
         detailsJson: { reason } as Prisma.InputJsonValue
       }
     });
 
-    await this.runtimeSummaryService.refresh(job.campaignId);
+    await this.runtimeSummaryService.refresh(resolvedCampaignId);
 
     throw new BadRequestException(reason);
   }

@@ -12,6 +12,18 @@ export function shouldExecuteLaneBForWeeklyReplenishment(laneMode: "A" | "B" | "
 
 @Injectable()
 export class WeeklyReplenishmentPipelineService {
+  private asString(value: unknown): string | undefined {
+    return typeof value === "string" ? value : undefined;
+  }
+
+  private asNumber(value: unknown): number | undefined {
+    return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  }
+
+  private asLaneMode(value: unknown): "A" | "B" | "DUAL" | null {
+    return value === "A" || value === "B" || value === "DUAL" ? value : null;
+  }
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly runService: WeeklyReplenishmentRunService,
@@ -29,12 +41,16 @@ export class WeeklyReplenishmentPipelineService {
       }
     });
     if (!run) throw new BadRequestException("weekly_replenishment_run_not_found");
+    const resolvedRunId = this.asString(run.id) ?? "";
+    const resolvedCampaignId = this.asString(run.campaignId) ?? "";
+    const requestedCandidateCount = this.asNumber(run.requestedCandidateCount) ?? 0;
 
     if (String(run.status) === "SKIPPED" || String(run.status) === "SUCCEEDED") return run;
 
-    if (!shouldExecuteLaneBForWeeklyReplenishment((run.campaign.laneMode as "A" | "B" | "DUAL" | null) ?? null)) {
+    const laneMode = this.asLaneMode(run.campaign.laneMode);
+    if (!shouldExecuteLaneBForWeeklyReplenishment(laneMode)) {
       return this.prisma.client.weeklyReplenishmentRun.update({
-        where: { id: run.id },
+        where: { id: resolvedRunId },
         data: {
           status: WeeklyReplenishmentStatus.SKIPPED,
           skipReason: ReplenishmentSkipReason.NOT_APPLICABLE_LANE_A,
@@ -44,29 +60,32 @@ export class WeeklyReplenishmentPipelineService {
     }
 
     try {
-      await this.runService.markRunning(run.id);
+      await this.runService.markRunning(resolvedRunId);
 
       const laneB = await this.laneBIdentificationService.runWeeklyReplenishmentIdentification({
-        campaignId: run.campaignId,
-        requestedCandidateCount: run.requestedCandidateCount,
+        campaignId: resolvedCampaignId,
+        requestedCandidateCount,
         context
       });
+      const laneBSourceRunId = this.asString(laneB.sourceRunId) ?? "";
+      const laneBNormalizationRunId = this.asString(laneB.normalizationRunId) ?? null;
 
       const population = await this.populationService.populateForWeeklyReplenishment({
-        campaignId: run.campaignId,
-        sourceRunId: laneB.sourceRunId,
-        laneModeSnapshot: (run.campaign.laneMode as "B" | "DUAL") ?? "B",
+        campaignId: resolvedCampaignId,
+        sourceRunId: laneBSourceRunId,
+        laneModeSnapshot: laneMode === "DUAL" ? "DUAL" : "B",
         candidates: laneB.candidates,
         context
       });
+      const populationRecordId = this.asString(population.populationRecordId) ?? null;
 
       return this.prisma.client.weeklyReplenishmentRun.update({
-        where: { id: run.id },
+        where: { id: resolvedRunId },
         data: {
           status: WeeklyReplenishmentStatus.SUCCEEDED,
-          laneBSourceRunId: laneB.sourceRunId,
-          laneBNormalizationRunId: laneB.normalizationRunId,
-          populationRecordId: population.populationRecordId,
+          laneBSourceRunId,
+          laneBNormalizationRunId,
+          populationRecordId,
           insertedCount: population.insertedCount,
           rejectedCount: population.rejectedCount,
           suppressedCount: population.suppressedCount,
@@ -76,7 +95,7 @@ export class WeeklyReplenishmentPipelineService {
     } catch (error) {
       const reason = error instanceof Error ? error.message : "weekly_replenishment_pipeline_failed";
       return this.prisma.client.weeklyReplenishmentRun.update({
-        where: { id: run.id },
+        where: { id: resolvedRunId },
         data: {
           status: WeeklyReplenishmentStatus.FAILED,
           failureReason: reason,

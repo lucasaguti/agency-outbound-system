@@ -7,6 +7,14 @@ import { CampaignLaunchAuditService } from "./campaign-launch-audit.service";
 
 @Injectable()
 export class CampaignLaunchService {
+  private asString(value: unknown): string | undefined {
+    return typeof value === "string" ? value : undefined;
+  }
+
+  private asLaneMode(value: unknown): "A" | "B" | "DUAL" {
+    return value === "A" || value === "B" || value === "DUAL" ? value : "A";
+  }
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly readinessSnapshotService: CampaignReadinessSnapshotService,
@@ -32,27 +40,37 @@ export class CampaignLaunchService {
     }
 
     const readiness = await this.readinessSnapshotService.recomputeAndPersist(campaignId, context);
+    const readinessSnapshotId = this.asString(readiness.snapshot.id) ?? "";
+    const playbookId = this.asString(campaign.playbookId) ?? "UNSET";
+    const offerId = this.asString(campaign.offerProfileId) ?? "UNSET";
+    const sequencePresetId = this.asString(campaign.sequencePresetId) ?? "UNSET";
+    const sequenceId = this.asString(campaign.sequenceId) ?? null;
+    const geographicCoverageId = this.asString(campaign.geographicCoverageId) ?? "UNSET";
+    const sendingIdentityId = this.asString(campaign.sendingIdentityId) ?? "UNSET";
+    const dispatchScheduleId = this.asString(campaign.dispatchSchedule?.id) ?? "UNSET";
+
     if (!readiness.overallReady) {
       const rejected = await this.prisma.client.campaignLaunchRecord.create({
         data: {
           campaignId,
           launchedByUserId: context.userId,
-          readinessSnapshotId: readiness.snapshot.id,
-          laneModeSnapshot: campaign.laneMode ?? "A",
-          playbookIdSnapshot: campaign.playbookId,
-          offerIdSnapshot: campaign.offerProfileId,
-          sequencePresetIdSnapshot: campaign.sequencePresetId,
-          sequenceIdSnapshot: campaign.sequenceId,
-          geographicCoverageIdSnapshot: campaign.geographicCoverageId ?? "UNSET",
-          sendingIdentityIdSnapshot: campaign.sendingIdentityId ?? "UNSET",
-          dispatchScheduleIdSnapshot: campaign.dispatchSchedule?.id ?? "UNSET",
+          readinessSnapshotId,
+          laneModeSnapshot: this.asLaneMode(campaign.laneMode),
+          playbookIdSnapshot: playbookId,
+          offerIdSnapshot: offerId,
+          sequencePresetIdSnapshot: sequencePresetId,
+          sequenceIdSnapshot: sequenceId,
+          geographicCoverageIdSnapshot: geographicCoverageId,
+          sendingIdentityIdSnapshot: sendingIdentityId,
+          dispatchScheduleIdSnapshot: dispatchScheduleId,
           status: CampaignLaunchRecordStatus.REJECTED,
           requestRejectedAt: new Date(),
           rejectionReason: "Readiness checks blocked launch"
         }
       });
 
-      await this.launchAuditService.createEvent(rejected.id, "REJECTED", {
+      const rejectedId = this.asString(rejected.id) ?? "";
+      await this.launchAuditService.createEvent(rejectedId, "REJECTED", {
         blockers: readiness.checks.filter((check) => String(check.status) !== "READY")
       });
 
@@ -68,26 +86,27 @@ export class CampaignLaunchService {
         data: {
           campaignId,
           launchedByUserId: context.userId,
-          readinessSnapshotId: readiness.snapshot.id,
-          laneModeSnapshot: campaign.laneMode ?? "A",
-          playbookIdSnapshot: campaign.playbookId,
-          offerIdSnapshot: campaign.offerProfileId,
-          sequencePresetIdSnapshot: campaign.sequencePresetId,
-          sequenceIdSnapshot: campaign.sequenceId,
-          geographicCoverageIdSnapshot: campaign.geographicCoverageId ?? "UNSET",
-          sendingIdentityIdSnapshot: campaign.sendingIdentityId ?? "UNSET",
-          dispatchScheduleIdSnapshot: campaign.dispatchSchedule?.id ?? "UNSET",
+          readinessSnapshotId,
+          laneModeSnapshot: this.asLaneMode(campaign.laneMode),
+          playbookIdSnapshot: playbookId,
+          offerIdSnapshot: offerId,
+          sequencePresetIdSnapshot: sequencePresetId,
+          sequenceIdSnapshot: sequenceId,
+          geographicCoverageIdSnapshot: geographicCoverageId,
+          sendingIdentityIdSnapshot: sendingIdentityId,
+          dispatchScheduleIdSnapshot: dispatchScheduleId,
           status: CampaignLaunchRecordStatus.ACCEPTED,
           requestAcceptedAt: new Date()
         }
       });
+      const launchRecordId = this.asString(launchRecord.id) ?? "";
 
       const queuedAt = new Date();
 
       await tx.campaignActivationRecord.create({
         data: {
           campaignId,
-          campaignLaunchRecordId: launchRecord.id,
+          campaignLaunchRecordId: launchRecordId,
           status: ActivationStatus.QUEUED,
           queuedAt
         }
@@ -101,14 +120,14 @@ export class CampaignLaunchService {
           scheduledAt: queuedAt,
           payloadJson: {
             campaignId,
-            campaignLaunchRecordId: launchRecord.id
+            campaignLaunchRecordId: launchRecordId
           },
-          idempotencyKey: `campaign_activation:${campaignId}:${launchRecord.id}`
+          idempotencyKey: `campaign_activation:${campaignId}:${launchRecordId}`
         }
       });
 
       const updatedLaunchRecord = await tx.campaignLaunchRecord.update({
-        where: { id: launchRecord.id },
+        where: { id: launchRecordId },
         data: {
           status: CampaignLaunchRecordStatus.ACTIVATION_QUEUED,
           activationQueuedAt: queuedAt
@@ -127,11 +146,12 @@ export class CampaignLaunchService {
       return updatedLaunchRecord;
     });
 
-    await this.launchAuditService.createEvent(accepted.id, "REQUESTED", { campaignId, userId: context.userId });
-    await this.launchAuditService.createEvent(accepted.id, "ACCEPTED", { readinessSnapshotId: readiness.snapshot.id });
-    await this.launchAuditService.createEvent(accepted.id, "ACTIVATION_QUEUED", {
+    const acceptedId = this.asString(accepted.id) ?? "";
+    await this.launchAuditService.createEvent(acceptedId, "REQUESTED", { campaignId, userId: context.userId });
+    await this.launchAuditService.createEvent(acceptedId, "ACCEPTED", { readinessSnapshotId });
+    await this.launchAuditService.createEvent(acceptedId, "ACTIVATION_QUEUED", {
       campaignId,
-      campaignLaunchRecordId: accepted.id
+      campaignLaunchRecordId: acceptedId
     });
 
     return {

@@ -19,6 +19,10 @@ export function shouldQueueWeeklyEvaluation(existingEvaluationCount: number): bo
 
 @Injectable()
 export class WeeklyReplenishmentSchedulerService {
+  private asString(value: unknown): string | undefined {
+    return typeof value === "string" ? value : undefined;
+  }
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly evaluationService: WeeklyReplenishmentEvaluationService,
@@ -43,11 +47,15 @@ export class WeeklyReplenishmentSchedulerService {
 
     let queued = 0;
     for (const profile of profiles) {
+      const campaignId = this.asString(profile.campaignId);
+      const profileId = this.asString(profile.id);
+      if (!campaignId || !profileId) continue;
+
       const existing = await this.prisma.client.weeklyReplenishmentEvaluation.findUnique({
         where: {
           campaignId_campaignReplenishmentProfileId_weekStartAt: {
-            campaignId: profile.campaignId,
-            campaignReplenishmentProfileId: profile.id,
+            campaignId,
+            campaignReplenishmentProfileId: profileId,
             weekStartAt
           }
         }
@@ -55,14 +63,15 @@ export class WeeklyReplenishmentSchedulerService {
       if (!shouldQueueWeeklyEvaluation(existing ? 1 : 0)) continue;
 
       const evaluation = await this.evaluationService.createOrGetWeeklyEvaluation({
-        campaignId: profile.campaignId,
-        campaignReplenishmentProfileId: profile.id,
+        campaignId,
+        campaignReplenishmentProfileId: profileId,
         weekStartAt,
         weekEndAt,
         evaluationAt: now
       });
-
-      await this.runService.createRunForEvaluation(evaluation.id);
+      const evaluationId = this.asString(evaluation.id);
+      if (!evaluationId) continue;
+      await this.runService.createRunForEvaluation(evaluationId);
 
       queued += 1;
     }

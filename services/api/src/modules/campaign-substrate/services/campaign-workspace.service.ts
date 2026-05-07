@@ -24,6 +24,10 @@ type UpdateComponentsInput = {
 
 @Injectable()
 export class CampaignWorkspaceService {
+  private asString(value: unknown): string | undefined {
+    return typeof value === "string" && value.trim().length > 0 ? value : undefined;
+  }
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly substrateCampaignService: CampaignSubstrateCampaignService,
@@ -53,8 +57,11 @@ export class CampaignWorkspaceService {
       this.prisma.client.campaignReadinessSnapshot
         .findFirst({ where: { campaignId }, orderBy: { computedAt: "desc" } })
         .then((s) =>
-          s
-            ? this.prisma.client.campaignReadinessCheck.findMany({ where: { readinessSnapshotId: s.id }, orderBy: { orderIndex: "asc" } })
+          this.asString(s?.id)
+            ? this.prisma.client.campaignReadinessCheck.findMany({
+                where: { readinessSnapshotId: this.asString(s?.id) },
+                orderBy: { orderIndex: "asc" }
+              })
             : []
         ),
       this.prisma.client.campaignLaunchRecord.findFirst({ where: { campaignId }, orderBy: { createdAt: "desc" } })
