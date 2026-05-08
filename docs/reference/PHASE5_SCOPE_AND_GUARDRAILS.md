@@ -55,7 +55,11 @@ Only authenticated ADMIN users may access or operate Phase 5 runtime controls.
 
 Do not add non-admin roles.
 Do not expose runtime APIs publicly.
-Do not bypass existing Phase 1 auth/session middleware.
+Do not bypass existing Phase 1 backend auth/session enforcement.
+
+### Cross-origin web-console hosting clarification
+
+In deployments where web-console and API run on different origins, frontend middleware cookie presence alone is not a reliable authorization source. Runtime access control authority remains backend-enforced via authenticated session checks and protected API outcomes.
 
 ## Provider policy
 

@@ -27,7 +27,8 @@ If either fails, rollout is blocked.
 ## Script responsibilities
 - `step24:role-access-regression`
   - Validates auth/session and role access matrix behavior
-  - Covers unauthenticated redirect and invalid-token recovery behavior
+  - Covers unauthorized handling and invalid-token recovery behavior
+  - In split-origin hosting, do not require frontend middleware-only cookie redirect semantics as the primary auth gate; backend protected-route outcomes are authoritative
 
 - `step24:operator-loop-regression`
   - Validates queue → thread detail → takeover → manual reply → handoff update → suppression loop

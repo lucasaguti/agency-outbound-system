@@ -2,6 +2,20 @@
 
 All Phase 3 APIs must be protected by Phase 1 admin authentication.
 
+## Authentication/session operational semantics (current)
+
+- API auth uses server-issued session cookie from [`AuthService.login()`](services/api/src/modules/auth/auth.service.ts:89) via [`setSessionCookie()`](services/api/src/modules/auth/auth.service.ts:299).
+- Cookie policy is environment-sensitive:
+  - production (`secure=true`): `sameSite=none`
+  - development: `sameSite=lax`
+- Login route contract remains [`POST /api/auth/login`](services/api/src/modules/auth/auth.controller.ts:13).
+- Session resolution for protected APIs uses [`resolveContextFromSessionId()`](services/api/src/modules/auth/auth.service.ts:207) through [`SessionAuthGuard`](services/api/src/modules/auth/session-auth.guard.ts:27).
+
+### Hosted cross-origin web-console note
+
+- In split-host deployments (UI and API on different origins), do not assume Next middleware cookie visibility on UI origin for API-origin cookies.
+- Protected-route enforcement should be based on backend session authorization outcomes (401/403 handling) rather than frontend middleware-only cookie presence assumptions.
+
 Do not expose public launch, readiness, or lane-input mutation APIs.
 
 ## GET /api/campaigns/:id/workspace
