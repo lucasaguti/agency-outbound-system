@@ -280,12 +280,16 @@ export class AuthService implements OnModuleInit {
   }
 
   private assertSafeMutationOrigin(req: Request): void {
-    const allowed = process.env.APP_BASE_URL?.trim() || "http://localhost:3000";
+    const primary = (process.env.APP_BASE_URL?.trim() || "http://localhost:3000").replace(/\/+$/, "");
+    const fallback = `http://localhost:${this.env.WEB_CONSOLE_PORT}`;
+    const allowedOrigins = Array.from(new Set([primary, fallback]));
     const origin = req.headers.origin;
     const referer = req.headers.referer;
 
-    const originOk = typeof origin === "string" ? origin.startsWith(allowed) : false;
-    const refererOk = typeof referer === "string" ? referer.startsWith(allowed) : false;
+    const originOk =
+      typeof origin === "string" ? allowedOrigins.some((allowed) => origin.startsWith(allowed)) : false;
+    const refererOk =
+      typeof referer === "string" ? allowedOrigins.some((allowed) => referer.startsWith(allowed)) : false;
 
     if (!originOk && !refererOk) {
       throw new UnauthorizedException("Invalid request origin");

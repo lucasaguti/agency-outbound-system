@@ -12,8 +12,25 @@ async function bootstrap() {
   const env = loadAppEnv();
   assertCriticalEnv("api", env);
 
+  const appBaseUrl = env.APP_BASE_URL.replace(/\/+$/, "");
+  const appBaseOrigin = new URL(appBaseUrl).origin;
+  const localConsoleOrigin = `http://localhost:${env.WEB_CONSOLE_PORT}`;
+  const allowedOrigins = Array.from(new Set([appBaseOrigin, localConsoleOrigin]));
+
   const app = await NestFactory.create(AppModule, {
-    cors: true,
+    cors: {
+      origin: (origin, callback) => {
+        if (!origin || allowedOrigins.includes(origin)) {
+          callback(null, true);
+          return;
+        }
+        callback(new Error(`CORS blocked origin: ${origin}`), false);
+      },
+      credentials: true,
+      methods: ["GET", "HEAD", "PUT", "PATCH", "POST", "DELETE", "OPTIONS"],
+      allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With", "X-Request-Id"],
+      optionsSuccessStatus: 204
+    },
     rawBody: true
   });
 
