@@ -2029,6 +2029,21 @@ model BackgroundJob {
   @@index([createdAt])
   @@index([updatedAt])
   @@index([idempotencyKey])
+  @@unique([idempotencyKey], map: "background_job_idempotency_key_unique")
+}
+
+model WebhookEventDedupe {
+  id             String   @id @default(cuid())
+  provider       String
+  idempotencyKey String
+  outcomeHash    String?
+  processedAt    DateTime @default(now())
+  expiresAt      DateTime?
+  createdAt      DateTime @default(now())
+
+  @@unique([provider, idempotencyKey])
+  @@index([provider, createdAt])
+  @@index([expiresAt])
 }
 
 model CampaignEnrollment {
@@ -3463,6 +3478,7 @@ model SuppressionRecord {
 
   @@index([scope, activeFlag])
   @@index([email])
+  @@unique([campaignId, contactId, reason, sourceThreadId], map: "suppression_record_campaign_contact_reason_thread_unique")
 }
 
 model CandidateTestRun {

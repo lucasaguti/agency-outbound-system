@@ -1,4 +1,6 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
+import { createHash, randomUUID } from "node:crypto";
+import { loadAppEnv } from "@repo/config";
 import {
   ClassificationSource,
   EventSource,
@@ -21,8 +23,53 @@ import { ReplySlaService } from "../reply-sla/reply-sla.service";
 
 @Injectable()
 export class RepliesService {
+  private readonly env = loadAppEnv();
+  private readonly webhookDedupeEnabled =
+    (this.env as Record<string, unknown>).ENABLE_WEBHOOK_DEDUPE === true;
+
   private asString(value: unknown): string | undefined {
     return typeof value === "string" ? value : undefined;
+  }
+
+  private buildInboundIdempotencyKey(payload: InboundParsePayload): string {
+    if (payload.providerMessageId?.trim()) {
+      return `provider-message-id:${payload.providerMessageId.trim()}`;
+    }
+
+    const normalizedFrom = this.extractEmail(payload.from ?? "");
+    const normalizedTo = this.extractEmail(payload.to ?? "");
+    const normalizedSubject = (payload.subject ?? "").trim().toLowerCase();
+    const normalizedInReplyTo = (payload.inReplyTo ?? "").replace(/[<>]/g, "").trim().toLowerCase();
+    const textBody = (payload.text ?? payload.html ?? "").trim().toLowerCase();
+    const textDigest = createHash("sha256").update(textBody).digest("hex");
+
+    const fingerprint = [normalizedFrom, normalizedTo, normalizedSubject, normalizedInReplyTo, textDigest].join("|");
+    return `fallback:${createHash("sha256").update(fingerprint).digest("hex")}`;
+  }
+
+  private async markInboundEventProcessed(idempotencyKey: string, payload: InboundParsePayload): Promise<boolean> {
+    if (!this.webhookDedupeEnabled) {
+      return true;
+    }
+
+    const outcomeHash = createHash("sha256").update(JSON.stringify(payload.rawPayload ?? payload)).digest("hex");
+    try {
+      await prisma.$executeRawUnsafe(
+        `INSERT INTO "WebhookEventDedupe" ("id", "provider", "idempotencyKey", "outcomeHash", "processedAt", "createdAt") VALUES ($1, $2, $3, $4, NOW(), NOW())`,
+        randomUUID(),
+        "SENDGRID_INBOUND_PARSE",
+        idempotencyKey,
+        outcomeHash
+      );
+      return true;
+    } catch (error) {
+      const code = error && typeof error === "object" && "code" in error ? (error as { code?: string }).code : undefined;
+      const message = error instanceof Error ? error.message : String(error);
+      if (code === "P2002" || /unique|duplicate/i.test(message)) {
+        return false;
+      }
+      throw error;
+    }
   }
 
   constructor(
@@ -32,6 +79,19 @@ export class RepliesService {
   ) {}
 
   async processInboundReply(payload: InboundParsePayload) {
+    const inboundIdempotencyKey = this.buildInboundIdempotencyKey(payload);
+    const shouldProcess = await this.markInboundEventProcessed(inboundIdempotencyKey, payload);
+    if (!shouldProcess) {
+      return {
+        threadId: "deduped",
+        messageId: "deduped",
+        replyId: "deduped",
+        classification: ReplyClassification.AMBIGUOUS,
+        requiresHumanTakeover: false,
+        deduped: true
+      };
+    }
+
     const senderEmail = this.extractEmail(payload.from);
     const recipientEmail = this.extractEmail(payload.to);
     const thread = await this.resolveThread({

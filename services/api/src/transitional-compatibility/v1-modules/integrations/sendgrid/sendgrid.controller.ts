@@ -1,4 +1,4 @@
-import { Body, Controller, Headers, Post, Req } from "@nestjs/common";
+import { Body, Controller, Headers, InternalServerErrorException, Post, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { Public } from "@common/decorators/public.decorator";
 import { RepliesService } from "../../replies/replies.service";
@@ -38,7 +38,15 @@ export class SendGridController {
     const requestId = request.header("x-request-id") ?? null;
     const candidateSize = Array.isArray(body) ? body.length : null;
     try {
-      this.sendGridService.verifyWebhookSignature(signature, timestamp, request.rawBody ?? Buffer.from("[]"));
+      if (!request.rawBody) {
+        logWebhookEvent("sendgrid_event_webhook_misconfigured", {
+          requestId,
+          reason: "raw_body_missing"
+        });
+        throw new InternalServerErrorException("Webhook raw body is not configured");
+      }
+
+      this.sendGridService.verifyWebhookSignature(signature, timestamp, request.rawBody);
       const result = await this.sendGridService.processWebhookBatch(body);
       logWebhookEvent("sendgrid_event_webhook_processed", {
         requestId,

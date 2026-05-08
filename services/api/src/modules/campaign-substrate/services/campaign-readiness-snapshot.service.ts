@@ -15,6 +15,10 @@ export class CampaignReadinessSnapshotService {
     private readonly readinessService: CampaignReadinessService
   ) {}
 
+  private isReadinessMutableStatus(status: unknown): boolean {
+    return status === CampaignStatus.DRAFT || status === ("READY" as CampaignStatus);
+  }
+
   async getLatest(campaignId: string) {
     const campaign = await this.prisma.client.campaign.findUnique({ where: { id: campaignId } });
     if (!campaign) throw new NotFoundException("Campaign not found");
@@ -70,12 +74,12 @@ export class CampaignReadinessSnapshotService {
         });
       }
 
-      const launchProtected = String(computed.campaign.status) === "LAUNCHED";
-      const statusNext = launchProtected
-        ? (computed.campaign.status as CampaignStatus)
-        : computed.overallReady
+      const statusCurrent = computed.campaign.status as CampaignStatus;
+      const statusNext = this.isReadinessMutableStatus(statusCurrent)
+        ? computed.overallReady
           ? ("READY" as CampaignStatus)
-          : CampaignStatus.DRAFT;
+          : CampaignStatus.DRAFT
+        : statusCurrent;
 
       await tx.campaign.update({
         where: { id: campaignId },

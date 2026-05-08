@@ -16,6 +16,12 @@ import { LaunchReadinessGroupKeys, LaunchReadinessStatuses, type ReadinessCheckR
 export class CampaignReadinessService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private isDnsAuthVerified(status: unknown): boolean {
+    if (typeof status !== "string") return false;
+    const normalized = status.trim().toUpperCase();
+    return normalized === "PASS" || normalized === "VERIFIED";
+  }
+
   private asString(value: unknown): string | null {
     return typeof value === "string" ? value : null;
   }
@@ -99,9 +105,9 @@ export class CampaignReadinessService {
         selected: Boolean(campaign.sendingIdentityId),
         status: this.asString(campaign.sendingIdentity?.status),
         verified:
-          Boolean(campaign.sendingIdentity?.spfStatus) &&
-          Boolean(campaign.sendingIdentity?.dkimStatus) &&
-          Boolean(campaign.sendingIdentity?.dmarcStatus)
+          this.isDnsAuthVerified(campaign.sendingIdentity?.spfStatus) &&
+          this.isDnsAuthVerified(campaign.sendingIdentity?.dkimStatus) &&
+          this.isDnsAuthVerified(campaign.sendingIdentity?.dmarcStatus)
       })
     );
 

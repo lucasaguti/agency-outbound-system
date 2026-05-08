@@ -7,6 +7,7 @@ import { CampaignLaunchAuditService } from "./campaign-launch-audit.service";
 
 @Injectable()
 export class CampaignLaunchService {
+  private readonly launchTxGuardsEnabled = true;
   private asString(value: unknown): string | undefined {
     return typeof value === "string" ? value : undefined;
   }
@@ -35,7 +36,10 @@ export class CampaignLaunchService {
     });
     if (!campaign) throw new NotFoundException("Campaign not found");
 
-    if (campaign.launchRecords.length > 0 || Boolean(campaign.launchedAt) || Boolean(campaign.latestLaunchRecordId)) {
+    if (
+      !this.launchTxGuardsEnabled &&
+      (campaign.launchRecords.length > 0 || Boolean(campaign.launchedAt) || Boolean(campaign.latestLaunchRecordId))
+    ) {
       throw new BadRequestException("Campaign already has an accepted launch record");
     }
 
@@ -82,6 +86,34 @@ export class CampaignLaunchService {
     }
 
     const accepted = await this.prisma.client.$transaction(async (tx) => {
+      const latest = await tx.campaign.findUnique({
+        where: { id: campaignId },
+        include: {
+          launchRecords: {
+            where: {
+              status: {
+                in: [
+                  CampaignLaunchRecordStatus.ACCEPTED,
+                  CampaignLaunchRecordStatus.ACTIVATION_QUEUED,
+                  CampaignLaunchRecordStatus.ACTIVATION_STARTED,
+                  CampaignLaunchRecordStatus.ACTIVATION_COMPLETED
+                ]
+              }
+            },
+            orderBy: { createdAt: "desc" },
+            take: 1
+          }
+        }
+      });
+
+      if (!latest) {
+        throw new NotFoundException("Campaign not found");
+      }
+
+      if (latest.launchRecords.length > 0 || Boolean(latest.launchedAt) || Boolean(latest.latestLaunchRecordId)) {
+        throw new BadRequestException("Campaign already has an accepted launch record");
+      }
+
       const launchRecord = await tx.campaignLaunchRecord.create({
         data: {
           campaignId,

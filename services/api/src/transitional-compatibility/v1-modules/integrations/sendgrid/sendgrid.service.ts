@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, UnauthorizedException } from "@nestjs/common";
 import { createPublicKey, verify } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { loadAppEnv } from "@repo/config";
 import {
@@ -24,12 +25,58 @@ import type {
 export class SendGridService {
   private readonly env = loadAppEnv();
 
+  private readonly webhookDedupeEnabled =
+    (this.env as Record<string, unknown>).ENABLE_WEBHOOK_DEDUPE === true;
+
   private asString(value: unknown): string | undefined {
     return typeof value === "string" ? value : undefined;
   }
 
   private asNumber(value: unknown): number | undefined {
     return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  }
+
+  private buildProviderEventIdempotencyKey(event: SendGridWebhookEvent): string {
+    const customArgs = (event.custom_args ?? {}) as Record<string, unknown>;
+    const explicitEventId = this.asString(customArgs.eventId) ?? this.asString(customArgs.sg_event_id);
+    if (explicitEventId) {
+      return `event-id:${explicitEventId}`;
+    }
+
+    const fingerprint = [
+      event.event ?? "unknown",
+      event.sg_message_id ?? "",
+      event.message_id ?? "",
+      String(event.timestamp ?? ""),
+      event.email ?? ""
+    ].join("|");
+
+    return `fallback:${createHash("sha256").update(fingerprint).digest("hex")}`;
+  }
+
+  private async markWebhookEventProcessed(provider: string, idempotencyKey: string, payload: unknown): Promise<boolean> {
+    if (!this.webhookDedupeEnabled) {
+      return true;
+    }
+
+    const outcomeHash = createHash("sha256").update(JSON.stringify(payload ?? {})).digest("hex");
+    try {
+      await this.prismaService.client.$executeRawUnsafe(
+        `INSERT INTO "WebhookEventDedupe" ("id", "provider", "idempotencyKey", "outcomeHash", "processedAt", "createdAt") VALUES ($1, $2, $3, $4, NOW(), NOW())`,
+        randomUUID(),
+        provider,
+        idempotencyKey,
+        outcomeHash
+      );
+      return true;
+    } catch (error) {
+      const code = error && typeof error === "object" && "code" in error ? (error as { code?: string }).code : undefined;
+      const message = error instanceof Error ? error.message : String(error);
+      if (code === "P2002" || /unique|duplicate/i.test(message)) {
+        return false;
+      }
+      throw error;
+    }
   }
 
   constructor(
@@ -161,14 +208,22 @@ export class SendGridService {
         continue;
       }
 
-      await this.processSingleEvent(item as SendGridWebhookEvent);
-      processed += 1;
+      const wasProcessed = await this.processSingleEvent(item as SendGridWebhookEvent);
+      if (wasProcessed) {
+        processed += 1;
+      }
     }
 
     return { processed };
   }
 
-  private async processSingleEvent(event: SendGridWebhookEvent): Promise<void> {
+  private async processSingleEvent(event: SendGridWebhookEvent): Promise<boolean> {
+    const idempotencyKey = this.buildProviderEventIdempotencyKey(event);
+    const deduped = await this.markWebhookEventProcessed("SENDGRID_EVENT", idempotencyKey, event);
+    if (!deduped) {
+      return false;
+    }
+
     const normalizedType = this.normalizeEventType(event.event ?? "unknown");
     const customArgs = (event.custom_args ?? {}) as Record<string, unknown>;
     const messageIdFromArgs = typeof customArgs.messageId === "string" ? customArgs.messageId : undefined;
@@ -193,7 +248,7 @@ export class SendGridService {
     });
 
     if (!message || !resolvedMessageId) {
-      return;
+      return true;
     }
 
     const nextStatus = this.toMessageStatus(normalizedType);
@@ -209,6 +264,8 @@ export class SendGridService {
     if (normalizedType === "bounce" || normalizedType === "complaint") {
       await this.handleSuppressionAndThresholds(resolvedMessageId, normalizedType, event);
     }
+
+    return true;
   }
 
   private async findMessage(input: {
@@ -299,19 +356,40 @@ export class SendGridService {
     const suppressionReason =
       type === "bounce" ? SuppressionReason.HARD_BOUNCE : SuppressionReason.SPAM_COMPLAINT;
 
-    await this.prismaService.client.suppressionRecord.create({
-      data: {
-        scope: SuppressionScope.CAMPAIGN,
-        clientId,
+    const existingSuppression = await this.prismaService.client.suppressionRecord.findFirst({
+      where: {
         campaignId,
         contactId,
-        email: event.email,
         reason: suppressionReason,
-        activeFlag: true,
-        sourceCampaignId: campaignId,
         sourceThreadId
       }
     });
+    const existingSuppressionId = this.asString(existingSuppression?.id);
+
+    if (existingSuppressionId) {
+      await this.prismaService.client.suppressionRecord.update({
+        where: { id: existingSuppressionId },
+        data: {
+          activeFlag: true,
+          email: event.email,
+          sourceCampaignId: campaignId
+        }
+      });
+    } else {
+      await this.prismaService.client.suppressionRecord.create({
+        data: {
+          scope: SuppressionScope.CAMPAIGN,
+          clientId,
+          campaignId,
+          contactId,
+          email: event.email,
+          reason: suppressionReason,
+          activeFlag: true,
+          sourceCampaignId: campaignId,
+          sourceThreadId
+        }
+      });
+    }
 
     const totalAttempts = await this.prismaService.client.message.count({
       where: {
