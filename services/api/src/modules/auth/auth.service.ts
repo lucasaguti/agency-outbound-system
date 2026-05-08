@@ -298,20 +298,23 @@ export class AuthService implements OnModuleInit {
 
   private setSessionCookie(res: Response, sessionId: string, expiresAt: Date): void {
     const secure = this.env.NODE_ENV !== "development";
+    const sameSite = secure ? "none" : "lax";
     res.cookie(this.authCookieName, sessionId, {
       httpOnly: true,
       secure,
-      sameSite: "lax",
+      sameSite,
       expires: expiresAt,
       path: "/"
     });
   }
 
   private clearSessionCookie(res: Response): void {
+    const secure = this.env.NODE_ENV !== "development";
+    const sameSite = secure ? "none" : "lax";
     res.clearCookie(this.authCookieName, {
       httpOnly: true,
-      secure: this.env.NODE_ENV !== "development",
-      sameSite: "lax",
+      secure,
+      sameSite,
       path: "/"
     });
   }
