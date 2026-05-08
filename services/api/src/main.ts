@@ -44,6 +44,19 @@ async function bootstrap() {
     next();
   });
 
+  app.getHttpAdapter().getInstance().get("/", (_req: Request, res: Response) => {
+    res.status(200).json({
+      service: "api",
+      status: "ok",
+      message: "API service is running",
+      basePath: "/api"
+    });
+  });
+
+  app.getHttpAdapter().getInstance().get("/favicon.ico", (_req: Request, res: Response) => {
+    res.status(204).send();
+  });
+
   app.setGlobalPrefix("api");
   app.useGlobalPipes(new GlobalValidationPipe());
   app.useGlobalInterceptors(new ApiResponseInterceptor());
