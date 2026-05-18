@@ -23,17 +23,53 @@ const heartbeatTimer = setInterval(() => {
     uptimeSeconds: Math.round(process.uptime())
   });
 }, heartbeatIntervalMs);
-heartbeatTimer.unref();
 
-async function shutdown() {
+let shuttingDown = false;
+
+async function shutdown(signal: string) {
+  if (shuttingDown) {
+    return;
+  }
+
+  shuttingDown = true;
+
   log("shutdown_started");
+  log("shutdown_signal_received", {
+    signal
+  });
+
   clearInterval(heartbeatTimer);
-  log("shutdown_complete");
+
+  log("shutdown_complete", {
+    signal
+  });
   process.exit(0);
 }
 
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);
+process.on("uncaughtException", (error) => {
+  log("fatal_uncaught_exception", {
+    error: error.message,
+    stack: error.stack ?? null
+  });
+  process.exit(1);
+});
+
+process.on("unhandledRejection", (reason) => {
+  const asError = reason instanceof Error ? reason : new Error(String(reason));
+  log("fatal_unhandled_rejection", {
+    error: asError.message,
+    stack: asError.stack ?? null
+  });
+  process.exit(1);
+});
+
+process.on("SIGINT", () => {
+  void shutdown("SIGINT");
+});
+
+process.on("SIGTERM", () => {
+  void shutdown("SIGTERM");
+});
 
 log("runtime_online", {
   pid: process.pid,
