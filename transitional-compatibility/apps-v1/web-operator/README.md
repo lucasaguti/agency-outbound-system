@@ -6,7 +6,7 @@ This app is kept temporarily for migration reference.
 - Do not add new features here.
 - Use `/operator` routes in the single web console instead.
 
-## Archival placeholder scope (Step 18)
+## Archived compatibility scope (Step 18)
 This package is intentionally reduced to archival metadata only:
 - `package.json`
 - `next.config.mjs`

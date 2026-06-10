@@ -1,4 +1,4 @@
 # verifiers-v2
 
-Verification harness placeholder for v2 behavior and rollout gates.
+Verification harness for v2 behavior, rollout gates, and regression checks.
 
