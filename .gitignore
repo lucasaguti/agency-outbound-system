@@ -5,8 +5,14 @@ dist
 .next
 coverage
 .env
+.env.*
+*.env
+exports.env
+local.env
+*.local.env
 .env.local
 .env.*.local
+!.env.example
 packages/db/src/generated
 packages/db/prisma/dev.db
 .DS_Store
